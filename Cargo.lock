@@ -4026,7 +4026,7 @@ dependencies = [
 
 [[package]]
 name = "perfect-sdr-logbook"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde_json",
  "uuid",
@@ -4034,7 +4034,7 @@ dependencies = [
 
 [[package]]
 name = "perfect-sdr-orbit"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "sgp4",
 ]

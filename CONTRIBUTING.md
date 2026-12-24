@@ -16,13 +16,14 @@ You need a current stable Rust from [rustup](https://rustup.rs), a C compiler an
 sudo apt-get install build-essential pkg-config libasound2-dev libfontconfig-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev
 ```
 
-CI runs these four checks. The tests need no radio.
+CI runs these five checks. The tests need no radio.
 
 ```bash
 cargo fmt --all --check
 cargo clippy --workspace --all-targets --locked
 cargo test --workspace --locked
 python3 scripts/check_licenses.py
+python3 scripts/check_release.py
 ```
 
 Clippy warnings do not fail CI, but please do not add new ones.
@@ -91,5 +92,6 @@ To correct messages that are already in your pull request, use `git rebase -i ma
 
 A bot keeps one pull request open with the next version number and the changelog. When the maintainer merges it, the
 version gets its tag, and GitHub builds the downloads and publishes the release. Nobody edits version numbers by hand.
+A new crate needs an entry in `release-please-config.json`, like the others there.
 
 Please follow the [code of conduct](CODE_OF_CONDUCT.md), and report security problems as described in [SECURITY.md](SECURITY.md).
