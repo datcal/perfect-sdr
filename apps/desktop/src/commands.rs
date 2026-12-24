@@ -101,7 +101,11 @@ pub const TOOLS: &[Tool] = &[
                  Default: the radio of the selected receiver",
             ),
             ("action", "string", "connect, disconnect, start or stop"),
-            ("gain", "number", "0 to 100, 0 is automatic"),
+            (
+                "gain",
+                "number",
+                "0 to 100, 0 is automatic. Below 24 MHz an RTL-SDR only tells 0 from the rest",
+            ),
             (
                 "center_hz",
                 "number",
