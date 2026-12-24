@@ -338,6 +338,10 @@ One `Engine` is one radio. Several can run at the same time, each with its own r
 together. The desktop app connects up to four, for example `perfect-sdr usb radio.local:1234`, and remembers
 address, frequency, mode and volume of each. Of several receivers on one radio, only the selected one has sound.
 
+Every screen works with the selected receiver and its radio. `receiver_choice` in `ribbon.rs` shows it and changes it, beside the
+tabs of each screen and in the windows of the parts. A new screen or tool starts from `receiver()` or `current()`, says which
+radio it uses if it goes on with one by itself, as the scan does, and never takes "the first" or "the last" one.
+
 The desktop app has one full screen per job: Receive, Scan, Satellites, Propagation, SSTV, Logbook, Transmit. Each has its own ribbon, and
 the radios keep playing when the screen changes. In `apps/desktop/src`, `station.rs` holds the state and what the controls
 do. `screen.rs` draws the window and puts the screens together from `ribbon.rs`, `controls.rs`, `satellites.rs`,

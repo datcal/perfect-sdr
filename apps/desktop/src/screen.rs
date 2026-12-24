@@ -938,10 +938,12 @@ impl Station {
             "Stopped"
         };
         let radios = self.radios.iter().map(|r| {
+            let recorded = self.recorded(r.device);
             row()
                 .gap(px(6.0))
                 .child(square(r.color(), 8.0))
                 .child(r.info())
+                .children(recorded.map(|t| div().text_color(rgb(hue().text)).child(t)))
         });
         row()
             .flex_none()

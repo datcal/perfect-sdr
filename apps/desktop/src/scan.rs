@@ -950,6 +950,12 @@ impl Station {
             .overflow_hidden()
             .child(square(color, 10.0))
             .child(self.title("Whole band", "Whole band", cx))
+            // The scan stays with its radio when another receiver is selected.
+            .children(
+                radio
+                    .filter(|_| self.radios.len() > 1)
+                    .map(|r| div().flex_none().child(r.name())),
+            )
             .child(
                 div()
                     .flex_1()
@@ -1166,7 +1172,8 @@ impl Station {
 
     pub fn found_table(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         let time = now();
-        let color = self.current().map_or(hue().text, |r| r.color());
+        let radio = self.scan.run.as_ref().and_then(|r| self.radio(r.device));
+        let color = radio.or(self.current()).map_or(hue().text, |r| r.color());
         // Frequency, name, level, dB, last, first, times, buttons.
         let line = || {
             row()

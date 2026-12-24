@@ -773,6 +773,10 @@ const TEXTS: &[(&str, &str)] = &[
     ("Mute others", "You hear only the selected receiver."),
     ("Unmute all", "You hear every receiver again."),
     (
+        "Choose receiver",
+        "What this screen works with: its frequency, its radio and that radio's pictures, scan or recording. The color is that of the radio. The choice is the same on all screens. The other radios go on receiving.",
+    ),
+    (
         "Select receiver",
         "Each button is one receiver with its frequency and mode.",
     ),

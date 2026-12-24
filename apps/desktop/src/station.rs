@@ -1315,6 +1315,16 @@ impl Station {
         self.notice = Some((format!("Saved in {}", folder.display()), self.ticks));
     }
 
+    /// What of this radio is being recorded, in words.
+    pub fn recorded(&self, device: usize) -> Option<&'static str> {
+        match self.recording.map(|r| r == Some(device)) {
+            [true, true] => Some("Recording audio and spectrum"),
+            [true, false] => Some("Recording audio"),
+            [false, true] => Some("Recording spectrum"),
+            _ => None,
+        }
+    }
+
     pub fn is_recording(&self, device: usize) -> bool {
         self.recording.contains(&Some(device))
     }
@@ -1980,6 +1990,15 @@ impl Station {
         self.selected = index;
         self.entry.clear();
         self.sync();
+    }
+
+    /// Selects a receiver of this radio, unless one is selected already.
+    pub fn select_radio(&mut self, device: usize) -> Result<(), String> {
+        if self.receiver().is_none_or(|r| r.device != device) {
+            let index = self.receivers.iter().position(|r| r.device == device);
+            self.select(index.ok_or("This radio has no receiver")?);
+        }
+        Ok(())
     }
 
     pub fn add_receiver(&mut self, device: usize, frequency: f64) {

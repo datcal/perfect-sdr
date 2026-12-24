@@ -85,6 +85,23 @@ impl Module {
         Module::ScanControls,
     ];
 
+    /// Whether it shows or changes the selected receiver. The list of receivers selects by itself.
+    fn follows_receiver(self) -> bool {
+        matches!(
+            self,
+            Module::Controls
+                | Module::Memories
+                | Module::Frequencies
+                | Module::Picture
+                | Module::Transmit
+                | Module::Broadcast
+                | Module::Beacons
+                | Module::Panorama
+                | Module::Found
+                | Module::ScanControls
+        )
+    }
+
     /// The name in the settings file and for MCP.
     pub fn key(self) -> String {
         match self {
@@ -622,6 +639,14 @@ impl Station {
             .line_height(px(18.0))
             .when(!inside.bare, |d| {
                 d.child(self.window_bar(module, window.is_fullscreen(), cx))
+                    .when(module.follows_receiver(), |d| {
+                        d.child(
+                            row()
+                                .flex_none()
+                                .h(px(30.0))
+                                .child(self.receiver_choice(cx)),
+                        )
+                    })
             })
             .child(
                 row()

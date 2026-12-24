@@ -266,9 +266,11 @@ impl Station {
 
     /// The state of the picture for other programs.
     pub fn picture_state(&self) -> Value {
-        let Some(device) = self.picture_device() else {
-            return Value::Null;
-        };
+        self.picture_device()
+            .map_or(Value::Null, |device| self.picture_state_of(device))
+    }
+
+    fn picture_state_of(&self, device: usize) -> Value {
         let Some(live) = self.pictures.live.get(&device) else {
             return json!({"radio": device, "receiving": false, "mode": null});
         };
@@ -299,6 +301,7 @@ impl Station {
     pub fn picture_file(
         &mut self,
         wanted: Option<&str>,
+        radio: Option<String>,
         save: bool,
     ) -> Result<(Option<Vec<u8>>, Value), String> {
         if let Some(wanted) = wanted.filter(|w| *w != "current") {
@@ -308,13 +311,13 @@ impl Station {
             let file = std::fs::read(&path).map_err(|e| e.to_string())?;
             return Ok((Some(file), json!({"file": path})));
         }
-        let device = self.picture_device().ok_or("There is no receiver")?;
+        let device = self.connected(radio)?;
         if save {
             self.save_picture(device)?;
         }
         let live = self.pictures.live.get(&device);
         let file = live.map(|l| png(&l.received.picture)).transpose()?;
-        Ok((file, self.picture_state()))
+        Ok((file, self.picture_state_of(device)))
     }
 }
 

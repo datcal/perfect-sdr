@@ -473,6 +473,60 @@ impl Station {
             .bg(rgb(hue().panel))
             .children(buttons)
             .children(self.info(explanation(screen, open), cx))
+            .child(div().flex_1())
+            .child(self.receiver_choice(cx))
+    }
+
+    /// Which receiver, and so which radio, everything on the screen belongs to. It is at the same place on every screen and
+    /// in the windows of the parts, so that nothing takes a radio that nobody chose.
+    pub fn receiver_choice(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+        // All buttons have to fit, on the main window beside the tabs, so they say less if there are many. The colors tell
+        // the radios apart.
+        let taken = if self.inside.is_some() { 100.0 } else { 730.0 };
+        let room = (self.window.0 - taken) / self.receivers.len().max(1) as f32;
+        let buttons: Vec<_> = self
+            .receivers
+            .iter()
+            .enumerate()
+            .map(|(i, rx)| {
+                let radio = self.radio(rx.device);
+                let mut text = (i + 1).to_string();
+                if room > 100.0 || i == self.selected {
+                    text += &format!("  {:.3}", rx.frequency / 1e6);
+                }
+                if room > 142.0 {
+                    text += &format!(" {}", rx.mode.label());
+                }
+                if let Some(radio) = radio.filter(|_| room > 270.0 && self.radios.len() > 1) {
+                    text += &format!("  {}", radio.name());
+                }
+                button(("use receiver", i), text, i == self.selected)
+                    .flex_none()
+                    .h(px(22.0))
+                    .gap(px(6.0))
+                    .children(radio.map(|r| square(r.color(), 9.0)))
+                    .on_click(Self::act(cx, move |s| {
+                        if i < s.receivers.len() {
+                            s.select(i);
+                        }
+                    }))
+            })
+            .collect();
+        let label = if self.receivers.is_empty() {
+            "No receiver"
+        } else {
+            "Receiver"
+        };
+        row()
+            .id("receiver choice")
+            .min_w_0()
+            .h_full()
+            .gap(px(4.0))
+            .px(px(10.0))
+            .overflow_x_scroll()
+            .whitespace_nowrap()
+            .child(self.label(label, "Choose receiver", cx).flex_none())
+            .children(buttons)
     }
 
     pub fn ribbon(&self, cx: &mut Context<Self>) -> Stateful<Div> {

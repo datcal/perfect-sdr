@@ -271,8 +271,7 @@ pub const TOOLS: &[Tool] = &[
     tool(
         "sstv",
         false,
-        "The SSTV picture that the radio of the selected receiver is receiving or received last, as a picture and with \
-         its state, or a saved one. Pictures are found by themselves in NFM, AM, USB and LSB on every radio, whatever \
+        "The SSTV picture that a radio is receiving or received last, as a picture and with its state, or a saved one. Pictures are found by themselves in NFM, AM, USB and LSB on every radio, whatever \
          screen is open, and saved when they end. The option Picture mode, see set, helps with weak ones whose \
          beginning was missed.",
         &[
@@ -280,6 +279,11 @@ pub const TOOLS: &[Tool] = &[
                 "picture",
                 "string",
                 "current (default) or the name of a saved one, from saved_pictures in state with all=true",
+            ),
+            (
+                "radio",
+                "string",
+                "Its id from state. Default: the radio of the selected receiver",
             ),
             (
                 "save",
@@ -327,8 +331,7 @@ pub const TOOLS: &[Tool] = &[
     tool(
         "scan",
         false,
-        "Goes through a band or the memories by itself and lists the signals that are on the air, with the radio of the \
-         selected receiver. Returns the state and the list. What it does with a signal is the option When something is \
+        "Goes through a band or the memories by itself and lists the signals that are on the air, with one radio. Returns the state and the list. What it does with a signal is the option When something is \
          heard, see set: Only list it goes on, Listen stays while it is there. More of it: the options Scan speed, Wait for \
          an answer and Memories to scan, and the slider Threshold (0.4 dB per step). Tuning the radio ends the scan.",
         &[
@@ -336,6 +339,11 @@ pub const TOOLS: &[Tool] = &[
                 "action",
                 "string",
                 "state (default), start, stop, go_on (leaves the signal that is listened to) or clear (the list)",
+            ),
+            (
+                "radio",
+                "string",
+                "For start: its id from state, whose receiver is then selected. Default: the radio of the selected receiver",
             ),
             ("from_mhz", "number", "Beginning of the band"),
             ("to_mhz", "number", "End of the band"),
@@ -750,7 +758,11 @@ pub fn run(
             s.remote = false;
             if tool == "sstv" {
                 let save = given.truth("save")?.unwrap_or(false);
-                let (file, state) = s.picture_file(given.text("picture")?.as_deref(), save)?;
+                let (file, state) = s.picture_file(
+                    given.text("picture")?.as_deref(),
+                    given.text("radio")?,
+                    save,
+                )?;
                 return Ok(Outcome::Image(file, state));
             }
             if tool == "sound" {
@@ -1110,7 +1122,13 @@ impl Station {
         }
         match given.text("action")?.as_deref() {
             None | Some("state") => {}
-            Some("start") => self.start_scan()?,
+            Some("start") => {
+                if let Some(wanted) = given.text("radio")? {
+                    let device = self.connected(Some(wanted))?;
+                    self.select_radio(device)?;
+                }
+                self.start_scan()?
+            }
             Some("stop") => self.stop_scan(),
             Some("go_on") => self.scan_on(),
             Some("clear") => self.scan.found.clear(),
@@ -1254,7 +1272,7 @@ impl Station {
     }
 
     /// Finds a connected radio by its id or address.
-    fn connected(&self, wanted: Option<String>) -> Result<usize, String> {
+    pub fn connected(&self, wanted: Option<String>) -> Result<usize, String> {
         match wanted {
             None => self
                 .current()
