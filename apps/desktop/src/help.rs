@@ -366,7 +366,7 @@ const TEXTS: &[(&str, &str)] = &[
     ),
     (
         "Start with the program",
-        "Starts all known radios when the program opens.",
+        "Connects the radios that were connected when the program was closed, with the same receivers. When off, the program opens without a radio.",
     ),
     (
         "Correction, ppm",

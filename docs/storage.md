@@ -43,6 +43,11 @@ Never edit a file of a device while the app runs there. To change many contacts 
 
 ## Settings
 
+The real radios are `address`, `connected`, `frequency` and so on, from the second one on with `radio.NUMBER.` in front. Those
+with `connected = true` are connected at the next start. Each open receiver of them is a line
+`receiver = RADIO FREQUENCY_HZ MODE WIDTH_KHZ VOLUME SQUELCH OUTPUT`, with `muted` and `selected` behind it if it is.
+Radios with made-up signals are never written.
+
 `desktop.conf` is replaced as a whole: the new file is complete on the disk before it takes the place of the old one.
 Only controls that differ from their first state are in it, as `set.NAME`. Allow transmitting is never written, and is
 ignored if someone adds it, so transmitting is off after every start. Recording does not start by itself either.
