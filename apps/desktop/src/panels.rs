@@ -1,49 +1,31 @@
 // SPDX-License-Identifier: MPL-2.0
 
-//! What stands beside the spectrum: the memories, the SSTV picture and the transmit controls. All of it is an example
-//! so far, and says so.
+//! What stands beside the spectrum: the memories, the SSTV picture and the transmit controls. The picture and
+//! transmitting are examples so far, and say so.
 
 use gpui::{Context, Div, SharedString, Stateful, div, prelude::*, px, relative, rgb, rgba};
 
 use crate::borders::Part;
 use crate::draw::{Brush, bend, drawing};
+use crate::records::Ask;
 use crate::screen::mhz;
 use crate::station::*;
 use crate::theme::*;
 use crate::windows::Module;
 
-pub fn sample_memories() -> Vec<(String, f64, Mode, &'static str)> {
-    [
-        ("ISS voice", 145.8e6, Mode::Nfm, "Satellites"),
-        ("ISS repeater", 437.8e6, Mode::Nfm, "Satellites"),
-        ("APRS from the ISS", 145.825e6, Mode::Nfm, "Satellites"),
-        ("SO-50", 436.795e6, Mode::Nfm, "Satellites"),
-        ("Repeater output", 145.65e6, Mode::Nfm, "Repeaters"),
-        ("2 m FM calling", 145.5e6, Mode::Nfm, "Repeaters"),
-        ("70 cm FM calling", 433.5e6, Mode::Nfm, "Repeaters"),
-        ("Local FM station", 100.0e6, Mode::Wfm, "Broadcast"),
-    ]
-    .map(|(name, hz, mode, group)| (name.to_string(), hz, mode, group))
-    .into()
-}
+/// Rows of buttons of which one is chosen, and what is on them. The first is chosen at the start.
+pub const CHOICES: [(&str, &[&str]); 4] = [
+    ("Card design", &["Waterfall", "Orbit", "Plain"]),
+    (
+        "Picture mode",
+        &["Auto", "PD120", "Robot 36", "Martin 1", "Scottie 1"],
+    ),
+    ("Send through", &["Pluto+", "UV-5R by cable"]),
+    ("Group", &GROUPS),
+];
 
-/// The memories on the buttons of the ribbon.
-pub fn sample_slots() -> Vec<(String, f64, Mode)> {
-    [
-        ("ISS voice", 145.8e6, Mode::Nfm),
-        ("ISS repeater", 437.8e6, Mode::Nfm),
-        ("SO-50", 436.795e6, Mode::Nfm),
-        ("2 m calling", 145.5e6, Mode::Nfm),
-        ("70 cm calling", 433.5e6, Mode::Nfm),
-        ("Repeater", 145.65e6, Mode::Nfm),
-        ("Meteor-M2 4", 137.9e6, Mode::Nfm),
-        ("Local FM", 100.0e6, Mode::Wfm),
-        ("Air emergency", 121.5e6, Mode::Am),
-        ("40 m", 7.1e6, Mode::Lsb),
-    ]
-    .map(|(name, hz, mode)| (name.to_string(), hz, mode))
-    .into()
-}
+/// The kinds of memories; the first shows them all.
+pub const GROUPS: [&str; 5] = ["All", "Satellites", "Repeaters", "Broadcast", "Other"];
 
 /// A picture as it could come from the space station, 640 by 496, received down to `line`.
 fn sample_picture(b: &mut Brush, line: f32) {
@@ -142,12 +124,11 @@ impl Station {
     }
 
     /// Buttons of which one is chosen.
-    pub fn choose(
-        &self,
-        name: &'static str,
-        labels: &[&'static str],
-        cx: &mut Context<Self>,
-    ) -> Stateful<Div> {
+    pub fn choose(&self, name: &'static str, cx: &mut Context<Self>) -> Stateful<Div> {
+        let labels = CHOICES
+            .iter()
+            .find(|c| c.0 == name)
+            .map_or(&[][..], |c| c.1);
         let chosen = self.choice(name);
         let buttons: Vec<_> = labels
             .iter()
@@ -155,6 +136,7 @@ impl Station {
             .map(|(i, label)| {
                 button(*label, *label, i == chosen).on_click(Self::act(cx, move |s| {
                     s.choices.insert(name, i);
+                    s.unsaved = true;
                 }))
             })
             .collect();
@@ -266,11 +248,7 @@ impl Station {
         )
         .child(rule())
         .child(self.title("Picture mode", "Picture mode", cx))
-        .child(self.choose(
-            "Picture mode",
-            &["Auto", "PD120", "Robot 36", "Martin 1", "Scottie 1"],
-            cx,
-        ))
+        .child(self.choose("Picture mode", cx))
         .child(rule())
         .child(self.title("Saved pictures", "Saved pictures", cx))
         .child(row().flex_none().gap(px(6.0)).children(saved))
@@ -318,7 +296,7 @@ impl Station {
                 })),
         )
         .child(self.title("Send through", "Send through", cx))
-        .child(self.choose("Send through", &["Pluto+", "UV-5R by cable"], cx))
+        .child(self.choose("Send through", cx))
         .child(rule())
         .child(
             row()
@@ -408,7 +386,6 @@ impl Station {
     }
 
     pub fn memory_list(&self, cx: &mut Context<Self>) -> Stateful<Div> {
-        const GROUPS: [&str; 4] = ["All", "Satellites", "Repeaters", "Broadcast"];
         let group = GROUPS[self.choice("Group")];
         let tuned = self.receiver().map(|r| r.frequency);
         let line = |name: Div, mode: Div, hz: Div| {
@@ -428,54 +405,65 @@ impl Station {
             .memories
             .iter()
             .enumerate()
-            .filter(|(_, m)| group == "All" || m.3 == group)
-            .map(|(i, (name, hz, mode, _))| {
-                let (hz, mode) = (*hz, *mode);
+            .filter(|(_, m)| group == "All" || m.group == group)
+            .map(|(i, m)| {
                 line(
-                    div().child(name.clone()),
-                    div().child(mode.label()),
-                    right(mhz(hz)),
+                    div().min_w_0().truncate().child(m.name.clone()),
+                    div().child(m.mode.label()),
+                    right(mhz(m.frequency)),
                 )
                 .id(("memory", i))
                 .h(px(28.0))
                 .border_t_1()
                 .border_color(rgb(hue().line))
                 .cursor_pointer()
-                .when(tuned == Some(hz), |d| d.bg(rgb(hue().row_selected)))
-                .on_click(Self::act(cx, move |s| {
-                    s.jump(hz);
-                    s.set_mode(mode);
-                }))
+                .when(tuned == Some(m.frequency), |d| {
+                    d.bg(rgb(hue().row_selected))
+                })
+                .on_click(Self::act(cx, move |s| s.select_memory(i)))
             })
             .collect();
-        self.side(
-            "memories",
-            Part::Memories,
-            "Sample entries. New ones are not kept yet.",
-            cx,
-        )
-        .child(self.title("Show", "Memory groups", cx))
-        .child(self.choose("Group", &GROUPS, cx))
-        .child(
-            column()
-                .flex_none()
-                .child(head.h(px(26.0)).text_color(rgb(hue().text_dim)))
-                .children(rows),
-        )
-        .child(
-            row()
-                .flex_none()
-                .gap(px(4.0))
-                .child(
-                    button("save", "Save current frequency", false).on_click(Self::act(cx, |s| {
-                        if let Some((hz, mode)) = s.receiver().map(|r| (r.frequency, r.mode)) {
-                            let number = s.memories.iter().filter(|m| m.3 == "Other").count() + 1;
-                            s.memories
-                                .push((format!("Saved {number}"), hz, mode, "Other"));
-                        }
-                    })),
-                )
-                .children(self.info("Save current frequency", cx)),
-        )
+        self.side("memories", Part::Memories, "Your saved frequencies", cx)
+            .child(self.title("Show", "Memory groups", cx))
+            .child(self.choose("Group", cx))
+            .child(
+                column()
+                    .flex_none()
+                    .child(head.h(px(26.0)).text_color(rgb(hue().text_dim)))
+                    .children(rows),
+            )
+            .child(
+                row()
+                    .flex_none()
+                    .gap(px(4.0))
+                    .child(
+                        button("save", "Save current frequency", false)
+                            .on_click(Self::act(cx, Self::save_memory)),
+                    )
+                    .children(self.info("Save current frequency", cx)),
+            )
+            .children(self.selected_memory().map(|m| {
+                let id = m.id.clone();
+                column()
+                    .flex_none()
+                    .gap(px(6.0))
+                    .child(rule())
+                    .child(self.title("Selected memory", "Selected memory", cx))
+                    .child(
+                        row()
+                            .gap(px(5.0))
+                            .child(div().flex_1().child(self.field("Memory name", "Name", cx)))
+                            .child(
+                                button("rename", "Rename", false)
+                                    .on_click(Self::act(cx, Self::rename_memory)),
+                            )
+                            .child(
+                                button("delete", "Delete", false)
+                                    .on_click(Self::act(cx, move |s| {
+                                        s.ask(Ask::DeleteMemory(id.clone()))
+                                    })),
+                            ),
+                    )
+            }))
     }
 }

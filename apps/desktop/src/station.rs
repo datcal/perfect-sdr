@@ -21,8 +21,10 @@ use perfect_sdr_engine::{
 
 use crate::borders::{Border, Pull};
 use crate::config::{self, Config};
+use crate::keep::Defaults;
 use crate::mcp;
 use crate::orbit;
+use crate::records::{Ask, Contact, FileWish, Memory, Records};
 use crate::sample;
 use crate::scope::{Mark, Palette, ROW_TIME, Scope};
 use crate::themes::{self, Signal, theme};
@@ -389,6 +391,8 @@ pub enum Layout {
 pub enum Dialog {
     Radios,
     Settings,
+    /// Asks before something is deleted, see [`Station::question`].
+    Question,
 }
 
 /// The menu of the right mouse button in a spectrum.
@@ -406,23 +410,20 @@ pub struct Popup {
     pub position: Point<Pixels>,
 }
 
-#[derive(Clone, Default)]
-pub struct Contact {
-    /// Year, month and day.
-    pub date: String,
-    pub time: String,
-    pub call: String,
-    pub name: String,
-    pub band: String,
-    pub mhz: String,
-    pub mode: String,
-    pub sent: String,
-    pub received: String,
-    pub grid: String,
-    pub satellite: String,
-    /// State of the card: "Make card", "Sent", "Received" or "No card".
-    pub card: String,
-}
+/// The fields of the row for a contact, in their order.
+pub const FORM: [&str; 11] = [
+    "Call",
+    "Sent",
+    "Received",
+    "Name",
+    "Grid",
+    "Satellite",
+    "Comment",
+    "Date",
+    "UTC",
+    "MHz",
+    "Mode",
+];
 
 /// Switches that are on at the start.
 pub const ON: [&str; 26] = [
@@ -468,7 +469,7 @@ const EMPTY: [&str; 6] = [
 pub const FROM_THEME: &str = "From theme";
 
 /// What is remembered of the look of spectrum and waterfall.
-const VIEW_OPTIONS: [&str; 7] = [
+pub const VIEW_OPTIONS: [&str; 7] = [
     "Bandwidth",
     "Signal display",
     "Smoothing",
@@ -477,7 +478,7 @@ const VIEW_OPTIONS: [&str; 7] = [
     "Resolution",
     "Window",
 ];
-const VIEW_SWITCHES: [&str; 2] = ["Persistence", "3D view"];
+pub const VIEW_SWITCHES: [&str; 2] = ["Persistence", "3D view"];
 
 pub struct Start {
     pub config: Config,
@@ -529,12 +530,21 @@ pub struct Station {
     pub editing: Option<&'static str>,
     pub options: HashMap<&'static str, &'static str>,
     pub choices: HashMap<&'static str, usize>,
+    /// What is on the disk; the lists below are made from it, see `records.rs`.
+    pub records: Records,
     pub contacts: Vec<Contact>,
     /// Position of the selected contact.
     pub contact: usize,
-    pub memories: Vec<(String, f64, Mode, &'static str)>,
-    /// The memories on the buttons of the ribbon.
-    pub slots: Vec<(String, f64, Mode)>,
+    /// Id of the contact whose details are in the fields to be changed.
+    pub changing: Option<String>,
+    pub memories: Vec<Memory>,
+    /// Id of the memory that was selected last.
+    pub memory: Option<String>,
+    pub question: Option<Ask>,
+    /// A window to choose a file is to be opened.
+    pub file_wish: Option<FileWish>,
+    /// The controls as they were before the settings were read.
+    pub defaults: Defaults,
     /// Frequencies tuned before, the newest first.
     pub history: Vec<f64>,
 
@@ -640,6 +650,7 @@ impl Station {
         })
         .detach();
 
+        let records = Records::open(&start.config.device);
         let mut station = Self {
             texts: HashMap::from([
                 ("Call", String::new()),
@@ -712,10 +723,15 @@ impl Station {
                 ("Card state", "All"),
             ]),
             choices: HashMap::new(),
-            contacts: crate::logbook::sample_contacts(),
+            records,
+            contacts: Vec::new(),
             contact: 0,
-            memories: crate::panels::sample_memories(),
-            slots: crate::panels::sample_slots(),
+            changing: None,
+            memories: Vec::new(),
+            memory: None,
+            question: None,
+            file_wish: None,
+            defaults: Defaults::default(),
             history: Vec::new(),
             started: SystemTime::now(),
             tracked: 0,
@@ -730,7 +746,8 @@ impl Station {
             monitors: Vec::new(),
             inside: None,
             front: None,
-            unsaved: false,
+            // The name of this device has to be kept from the first start on.
+            unsaved: true,
             #[cfg(target_os = "linux")]
             picture: None,
             scroll: 0.0,
@@ -741,6 +758,9 @@ impl Station {
             requests,
             remote: false,
         };
+        station.defaults = station.defaults();
+        station.restore();
+        station.list_records();
         if start.mcp.is_some() || station.config.mcp {
             station.serve(true);
         }
@@ -832,6 +852,12 @@ impl Station {
                 Err(e) => self.notice = Some((e, self.ticks)),
             }
         }
+        if let Some(wish) = self.file_wish.take() {
+            self.choose_file(wish, cx);
+        }
+        if self.ticks.is_multiple_of(80) {
+            self.follow_records();
+        }
         self.arrange_windows(cx);
         if self.unsaved && self.ticks.is_multiple_of(40) {
             self.unsaved = false;
@@ -919,6 +945,7 @@ impl Station {
                 }
             }
         }
+        self.unsaved = true;
         if VIEW_SWITCHES.contains(&name) {
             self.config.view.insert(name.into(), on.to_string());
             self.save();
@@ -1011,6 +1038,7 @@ impl Station {
             }
             None => {
                 self.options.insert(name, value);
+                self.unsaved = true;
             }
         }
         if VIEW_OPTIONS.contains(&name) {
@@ -1019,6 +1047,7 @@ impl Station {
         }
         match name {
             "Remind me before a pass" => self.not_yet(name),
+            "Keep data in" if value != "This device" => self.not_yet(value),
             "Speed" => {
                 let time = self.row_time();
                 self.radios
@@ -1086,10 +1115,19 @@ impl Station {
             if let Some(rx) = self.receivers.iter().find(|r| r.device == device) {
                 radio.frequency = rx.frequency;
                 radio.volume = rx.volume;
+                radio.squelch = rx.squelch;
+                radio.output = rx.output;
                 radio.mode = rx.mode.demodulation().unwrap_or(radio.mode);
             }
+            if let Some(connected) = self.radios.iter().find(|r| r.device == device) {
+                self.config.radios[device].gain = connected.gain;
+            }
         }
-        config::save(&self.config);
+        self.note_controls();
+        if let Err(e) = config::save(&self.config) {
+            eprintln!("{e}");
+            self.notice = Some((e, self.ticks + 240));
+        }
     }
 
     pub fn text(&self, name: &str) -> &str {
@@ -1287,14 +1325,21 @@ impl Station {
             span: DEVICES[device].span,
             around: Cell::new(frequency),
             running: true,
-            gain: DEVICES[device].sample.map_or(0.0, |_| 58.0),
+            gain: match DEVICES[device].sample {
+                Some(_) => 58.0,
+                None => self.config.radios[device].gain,
+            },
             scope: Rc::new(RefCell::new(scope)),
         });
         if self.receivers.len() < MAX_RECEIVERS {
             self.receivers
                 .push(Receiver::new(device, frequency, mode, volume));
             self.selected = self.receivers.len() - 1;
-            self.receivers[self.selected].muted = muted;
+            let rx = &mut self.receivers[self.selected];
+            rx.muted = muted;
+            if let Some(kept) = self.config.radios.get(device) {
+                (rx.squelch, rx.output) = (kept.squelch, kept.output);
+            }
             if muted {
                 self.notice = Some((
                     "This radio starts muted, the first one keeps the sound".into(),
@@ -1595,6 +1640,7 @@ impl Station {
                 self.values.insert(slider, value);
             }
         }
+        self.unsaved = true;
         self.sync();
     }
 
@@ -1795,6 +1841,7 @@ impl Station {
 
     fn edit_key(&mut self, field: &'static str, event: &KeyDownEvent, cx: &mut Context<Self>) {
         let key = &event.keystroke;
+        self.unsaved = true;
         let text = self.texts.entry(field).or_default();
         let mut typed = None;
         if key.modifiers.secondary(cx) {
@@ -1806,14 +1853,24 @@ impl Station {
                 "enter" => {
                     self.editing = None;
                     match field {
-                        "Call" | "Sent" | "Received" | "Name" | "Grid" | "Comment" => {
-                            self.log_contact()
-                        }
+                        _ if FORM.contains(&field) => self.log_contact(),
+                        "Memory name" => self.rename_memory(),
                         _ if let Some(device) = ADDRESSES.iter().position(|a| *a == field) => {
                             self.connect(device)
                         }
                         _ => {}
                     }
+                    return;
+                }
+                "tab" if let Some(place) = FORM.iter().position(|f| *f == field) => {
+                    // The last four are only there while a contact is changed.
+                    let count = if self.changing.is_some() { 11 } else { 7 };
+                    let step = if key.modifiers.shift { count - 1 } else { 1 };
+                    self.editing = Some(FORM[(place + step) % count]);
+                }
+                "escape" if self.changing.is_some() && FORM.contains(&field) => {
+                    self.editing = None;
+                    self.clear_form();
                     return;
                 }
                 "escape" | "tab" => self.editing = None,
@@ -1825,7 +1882,10 @@ impl Station {
         }
         if let Some(typed) = typed {
             text.extend(typed.chars().filter(|c| !c.is_control()));
-            if matches!(field, "Call" | "Callsign" | "Grid" | "Grid locator") {
+            if matches!(
+                field,
+                "Call" | "Callsign" | "Grid" | "Grid locator" | "Mode"
+            ) {
                 *text = text.to_uppercase();
             }
         }
@@ -1851,6 +1911,7 @@ impl Station {
                 && self.popup.take().is_none()
             {
                 self.dialog = None;
+                self.question = None;
             }
             return;
         }
@@ -1903,41 +1964,6 @@ impl Station {
         }
     }
 
-    /// Adds the callsign that was typed to the list. The list is not saved yet.
-    pub fn log_contact(&mut self) {
-        let call = self.text("Call").trim().to_string();
-        let Some(rx) = self.receiver().filter(|_| !call.is_empty()) else {
-            return;
-        };
-        let text = |name: &str| self.text(name).trim().to_string();
-        let contact = Contact {
-            date: date(),
-            time: clock()[..5].to_string(),
-            call,
-            name: text("Name"),
-            band: band(rx.frequency),
-            mhz: format!("{:.4}", rx.frequency / 1e6),
-            mode: rx.mode.label().into(),
-            sent: text("Sent"),
-            received: text("Received"),
-            grid: text("Grid"),
-            satellite: String::new(),
-            card: "Make card".into(),
-        };
-        self.contacts.insert(0, contact);
-        self.contact = 0;
-        for (field, empty) in [
-            ("Name", ""),
-            ("Grid", ""),
-            ("Comment", ""),
-            ("Sent", "59"),
-            ("Received", "59"),
-        ] {
-            self.texts.insert(field, empty.into());
-        }
-        self.texts.insert("Call", String::new());
-    }
-
     /// A click handler that changes the station and draws it again.
     pub fn act(
         cx: &mut Context<Self>,
@@ -1976,7 +2002,7 @@ pub fn clock_at(time: f64) -> String {
 }
 
 /// UTC as year, month and day.
-fn date() -> String {
+pub fn date() -> String {
     date_at(now())
 }
 

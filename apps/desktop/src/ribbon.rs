@@ -7,6 +7,7 @@ use gpui::{
 };
 
 use crate::orbit::SATELLITES;
+use crate::records::FileWish;
 use crate::station::*;
 use crate::theme::*;
 
@@ -341,7 +342,7 @@ impl Station {
         )
     }
 
-    /// Five saved frequencies; the first free place stores the current one.
+    /// Five of the memories, in the order of the list; the first free place stores the current frequency.
     fn slot_group(
         &self,
         name: &'static str,
@@ -350,9 +351,9 @@ impl Station {
     ) -> Stateful<Div> {
         let mut buttons: Vec<AnyElement> = Vec::new();
         for i in first..first + 5 {
-            match self.slots.get(i) {
-                Some((label, hz, mode)) => buttons.push(
-                    self.station_button(format!("slot {i}"), *hz, label, *mode, cx)
+            match self.memories.get(i) {
+                Some(m) => buttons.push(
+                    self.station_button(format!("slot {i}"), m.frequency, &m.name, m.mode, cx)
                         .into_any_element(),
                 ),
                 None => {
@@ -363,13 +364,8 @@ impl Station {
                         false,
                     );
                     buttons.push(
-                        save.on_click(Self::act(cx, |s| {
-                            if let Some((hz, mode)) = s.receiver().map(|r| (r.frequency, r.mode)) {
-                                s.slots
-                                    .push((format!("Saved {}", s.slots.len() + 1), hz, mode));
-                            }
-                        }))
-                        .into_any_element(),
+                        save.on_click(Self::act(cx, Self::save_memory))
+                            .into_any_element(),
                     );
                     break;
                 }
@@ -704,7 +700,7 @@ impl Station {
                     self.slot_group("1 to 5", 0, cx),
                     self.slot_group("6 to 10", 5, cx),
                 ];
-                if self.slots.len() >= 10 {
+                if self.memories.len() >= 10 {
                     groups.push(self.slot_group("11 to 15", 10, cx));
                 }
                 groups.push(self.pictures(
@@ -936,7 +932,7 @@ impl Station {
                 self.pictures(
                     "Waiting cards",
                     vec![
-                        ("Save all", "save", "Save all", Nothing),
+                        ("Save all", "save", "Save all", Do(Self::ask_save_cards)),
                         ("Print", "print", "Print", Nothing),
                     ],
                     cx,
@@ -956,8 +952,18 @@ impl Station {
                 self.pictures(
                     "ADIF file",
                     vec![
-                        ("Import", "in", "Import", Nothing),
-                        ("Export", "out", "Export", Nothing),
+                        (
+                            "Import",
+                            "in",
+                            "Import",
+                            Do(|s| s.file_wish = Some(FileWish::Import)),
+                        ),
+                        (
+                            "Export",
+                            "out",
+                            "Export",
+                            Do(|s| s.file_wish = Some(FileWish::Export)),
+                        ),
                     ],
                     cx,
                 ),
@@ -965,7 +971,7 @@ impl Station {
                     "Keep in sync",
                     vec![
                         ("Sync", "cloud", "Sync", Do(|s| s.open_settings("Sync"))),
-                        ("Backup", "data", "Backup", Nothing),
+                        ("Backup", "data", "Backup", Do(Self::save_backup)),
                     ],
                     cx,
                 ),
@@ -974,12 +980,23 @@ impl Station {
                 self.pictures(
                     "Contacts",
                     vec![
-                        ("New contact", "plus", "New contact", Do(|s| s.edit("Call"))),
-                        ("Delete", "trash", "Delete", Nothing),
+                        (
+                            "New contact",
+                            "plus",
+                            "New contact",
+                            Do(|s| {
+                                if s.changing.is_some() {
+                                    s.clear_form();
+                                }
+                                s.edit("Call");
+                            }),
+                        ),
+                        ("Change", "edit", "Change", Do(Self::change_contact)),
+                        ("Delete", "trash", "Delete", Do(Self::ask_delete_contact)),
                     ],
                     cx,
                 ),
-                self.choices("Band", "Band", &["All", "2 m", "70 cm"], cx),
+                self.choices("Band", "Band", &["All", "HF", "2 m", "70 cm", "Other"], cx),
                 self.choices(
                     "Contact mode",
                     "Contact mode",

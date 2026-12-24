@@ -3978,7 +3978,9 @@ dependencies = [
  "image",
  "perfect-sdr-dsp",
  "perfect-sdr-engine",
+ "perfect-sdr-logbook",
  "perfect-sdr-source",
+ "resvg",
  "rmcp",
  "serde_json",
  "tokio",
@@ -4002,6 +4004,14 @@ dependencies = [
  "perfect-sdr-dsp",
  "perfect-sdr-source",
  "rtrb",
+]
+
+[[package]]
+name = "perfect-sdr-logbook"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "uuid",
 ]
 
 [[package]]

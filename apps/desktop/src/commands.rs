@@ -6,15 +6,18 @@
 //! `input`, which clicks and types in the window like a hand, so nothing in the app is out of reach.
 
 use gpui::{
-    AnyWindowHandle, App, Keystroke, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent,
-    MouseUpEvent, Pixels, PlatformInput, Point, ScrollDelta, ScrollEvent, WeakEntity, Window,
-    point, px,
+    AnyWindowHandle, App, Context, Keystroke, Modifiers, MouseButton, MouseDownEvent,
+    MouseMoveEvent, MouseUpEvent, Pixels, PlatformInput, Point, ScrollDelta, ScrollEvent,
+    WeakEntity, Window, point, px,
 };
 use perfect_sdr_engine::{Recording, usb};
+use perfect_sdr_logbook::{Card, Contact as Entry, new_id};
 use serde_json::{Map, Value, json};
 
 use crate::dialogs::PAGES;
 use crate::orbit::{self, SATELLITES};
+use crate::panels::{CHOICES, GROUPS};
+use crate::records::{Contact, Memory};
 use crate::ribbon;
 use crate::station::*;
 use crate::themes;
@@ -66,14 +69,14 @@ const WINDOW: (&str, &str, &str) = (
     "Part with its own window, see window. Default: main",
 );
 
-pub const TOOLS: [Tool; 13] = [
+pub const TOOLS: &[Tool] = &[
     tool(
         "state",
         true,
         "Everything the app shows: radios, receivers with frequency, mode, volume, output and level, the open \
          screen, and with all=true also every switch, option (with its choices), slider, text field, memory, \
-         contact and satellite pass. Radios with sample=true make up their signals. Satellites, contacts and \
-         memories are sample data so far.",
+         satellite pass and the latest contacts. Radios with sample=true make up their signals. Satellites are \
+         sample data so far.",
         &[("all", "boolean", "Also list switches, options and so on")],
     ),
     tool(
@@ -250,16 +253,107 @@ pub const TOOLS: [Tool; 13] = [
     tool(
         "log_contact",
         false,
-        "Adds a contact on the frequency and mode of the selected receiver. The logbook is not kept on disk yet.",
+        "Adds a contact to the logbook. What is not given is taken from the clock and the selected receiver. For \
+         a contact through a satellite the frequency is the one it was heard on.",
+        CONTACT,
+    ),
+    tool(
+        "contacts",
+        true,
+        "Searches the logbook, newest first, and returns the contacts with their ids. With fields=true also every \
+         ADIF field of each.",
         &[
-            ("call", "string", "Callsign"),
-            ("name", "string", "Name of the operator"),
-            ("sent", "string", "Report sent, default 59"),
-            ("received", "string", "Report received, default 59"),
-            ("grid", "string", "Grid locator"),
+            (
+                "search",
+                "string",
+                "Part of the callsign, name, grid, satellite or comment",
+            ),
+            ("id", "string", "Only the contact with this id"),
+            ("from", "string", "First date, as 2026-12-24"),
+            ("to", "string", "Last date"),
+            ("card", "string", "Make card, Sent, Received or No card"),
+            ("limit", "integer", "How many at most, default 50"),
+            ("skip", "integer", "How many to leave out at the start"),
+            ("fields", "boolean", "Also return all ADIF fields"),
+        ],
+    ),
+    tool(
+        "contact",
+        false,
+        "Changes a contact in the logbook, deletes it, selects it on the screen, or saves its QSL card as a picture \
+         in the design that is chosen (set Card design). Only what is given changes; an empty text clears a field.",
+        CHANGED_CONTACT,
+    ),
+    tool(
+        "logbook",
+        false,
+        "Files of the whole logbook. import reads contacts from ADIF, as a file or as text, and leaves out those that \
+         are there already. export and backup write all contacts into a new ADIF file in the documents folder. \
+         save_cards draws the QSL cards of all contacts in the list on the screen that need one.",
+        &[
+            ("action", "string", "import, export, backup or save_cards"),
+            (
+                "file",
+                "string",
+                "For import: path of an ADIF file on this computer",
+            ),
+            ("adif", "string", "For import: the text of an ADIF file"),
+        ],
+    ),
+    tool(
+        "memory",
+        false,
+        "Saves a frequency in the memories, changes, tunes to or deletes one. The memories are in state with all=true.",
+        &[
+            ("action", "string", "add, set, tune or delete"),
+            ("id", "string", "Id of the memory, for all but add"),
+            ("name", "string", "Its name"),
+            (
+                "frequency_hz",
+                "number",
+                "In Hz. Default for add: that of the selected receiver",
+            ),
+            ("mode", "string", "AM, NFM, WFM, USB, LSB or CW"),
+            (
+                "group",
+                "string",
+                "Satellites, Repeaters, Broadcast or Other",
+            ),
         ],
     ),
 ];
+
+/// What a contact can have.
+macro_rules! contact_arguments {
+    ($($first:expr),*) => {
+        &[
+            $($first,)*
+            ("call", "string", "Callsign"),
+            ("date", "string", "UTC date, as 2026-12-24"),
+            ("time", "string", "UTC time, as 21:47"),
+            ("name", "string", "Name of the operator"),
+            ("sent", "string", "Report sent"),
+            ("received", "string", "Report received"),
+            ("grid", "string", "Grid locator"),
+            ("satellite", "string", "Name of the satellite, for example QO-100"),
+            ("comment", "string", "Any text"),
+            ("frequency_hz", "number", "In Hz"),
+            ("mode", "string", "Such as FM, USB, CW or FT8"),
+            ("card", "string", "State of the QSL card: Make card, Sent, Received or No card"),
+            ("fields", "object", "Any other ADIF fields, for example {\"TX_PWR\": \"5\"}"),
+        ]
+    };
+}
+
+const CONTACT: &[(&str, &str, &str)] = contact_arguments!();
+const CHANGED_CONTACT: &[(&str, &str, &str)] = contact_arguments!(
+    ("id", "string", "Its id from contacts"),
+    (
+        "action",
+        "string",
+        "set (default), delete, select or save_card"
+    )
+);
 
 /// The switches that are off at the start; [`ON`] has the others.
 const OFF: [&str; 20] = [
@@ -285,7 +379,7 @@ const OFF: [&str; 20] = [
     "Picture saved",
 ];
 
-const SLIDERS: [(&str, Slider); 8] = [
+pub const SLIDERS: [(&str, Slider); 8] = [
     ("Noise reduction", Slider::Reduction),
     ("Noise blanker", Slider::Blanker),
     ("Notch frequency", Slider::Notch),
@@ -298,7 +392,7 @@ const SLIDERS: [(&str, Slider); 8] = [
 
 const OUTPUTS: [&str; 3] = ["both", "left", "right"];
 
-fn switches() -> impl Iterator<Item = &'static str> {
+pub fn switches() -> impl Iterator<Item = &'static str> {
     let more = OFF.into_iter().filter(|s| !ON.contains(s));
     ON.into_iter().chain(more)
 }
@@ -444,7 +538,7 @@ pub fn run(
         station
             .update(cx, |s, cx| {
                 cx.notify();
-                s.command(tool, &given)
+                s.command(tool, &given, cx)
             })
             .map_err(gone)?
     };
@@ -629,7 +723,12 @@ fn input(given: &Given, window: &mut Window, cx: &mut App) -> Result<(), String>
 }
 
 impl Station {
-    fn command(&mut self, tool: &str, given: &Given) -> Result<Value, String> {
+    fn command(
+        &mut self,
+        tool: &str,
+        given: &Given,
+        cx: &mut Context<Self>,
+    ) -> Result<Value, String> {
         match tool {
             "state" => {
                 let mut state = self.summary();
@@ -688,29 +787,156 @@ impl Station {
                 }
             }
             "log_contact" => {
-                let call = given
-                    .text("call")?
-                    .filter(|c| !c.trim().is_empty())
-                    .ok_or("log_contact needs a call")?;
-                if self.receiver().is_none() {
-                    return Err("There is no receiver to take the frequency from".into());
-                }
-                self.texts.insert("Call", call.to_uppercase());
-                for (argument, field) in [
-                    ("name", "Name"),
-                    ("sent", "Sent"),
-                    ("received", "Received"),
-                    ("grid", "Grid"),
-                ] {
-                    if let Some(text) = given.text(argument)? {
-                        self.texts.insert(field, text);
-                    }
-                }
-                self.log_contact();
+                let call = given.text("call")?.filter(|c| !c.trim().is_empty());
+                let mut entry = self.new_entry(&call.ok_or("log_contact needs a call")?);
+                entry.set("RST_SENT", "59");
+                entry.set("RST_RCVD", "59");
+                fill(&mut entry, given)?;
+                let id = new_id();
+                self.save_entry(&id, entry)?;
+                return Ok(json!({"id": id, "contact": self.contact_by_id(&id).map(contact_json)}));
             }
+            "contacts" => return self.find_contacts(given),
+            "contact" => return self.contact_command(given),
+            "logbook" => return self.logbook_command(given, cx),
+            "memory" => return self.memory_command(given),
             _ => {}
         }
         Ok(Value::Null)
+    }
+
+    fn find_contacts(&self, given: &Given) -> Result<Value, String> {
+        if let Some(problem) = self.records.problem().filter(|_| self.contacts.is_empty()) {
+            return Err(problem);
+        }
+        let text = |name| Ok::<_, String>(given.text(name)?.unwrap_or_default());
+        let (search, id, from, to) = (
+            text("search")?.trim().to_uppercase(),
+            text("id")?,
+            text("from")?,
+            text("to")?,
+        );
+        let card = match given.text("card")? {
+            Some(name) => Some(find("card", &name, Card::ALL, |c| c.label())?.label()),
+            None => None,
+        };
+        let found: Vec<&Contact> = self
+            .contacts
+            .iter()
+            .filter(|c| {
+                c.words.contains(&search)
+                    && (id.is_empty() || c.id == id)
+                    && c.date >= from
+                    && (to.is_empty() || c.date <= to)
+                    && card.is_none_or(|card| c.card == card)
+            })
+            .collect();
+        let limit = given.whole("limit")?.unwrap_or(50).clamp(1, 1000);
+        let fields = given.truth("fields")?.unwrap_or(false);
+        let some: Vec<Value> = found
+            .iter()
+            .skip(given.whole("skip")?.unwrap_or(0))
+            .take(limit)
+            .map(|c| {
+                let mut contact = contact_json(c);
+                if let Some(entry) = self.entry(&c.id).filter(|_| fields) {
+                    contact["fields"] = json!(entry.fields);
+                }
+                contact
+            })
+            .collect();
+        Ok(json!({"found": found.len(), "in_logbook": self.contacts.len(), "contacts": some}))
+    }
+
+    fn contact_command(&mut self, given: &Given) -> Result<Value, String> {
+        let id = given.text("id")?.ok_or("contact needs an id")?;
+        let place = self.contacts.iter().position(|c| c.id == id);
+        let place = place.ok_or(format!("There is no contact with the id \"{id}\""))?;
+        match given.text("action")?.as_deref() {
+            None | Some("set") => {
+                let mut entry = self.entry(&id).ok_or("The contact is gone")?;
+                fill(&mut entry, given)?;
+                self.save_entry(&id, entry)?;
+                Ok(json!({"id": id, "contact": self.contact_by_id(&id).map(contact_json)}))
+            }
+            Some("delete") => self.delete_contact(&id).map(Value::from),
+            Some("select") => {
+                self.contact = place;
+                Ok(Value::Null)
+            }
+            Some("save_card") => Ok(json!({"file": self.save_card(&id)?})),
+            Some(_) => Err("action must be set, delete, select or save_card".into()),
+        }
+    }
+
+    fn logbook_command(&mut self, given: &Given, cx: &mut Context<Self>) -> Result<Value, String> {
+        let done = match given.text("action")?.as_deref() {
+            Some("import") => match (given.text("file")?, given.text("adif")?) {
+                (Some(file), None) => self.import_file(std::path::Path::new(&file))?,
+                (None, Some(text)) => self.import(text.as_bytes())?,
+                _ => return Err("import needs either file or adif".into()),
+            },
+            // Always a new file in one folder: whoever can connect must not be able to replace other files.
+            Some(action @ ("export" | "backup")) => {
+                let name = if action == "export" {
+                    "Logbook"
+                } else {
+                    "Logbook backup"
+                };
+                let (done, path) = self.backup(name)?;
+                return Ok(json!({"done": done, "file": path}));
+            }
+            Some("save_cards") => self.save_cards(cx)?,
+            _ => return Err("action must be import, export, backup or save_cards".into()),
+        };
+        Ok(json!({"done": done, "in_logbook": self.contacts.len()}))
+    }
+
+    fn memory_command(&mut self, given: &Given) -> Result<Value, String> {
+        let action = given.text("action")?.unwrap_or_default();
+        let name = given.text("name")?;
+        let mode = match given.text("mode")? {
+            Some(name) => Some(find("mode", &name, Mode::ALL, |m| m.label())?),
+            None => None,
+        };
+        let group = match given.text("group")? {
+            Some(name) => Some(find("group", &name, GROUPS.into_iter().skip(1), |g| g)?),
+            None => None,
+        };
+        let frequency = given.number("frequency_hz")?;
+        if frequency.is_some_and(|hz| !(1.0..=1e12).contains(&hz)) {
+            return Err("frequency_hz is not possible".into());
+        }
+        if action == "add" {
+            let tuned = self.receiver().map(|r| (r.frequency, r.mode));
+            let frequency = frequency.or(tuned.map(|t| t.0));
+            let mode = mode.or(tuned.map(|t| t.1));
+            let (Some(frequency), Some(mode)) = (frequency, mode) else {
+                return Err("There is no receiver, so frequency_hz and mode are needed".into());
+            };
+            let new = self.add_memory(name.as_deref(), frequency, mode, group.unwrap_or("Other"));
+            return Ok(memory_json(&new?));
+        }
+        let id = given.text("id")?.ok_or("memory needs an id")?;
+        let place = self.memories.iter().position(|m| m.id == id);
+        let place = place.ok_or(format!("There is no memory with the id \"{id}\""))?;
+        match action.as_str() {
+            "set" => {
+                let mut memory = self.memories[place].clone();
+                memory.name = name.unwrap_or(memory.name);
+                memory.frequency = frequency.unwrap_or(memory.frequency);
+                memory.mode = mode.unwrap_or(memory.mode);
+                memory.group = group.map_or(memory.group, String::from);
+                self.change_memory(&memory)?;
+                Ok(memory_json(&memory))
+            }
+            "tune" => {
+                self.select_memory(place);
+                Ok(Value::Null)
+            }
+            "delete" => self.delete_memory(&id).map(Value::from),
+            _ => Err("action must be add, set, tune or delete".into()),
+        }
     }
 
     /// Finds a connected radio by its id or address.
@@ -898,7 +1124,17 @@ impl Station {
                 .filter(|v| (0.0..=100.0).contains(v))
                 .ok_or_else(|| format!("{name} must be a number from 0 to 100"))?;
             self.set_value(slider, value as f32);
+        } else if let Some((name, labels)) = CHOICES.iter().find(|c| c.0.eq_ignore_ascii_case(name))
+        {
+            let wanted = value
+                .as_str()
+                .ok_or_else(|| format!("{name} must be text"))?;
+            let labels = labels.iter().enumerate();
+            let chosen = find(&format!("choice of {name}"), wanted, labels, |l| l.1)?;
+            self.choices.insert(name, chosen.0);
+            self.unsaved = true;
         } else if name.eq_ignore_ascii_case("Step, kHz") {
+            self.unsaved = true;
             self.step = value
                 .as_f64()
                 .filter(|v| (0.01..=1000.0).contains(v))
@@ -911,7 +1147,12 @@ impl Station {
             let text = value
                 .as_str()
                 .ok_or_else(|| format!("{field} must be text"))?;
-            self.texts.insert(field, text.to_string());
+            let text = match field {
+                "Callsign" | "Grid locator" => text.to_uppercase(),
+                _ => text.to_string(),
+            };
+            self.texts.insert(field, text);
+            self.unsaved = true;
         } else {
             return Err(format!(
                 "There is nothing named \"{name}\"; state with all=true lists the names"
@@ -1037,10 +1278,12 @@ impl Station {
             "window": self.dialog.map(|d| match d {
                 Dialog::Radios => "radios",
                 Dialog::Settings => "settings",
+                Dialog::Question => "question",
             }),
             "layout": layout,
             "maximized": self.maximized,
             "own_windows": self.config.windows.keys().collect::<Vec<_>>(),
+            "question": self.question.as_ref().map(|_| self.question_text().0),
             "transmitting": self.transmitting,
             "message": self.notice.as_ref().map(|n| n.0.as_str()),
             "sound": self.audio_error.as_deref().unwrap_or("ok"),
@@ -1063,6 +1306,10 @@ impl Station {
                     json!({"value": self.option(name), "choices": choices}),
                 )
             })
+            .chain(CHOICES.iter().map(|(name, labels)| {
+                let value = labels[self.choice(name)];
+                (name.to_string(), json!({"value": value, "choices": labels}))
+            }))
             .collect();
         let sliders: Map<String, Value> = SLIDERS
             .into_iter()
@@ -1078,22 +1325,8 @@ impl Station {
             .into_iter()
             .map(|s| json!({"name": s.name, "address": s.address}))
             .collect();
-        let memories: Vec<Value> = self
-            .memories
-            .iter()
-            .map(|m| json!({"name": m.0, "frequency_hz": m.1, "mode": m.2.label(), "group": m.3}))
-            .collect();
-        let contacts: Vec<Value> = self
-            .contacts
-            .iter()
-            .map(|c| {
-                json!({
-                    "date": c.date, "time": c.time, "call": c.call, "name": c.name, "band": c.band,
-                    "mhz": c.mhz, "mode": c.mode, "sent": c.sent, "received": c.received, "grid": c.grid,
-                    "satellite": c.satellite, "card": c.card,
-                })
-            })
-            .collect();
+        let memories: Vec<Value> = self.memories.iter().map(memory_json).collect();
+        let contacts: Vec<Value> = self.contacts.iter().take(20).map(contact_json).collect();
         let now = self.seconds();
         let passes: Vec<Value> = orbit::passes()
             .iter()
@@ -1145,8 +1378,10 @@ impl Station {
             "tabs": ribbon::tabs(self.screen),
             "settings_pages": PAGES,
             "history_hz": self.history,
-            "memories_are_samples": memories,
-            "contacts_are_samples": contacts,
+            "memories": memories,
+            "contacts_in_logbook": self.contacts.len(),
+            "latest_contacts": contacts,
+            "logbook_problem": self.records.problem(),
             "passes_are_samples": passes,
             "followed_satellite": SATELLITES[self.tracked].name,
         })
@@ -1169,6 +1404,74 @@ impl Station {
             json!({"radio": device, "status": radio.info(), "sample": radio.is_sample(), "signals": peaks}),
         )
     }
+}
+
+fn contact_json(c: &Contact) -> Value {
+    json!({
+        "id": c.id, "date": c.date, "time": c.time, "call": c.call, "name": c.name, "band": c.band,
+        "mhz": c.mhz, "mode": c.mode, "sent": c.sent, "received": c.received, "grid": c.grid,
+        "satellite": c.satellite, "comment": c.comment, "card": c.card,
+    })
+}
+
+fn memory_json(m: &Memory) -> Value {
+    json!({
+        "id": m.id, "name": m.name, "frequency_hz": m.frequency, "mode": m.mode.label(), "group": m.group,
+    })
+}
+
+/// Sets what was given in a contact. Nothing is saved if one of the values is wrong.
+fn fill(entry: &mut Entry, given: &Given) -> Result<(), String> {
+    // First, so that the named arguments count more.
+    let others = given.get("fields", "an object of texts", |v| {
+        let texts = v.as_object()?.iter();
+        texts
+            .map(|(name, text)| Some((name.trim().to_uppercase(), text.as_str()?.to_string())))
+            .collect::<Option<Vec<_>>>()
+    })?;
+    for (name, text) in others.unwrap_or_default() {
+        if name.is_empty() || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+            return Err(format!("\"{name}\" is no name of an ADIF field"));
+        }
+        entry.set(&name, &text);
+    }
+    for (argument, name) in [
+        ("name", "NAME"),
+        ("sent", "RST_SENT"),
+        ("received", "RST_RCVD"),
+        ("grid", "GRIDSQUARE"),
+        ("comment", "COMMENT"),
+    ] {
+        if let Some(text) = given.text(argument)? {
+            entry.set(name, &text);
+        }
+    }
+    if let Some(call) = given.text("call")? {
+        entry.set("CALL", &call.to_uppercase());
+    }
+    if let Some(date) = given.text("date")? {
+        entry.set_date(&date)?;
+    }
+    if let Some(time) = given.text("time")? {
+        entry.set_time(&time)?;
+    }
+    if let Some(satellite) = given.text("satellite")? {
+        entry.set_satellite(&satellite);
+    }
+    if let Some(hz) = given.number("frequency_hz")? {
+        if hz <= 0.0 {
+            return Err("frequency_hz must be more than 0".into());
+        }
+        entry.set_frequency(hz);
+    }
+    if let Some(mode) = given.text("mode")? {
+        entry.set_mode(&mode);
+    }
+    if let Some(card) = given.text("card")? {
+        let card = find("card", &card, Card::ALL, |c| c.label())?;
+        entry.set_card(card, &date().replace('-', ""));
+    }
+    Ok(())
 }
 
 const LAYOUTS: [(&str, Layout); 4] = [
@@ -1241,6 +1544,27 @@ mod tests {
         assert_eq!(find("window", " flat TOP", all, |n| n), Ok("Flat top"));
         let error = find("window", "Round", all, |n| n).unwrap_err();
         assert!(error.contains("Hann, Flat top"), "{error}");
+    }
+
+    #[test]
+    fn fills_in_a_contact() {
+        let mut entry = Entry::default();
+        let mut set = |arguments: Value| fill(&mut entry, &Given(arguments.as_object().unwrap()));
+        set(json!({
+            "call": "ta0abc", "date": "2026-12-23", "time": "21:47", "frequency_hz": 436795000,
+            "satellite": "SO-50", "mode": "nfm", "card": "sent", "fields": {"tx_pwr": "5"},
+        }))
+        .unwrap();
+        assert!(set(json!({"date": "yesterday"})).is_err());
+        assert!(set(json!({"fields": {"A>B": "x"}})).is_err());
+        assert!(set(json!({"card": "lost"})).is_err());
+        set(json!({"mode": "USB", "sent": ""})).unwrap();
+        assert_eq!(
+            (entry.get("CALL"), entry.date()),
+            ("TA0ABC", "2026-12-23".into())
+        );
+        assert_eq!((entry.get("FREQ_RX"), entry.mode()), ("436.795", "USB"));
+        assert_eq!((entry.get("TX_PWR"), entry.card()), ("5", Card::Sent));
     }
 
     #[test]

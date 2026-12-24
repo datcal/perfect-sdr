@@ -1,59 +1,19 @@
 // SPDX-License-Identifier: MPL-2.0
 
-//! The Logbook screen: new contact, list, card and map. The contacts are examples, and nothing is saved yet.
+//! The Logbook screen: new contact, list, card and map. What is done with the contacts is in
+//! `records.rs`.
 
-use gpui::{Context, Div, SharedString, Stateful, div, prelude::*, px, rgb};
+use gpui::{Context, Div, SharedString, Stateful, div, prelude::*, px, rgb, uniform_list};
 
 use crate::borders::{Border, Part};
+use crate::card;
 use crate::draw::{bend, drawing, section};
 use crate::orbit;
+use crate::records::Contact;
 use crate::screen::mhz;
 use crate::station::*;
 use crate::theme::*;
 use crate::windows::Module;
-
-pub fn sample_contacts() -> Vec<Contact> {
-    const ROWS: [&str; 18] = [
-        "12-23,22:18,DL0ABC,Anna,2 m,145.5000,NFM,59,59,JO31,,Make card",
-        "12-23,21:50,EA0XYZ,Luis,70 cm,436.7950,NFM,57,55,IN80,SO-50,Sent",
-        "12-23,21:47,TA0ABC,Deniz,70 cm,436.7950,NFM,59,59,KN41,SO-50,Received",
-        "12-23,20:12,SP0XYZ,Marek,2 m,144.3000,USB,55,57,JO91,,Make card",
-        "12-23,19:33,I0ABC,Paolo,2 m,145.8000,NFM,59,59,JN61,ISS,Sent",
-        "12-23,19:30,F0XYZ,Claire,2 m,145.8000,NFM,58,59,JN18,ISS,Make card",
-        "12-22,23:04,OK0ABC,Petr,70 cm,435.6400,USB,55,55,JO70,RS-44,Received",
-        "12-22,22:58,G0XYZ,Tom,70 cm,435.6420,USB,56,55,IO91,RS-44,Sent",
-        "12-22,18:20,OE0ABC,Eva,2 m,145.5000,NFM,59,59,JN88,,Received",
-        "12-21,20:41,SM0XYZ,Lars,70 cm,435.6380,CW,559,579,JO89,RS-44,Sent",
-        "12-21,20:36,UR0ABC,Olena,70 cm,435.6450,USB,55,56,KO50,RS-44,Make card",
-        "12-21,17:15,DL0XYZ,Jonas,2 m,145.6500,NFM,59,59,JO41,,No card",
-        "12-20,21:22,HA0ABC,Zoltan,70 cm,436.7950,NFM,57,57,JN97,SO-50,Received",
-        "12-20,21:19,YO0XYZ,Ioana,70 cm,436.7950,NFM,55,57,KN34,SO-50,Sent",
-        "12-20,19:02,PA0ABC,Sanne,2 m,145.5000,NFM,59,59,JO22,,Received",
-        "12-19,20:10,LA0ABC,Ingrid,2 m,144.3000,USB,53,55,JO59,,Make card",
-        "12-19,19:48,DL0ABC,Anna,2 m,145.5000,NFM,59,59,JO31,,Received",
-        "12-18,22:30,SV0XYZ,Nikos,70 cm,437.8000,NFM,59,59,KM17,ISS,Sent",
-    ];
-    ROWS.iter()
-        .map(|row| {
-            let mut cells = row.split(',').map(String::from);
-            let mut next = || cells.next().unwrap_or_default();
-            Contact {
-                date: format!("2026-{}", next()),
-                time: next(),
-                call: next(),
-                name: next(),
-                band: next(),
-                mhz: next(),
-                mode: next(),
-                sent: next(),
-                received: next(),
-                grid: next(),
-                satellite: next(),
-                card: next(),
-            }
-        })
-        .collect()
-}
 
 /// Latitude and longitude of the middle of a grid locator such as JO40.
 fn place(grid: &str) -> Option<(f64, f64)> {
@@ -79,6 +39,29 @@ fn distance(grid: &str) -> Option<f64> {
                 .min(1.0)
                 .acos(),
     )
+}
+
+fn cell(text: &str) -> Div {
+    div().child(SharedString::from(text.to_string()))
+}
+
+/// One line of the list, the headline too.
+fn contact_line(cells: [Div; 13]) -> Div {
+    // Date, time, call, name, band, frequency, mode, sent, received, grid, distance, satellite, card.
+    const WIDTHS: [f32; 13] = [
+        92.0, 52.0, 98.0, 74.0, 60.0, 92.0, 60.0, 50.0, 80.0, 70.0, 56.0, 84.0, 90.0,
+    ];
+    let cells = cells
+        .into_iter()
+        .zip(WIDTHS)
+        .map(|(cell, width)| cell.w(px(width)).min_w(px(width * 0.6)).overflow_hidden());
+    row()
+        .w_full()
+        .flex_none()
+        .h(px(28.0))
+        .pl(px(6.0))
+        .whitespace_nowrap()
+        .children(cells)
 }
 
 impl Station {
@@ -122,14 +105,15 @@ impl Station {
     }
 
     /// Positions of the contacts that the ribbon and the search let through.
-    fn contacts_shown(&self) -> Vec<usize> {
+    pub fn contacts_shown(&self) -> Vec<usize> {
         let (band, mode, card) = (
             self.option("Band"),
             self.option("Contact mode"),
             self.option("Card state"),
         );
         let call = self.text("Call");
-        let find = if call.is_empty() {
+        // While a contact is changed the list stays as it was.
+        let find = if call.is_empty() || self.changing.is_some() {
             self.text("Search")
         } else {
             call
@@ -139,15 +123,16 @@ impl Station {
         let fits = |c: &Contact| {
             let same_mode = match mode {
                 "All" => true,
-                "FM" => c.mode == "NFM",
-                "SSB" => matches!(c.mode.as_str(), "USB" | "LSB"),
+                "SSB" => c.ssb,
                 _ => c.mode == mode,
             };
-            let words = format!("{} {} {}", c.call, c.name, c.grid).to_uppercase();
-            same_mode
-                && (band == "All" || c.band == band)
-                && (card == "All" || c.card == card)
-                && words.contains(&find)
+            let same_band = match band {
+                "All" => true,
+                "HF" => c.shortwave,
+                "Other" => !c.shortwave && !matches!(c.band.as_str(), "2 m" | "70 cm"),
+                _ => c.band == band,
+            };
+            same_mode && same_band && (card == "All" || c.card == card) && c.words.contains(&find)
         };
         self.contacts
             .iter()
@@ -198,6 +183,7 @@ impl Station {
     }
 
     fn new_contact(&self, cx: &mut Context<Self>) -> Div {
+        let changing = self.changing.is_some();
         let radio = self.receiver().map_or("No receiver".into(), |r| {
             format!(
                 "{}, {}, {}",
@@ -217,8 +203,18 @@ impl Station {
             field("Received", "Received").w(px(70.0)),
             field("Name", "Name").w(px(140.0)),
             field("Grid", "Grid").w(px(84.0)),
+            field("Satellite", "Satellite").w(px(84.0)),
             field("Comment", "Comment").flex_1().min_w(px(60.0)),
         ];
+        // A new contact takes these from the radio and the clock.
+        let details = changing.then(|| {
+            [
+                field("Date", "Date").w(px(92.0)),
+                field("UTC", "UTC").w(px(56.0)),
+                field("MHz", "MHz").w(px(92.0)),
+                field("Mode", "Mode").w(px(56.0)),
+            ]
+        });
         row()
             .flex_none()
             .items_end()
@@ -228,20 +224,30 @@ impl Station {
             .pb(px(10.0))
             .bg(rgb(hue().panel))
             .children(fields)
+            .children(details.into_iter().flatten())
+            .when(!changing, |d| {
+                d.child(
+                    column()
+                        .flex_none()
+                        .w(px(170.0))
+                        .whitespace_nowrap()
+                        .child(dim("From radio").line_height(px(19.0)))
+                        .child(row().h(px(27.0)).child(radio)),
+                )
+            })
             .child(
-                column()
+                button("log", if changing { "Save" } else { "Log contact" }, true)
                     .flex_none()
-                    .w(px(170.0))
-                    .whitespace_nowrap()
-                    .child(dim("From radio").line_height(px(19.0)))
-                    .child(row().h(px(27.0)).child(radio)),
-            )
-            .child(
-                button("log", "Log contact", true)
-                    .flex_none()
-                    .w(px(104.0))
+                    .w(px(if changing { 60.0 } else { 104.0 }))
                     .on_click(Self::act(cx, Self::log_contact)),
             )
+            .when(changing, |d| {
+                d.child(
+                    button("cancel", "Cancel", false)
+                        .flex_none()
+                        .on_click(Self::act(cx, Self::clear_form)),
+                )
+            })
             .children(self.info("New contact", cx))
     }
 
@@ -253,29 +259,13 @@ impl Station {
             .iter()
             .filter(|c| c.call.starts_with(call))
             .count();
-        let note = match (call.is_empty(), before) {
-            (true, _) => "Sample contacts. New ones are not kept yet.".to_string(),
+        let note = match (self.records.problem(), before) {
+            _ if self.changing.is_some() => "Changing a contact".to_string(),
+            (Some(problem), _) if call.is_empty() => problem,
+            _ if call.is_empty() => String::new(),
             (_, 0) => "New callsign".into(),
             (_, n) => format!("Worked before: {n}"),
         };
-        // Date, time, call, name, band, frequency, mode, sent, received, grid, distance, satellite, card.
-        const WIDTHS: [f32; 13] = [
-            69.0, 61.0, 98.0, 70.0, 69.0, 104.0, 63.0, 50.0, 100.0, 65.0, 56.0, 89.0, 110.0,
-        ];
-        let line = |cells: [Div; 13]| {
-            let cells = cells
-                .into_iter()
-                .zip(WIDTHS)
-                .map(|(cell, width)| cell.w(px(width)).min_w(px(width * 0.6)).overflow_hidden());
-            row()
-                .w_full()
-                .flex_none()
-                .h(px(28.0))
-                .pl(px(6.0))
-                .whitespace_nowrap()
-                .children(cells)
-        };
-        let text = |t: &str| div().child(SharedString::from(t.to_string()));
         let head = [
             "Date",
             "UTC",
@@ -291,38 +281,25 @@ impl Station {
             "Satellite",
             "Card",
         ];
-        let rows: Vec<_> = shown
-            .iter()
-            .map(|&i| {
-                let c = &self.contacts[i];
-                let km = distance(&c.grid).map_or(String::new(), |d| format!("{d:.0}"));
-                line([
-                    text(&c.date[5..]).text_color(rgb(hue().text_soft)),
-                    text(&c.time),
-                    text(&c.call).font_weight(BOLD),
-                    text(&c.name),
-                    text(&c.band),
-                    text(&c.mhz),
-                    text(&c.mode),
-                    text(&c.sent),
-                    text(&c.received),
-                    text(&c.grid),
-                    text(&km),
-                    text(&c.satellite),
-                    text(&c.card).text_color(rgb(if c.card == "Make card" {
-                        hue().text_strong
-                    } else {
-                        hue().text_dim
-                    })),
-                ])
-                .id(("contact", i))
-                .border_t_1()
-                .border_color(rgb(hue().line))
-                .cursor_pointer()
-                .when(i == self.contact, |d| d.bg(rgb(hue().row_selected)))
-                .on_click(Self::act(cx, move |s| s.contact = i))
-            })
-            .collect();
+        let count = shown.len();
+        let empty = match (self.contacts.len(), count) {
+            (0, _) => Some(
+                "No contacts yet. Type a callsign above, or import an ADIF file from another logbook.",
+            ),
+            (_, 0) => Some("No contact fits the search and the ribbon."),
+            _ => None,
+        };
+        // Only the rows that can be seen are made, because a logbook can have many thousands.
+        let rows = uniform_list(
+            "contacts",
+            count,
+            cx.processor(
+                move |this: &mut Self, range: std::ops::Range<usize>, _, cx| {
+                    let shown = shown.get(range).unwrap_or_default();
+                    shown.iter().map(|i| this.contact_row(*i, cx)).collect()
+                },
+            ),
+        );
         column()
             .id("contact list")
             .flex_1()
@@ -346,27 +323,55 @@ impl Station {
                     .child(div().flex_1())
                     .child(dim(format!(
                         "{} of {} contacts",
-                        shown.len(),
+                        count,
                         self.contacts.len()
                     ))),
             )
             .child(
                 column()
-                    .id("contacts")
                     .flex_1()
                     .min_h_0()
                     .px(px(12.0))
-                    .overflow_y_scroll()
-                    .child(line(head.map(text)).text_color(rgb(hue().text_dim)))
-                    .children(rows),
+                    .child(contact_line(head.map(cell)).text_color(rgb(hue().text_dim)))
+                    .children(empty.map(|text| dim(text).px(px(6.0)).py(px(10.0))))
+                    .child(rows.flex_1().min_h_0()),
             )
     }
 
-    pub fn contact_card(&self, cx: &mut Context<Self>) -> Stateful<Div> {
-        let empty = Contact {
-            date: "2026-01-01".into(),
-            ..Default::default()
+    fn contact_row(&self, i: usize, cx: &mut Context<Self>) -> Stateful<Div> {
+        let Some(c) = self.contacts.get(i) else {
+            return div().id(("contact", i));
         };
+        let km = distance(&c.grid).map_or(String::new(), |d| format!("{d:.0}"));
+        contact_line([
+            cell(&c.date).text_color(rgb(hue().text_soft)),
+            cell(&c.time),
+            cell(&c.call).font_weight(BOLD),
+            cell(&c.name),
+            cell(&c.band),
+            cell(&c.mhz),
+            cell(&c.mode),
+            cell(&c.sent),
+            cell(&c.received),
+            cell(&c.grid),
+            cell(&km),
+            cell(&c.satellite),
+            cell(c.card).text_color(rgb(if c.card == "Make card" {
+                hue().text_strong
+            } else {
+                hue().text_dim
+            })),
+        ])
+        .id(("contact", i))
+        .border_t_1()
+        .border_color(rgb(hue().line))
+        .cursor_pointer()
+        .when(i == self.contact, |d| d.bg(rgb(hue().row_selected)))
+        .on_click(Self::act(cx, move |s| s.contact = i))
+    }
+
+    pub fn contact_card(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+        let empty = Contact::default();
         let index = self.contact;
         let c = self.contacts.get(index).unwrap_or(&empty);
         let via = if c.satellite.is_empty() {
@@ -378,13 +383,8 @@ impl Station {
             .into_iter()
             .filter(|t| !t.is_empty())
             .collect();
-        let sent = matches!(c.card.as_str(), "Sent" | "Received");
-        let received = c.card == "Received";
-        let set = move |s: &mut Self, state: &str| {
-            if let Some(c) = s.contacts.get_mut(index) {
-                c.card = state.into();
-            }
-        };
+        let (sent, received) = (c.card_sent, c.card == "Received");
+        let (id, same) = (c.id.clone(), c.id.clone());
         column()
             .id("card")
             .flex_1()
@@ -414,14 +414,14 @@ impl Station {
                     .flex_none()
                     .h(px(24.0)),
             )
-            .child(self.choose("Card design", &["Waterfall", "Orbit", "Plain"], cx))
+            .child(self.choose("Card design", cx))
             .child(
                 row()
                     .flex_none()
                     .gap(px(5.0))
                     .child(
                         button("save", "Save as picture", false)
-                            .on_click(Self::act(cx, |s| s.not_yet("Save as picture"))),
+                            .on_click(Self::act(cx, Self::save_selected_card)),
                     )
                     .child(
                         button(
@@ -434,14 +434,16 @@ impl Station {
                             sent,
                         )
                         .on_click(Self::act(cx, move |s| {
-                            set(s, if sent { "Make card" } else { "Sent" })
+                            s.alter(&id, |c, today| c.set_card_sent(!sent, today))
                         })),
                     )
                     .child(
-                        button("received", "Card received", received)
-                            .on_click(Self::act(cx, move |s| {
-                                set(s, if received { "Sent" } else { "Received" })
-                            })),
+                        button("received", "Card received", received).on_click(Self::act(
+                            cx,
+                            move |s| {
+                                s.alter(&same, |c, today| c.set_card_received(!received, today))
+                            },
+                        )),
                     )
                     .children(self.info("Card actions", cx)),
             )
@@ -449,14 +451,14 @@ impl Station {
 
     fn card_picture(&self, c: &Contact) -> Div {
         let design = self.choice("Card design");
-        let (back, ink, sub, foot) = match design {
-            0 => (0x0b0605, 0xffffff, 0xd8d8d8, 0xf1f1f1),
-            1 => (0x1b1b1b, 0xffffff, 0xd8d8d8, 0xf1f1f1),
-            _ => (0xf1f1f1, 0x111111, 0x444444, 0xdcdcdc),
-        };
-        // The card is 420 by 270 in the design.
+        let card::Colors {
+            back,
+            ink,
+            sub,
+            foot,
+        } = card::colors(design);
         let width = self.extent(Part::Card) - 24.0;
-        let scale = width / 420.0;
+        let scale = width / card::SIZE.0;
         let at = |x: f32, y: f32| {
             div()
                 .absolute()
@@ -468,13 +470,7 @@ impl Station {
             .filter(|c| !c.is_empty())
             .unwrap_or("YOURCALL")
             .to_string();
-        let facts = [
-            ("Date", &c.date, 26.0),
-            ("UTC", &c.time, 136.0),
-            ("Band", &c.band, 202.0),
-            ("Mode", &c.mode, 268.0),
-            ("Report", &c.sent, 338.0),
-        ];
+        let height = card::call_size(&own);
         div()
             .relative()
             .flex_none()
@@ -484,21 +480,8 @@ impl Station {
             .bg(rgb(back))
             .child(drawing(420.0, move |b| {
                 if design == 0 {
-                    for i in 0..60 {
-                        let peak = |middle: f32, width: f32| {
-                            (-((i as f32 - middle) / width).powi(2)).exp()
-                        };
-                        let level = peak(50.0, 2.6)
-                            + 0.35 * peak(41.0, 1.0)
-                            + 0.06 * ((i as f32 * 2.3).sin() + 1.0);
-                        let color = match level {
-                            l if l > 0.8 => 0xffd76a,
-                            l if l > 0.5 => 0xee8a1e,
-                            l if l > 0.25 => 0xa33a0e,
-                            l if l > 0.1 => 0x2a0d06,
-                            _ => 0x0b0605,
-                        };
-                        b.rect(i as f32 * 7.0, 0.0, 7.2, 186.0, rgb(color));
+                    for (x, color) in card::columns() {
+                        b.rect(x, 0.0, 7.2, card::TOP, rgb(color));
                     }
                 }
                 if design == 1 {
@@ -520,7 +503,7 @@ impl Station {
             }))
             .child(
                 at(24.0, 44.0)
-                    .text_size(px(60.0 * scale))
+                    .text_size(px(height * scale))
                     .line_height(px(66.0 * scale))
                     .font_weight(BOLD)
                     .text_color(rgb(ink))
@@ -530,9 +513,9 @@ impl Station {
                 at(26.0, 109.0)
                     .text_size(px(15.0 * scale))
                     .text_color(rgb(sub))
-                    .child(format!("confirms the contact with {}", c.call)),
+                    .child(card::sentence(c)),
             )
-            .children(facts.map(|(name, value, x)| {
+            .children(card::facts(c).map(|(name, value, x)| {
                 at(x, 198.0)
                     .child(
                         div()
@@ -548,7 +531,7 @@ impl Station {
                             .line_height(px(20.0 * scale))
                             .font_weight(MEDIUM)
                             .text_color(rgb(0x111111))
-                            .child(value.clone()),
+                            .child(value.to_string()),
                     )
             }))
     }
@@ -563,12 +546,14 @@ impl Station {
         });
         let spot =
             |grid: &str| place(grid).map(|(latitude, longitude)| orbit::spot(latitude, longitude));
-        let mut grids: Vec<&str> = self.contacts.iter().map(|c| c.grid.as_str()).collect();
+        // One point for each large square, or a long logbook would draw thousands of lines.
+        let square = |c: &'_ Contact| c.grid.get(..4).map(String::from);
+        let mut grids: Vec<String> = self.contacts.iter().filter_map(square).collect();
         grids.sort_unstable();
         grids.dedup();
         let points: Vec<_> = grids
             .iter()
-            .filter(|g| **g != selected)
+            .filter(|g| !selected.starts_with(g.as_str()))
             .filter_map(|g| spot(g))
             .collect();
         let chosen = spot(selected);
@@ -625,17 +610,6 @@ mod tests {
         assert_eq!(distance("KN41").map(f64::round), Some(1832.0));
         for wrong in ["", "JO", "J040", "ZZ99", "jo40", "Ö40"] {
             assert_eq!(place(wrong), None, "{wrong}");
-        }
-    }
-
-    #[test]
-    fn every_sample_is_complete() {
-        for c in sample_contacts() {
-            assert!(
-                place(&c.grid).is_some() && !c.card.is_empty() && c.date.len() == 10,
-                "{}",
-                c.call
-            );
         }
     }
 }

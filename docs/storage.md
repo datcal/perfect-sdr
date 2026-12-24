@@ -1,0 +1,48 @@
+# How contacts, memories and settings are kept
+
+Everything is in one folder: `~/.config/perfect-sdr` on Linux (or in `$XDG_CONFIG_HOME`), `~/Library/Application Support/perfect-sdr`
+on a Mac and `%APPDATA%\perfect-sdr` on Windows.
+
+| Path | Contents |
+|---|---|
+| `desktop.conf` | Settings of this computer, one `name = value` per line |
+| `logbook/DEVICE.jsonl` | Contacts that were written on this device |
+| `memories/DEVICE.jsonl` | Memories that were written on this device |
+| `themes/` | Your own themes |
+
+`DEVICE` is a random name that a computer gets at its first start. It is the line `device` in `desktop.conf`.
+
+## Contacts and memories
+
+A file is only ever added to. Each line is a JSON object, and is one version of one record:
+
+```json
+{"id":"0f6c…","time":1798073157000,"fields":{"CALL":"DL0ABC","QSO_DATE":"20261223","TIME_ON":"221800","MODE":"FM"}}
+{"id":"0f6c…","time":1798073190000,"deleted":true}
+```
+
+- `id` stays the same for as long as the record exists.
+- `time` says when this version was written, in milliseconds since 1970. It is always later than that of the version before,
+  also if that one came from a device whose clock is ahead.
+- `fields` are the texts of the record. Those of a contact have the names of [ADIF](https://adif.org), and unknown ones are kept.
+  Those of a memory are `NAME`, `FREQUENCY_HZ`, `MODE`, `GROUP` and `ORDER`.
+
+To read a logbook, take all lines of all `.jsonl` files. For each `id` the line with the latest `time` counts; at the same
+time, the one from the device whose name comes later in the alphabet. If that line says `deleted`, the record is gone.
+Lines that cannot be read are left out, and the app says how many there are.
+
+This form was chosen for two reasons:
+
+- **Safety.** An old line is never touched, so a crash can only spoil the line that is being written. The app says that a
+  contact is saved only after the system has confirmed that it is on the disk.
+- **Several devices.** Each device writes only its own file. Copying the files to each other, with any service, brings all
+  devices to the same state. There are no conflicts, and the order in which files arrive does not matter. The app does
+  not copy anything yet, but it notices new and changed files while it runs.
+
+Never edit a file of a device while the app runs there. To change many contacts with another program, use Export and Import.
+
+## Settings
+
+`desktop.conf` is replaced as a whole: the new file is complete on the disk before it takes the place of the old one.
+Only controls that differ from their first state are in it, as `set.NAME`. Allow transmitting is never written, and is
+ignored if someone adds it, so transmitting is off after every start. Recording does not start by itself either.
