@@ -201,6 +201,7 @@ pub struct Demodulator {
     signal: Vec<Complex32>,
     detected: Vec<f32>,
     strength: Vec<f32>,
+    plain: Vec<f32>,
 }
 
 impl Demodulator {
@@ -261,6 +262,7 @@ impl Demodulator {
             signal: Vec::new(),
             detected: Vec::new(),
             strength: Vec::new(),
+            plain: Vec::new(),
         };
         demod.set_width(mode.width());
         demod
@@ -284,6 +286,12 @@ impl Demodulator {
         self.center.set(-middle, AUDIO_RATE as f64);
         self.back.set(heard, AUDIO_RATE as f64);
         self.select.set_taps(Self::select_taps(self.mode, width));
+    }
+
+    /// The sound of the last block before squelch, gain and what is done against noise and whistles: for pictures and
+    /// data, which that would damage. Empty in WFM and CW.
+    pub fn plain(&self) -> &[f32] {
+        &self.plain
     }
 
     pub fn mode(&self) -> Mode {
@@ -319,6 +327,7 @@ impl Demodulator {
 
     /// Demodulates a block and appends mono audio at [`AUDIO_RATE`], roughly within -1..1.
     pub fn process(&mut self, input: &[Complex32], output: &mut Vec<f32>) {
+        self.plain.clear();
         self.mixed.clear();
         self.mixed
             .extend(input.iter().map(|x| self.tuning.apply(*x)));
@@ -353,6 +362,9 @@ impl Demodulator {
         let start = output.len();
         self.detect(output);
         let audio = &mut output[start..];
+        if !matches!(self.mode, Mode::Wfm | Mode::Cw) {
+            self.plain.extend_from_slice(audio);
+        }
         match self.processing.notch {
             Some(notch) if self.mode != Mode::Cw || notch != Notch::Auto => self
                 .whistles
