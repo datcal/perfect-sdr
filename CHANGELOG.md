@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.6.1](https://github.com/datcal/perfect-sdr/compare/v0.6.0...v0.6.1) (2026-12-24)
+
+
+### Bug Fixes
+
+* **desktop:** stop doubling the receivers when the app is closed ([c3780fd](https://github.com/datcal/perfect-sdr/commit/c3780fd2ab715f762bdbddb9ef7579a09ce19fb1))
+* **desktop:** stop doubling the receivers when the app is closed ([2c8ab89](https://github.com/datcal/perfect-sdr/commit/2c8ab89f4dd0b26300bf8e0d4ec28b30f9e1f976))
+
 ## [0.6.0](https://github.com/datcal/perfect-sdr/compare/v0.5.0...v0.6.0) (2026-12-24)
 
 
