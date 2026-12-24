@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex};
 use perfect_sdr_logbook::{Fields, Store, new_id};
 use serde_json::{Value, json};
 
+use super::folder::until_whole;
 use super::*;
 
 const FOLDERS: &[&str] = &["logbook", "settings"];
@@ -193,6 +194,27 @@ fn a_device_that_lists_nothing_leaves_the_files_of_others() {
     assert!(!theirs.exists());
     b.round(&mut mac);
     assert!(theirs.exists());
+}
+
+/// What an iPad reads after another device has made a file on a network drive longer.
+#[test]
+fn a_file_that_grew_is_read_to_its_end() {
+    let (old, new) = (b"{1}\n".to_vec(), b"{1}\n{2}\n".to_vec());
+    let zeros = b"{1}\n\0\0\0\0".to_vec();
+    let mut reads = [old.clone(), zeros.clone(), new.clone()].into_iter();
+    let mut set = Vec::new();
+    let content = until_whole(
+        || Ok((reads.next().unwrap(), 8)),
+        |length| {
+            set.push(length);
+            Ok(())
+        },
+    );
+    assert_eq!(content.unwrap(), new);
+    assert_eq!(set, [8]);
+    // It never takes a part for the whole, because it would not look again.
+    assert!(until_whole(|| Ok((old.clone(), 8)), |_| Ok(())).is_err());
+    assert!(until_whole(|| Ok((zeros.clone(), 8)), |_| Ok(())).is_err());
 }
 
 #[test]

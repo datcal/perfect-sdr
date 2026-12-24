@@ -177,23 +177,37 @@ impl Remote for Folder {
 /// Reads a file to its end. If another device made a file on a network drive longer, iPadOS knows the new length and yet
 /// ends at the old one, until the length is set.
 fn read_whole(path: &Path) -> std::io::Result<Vec<u8>> {
-    let content = std::fs::read(path)?;
     if !cfg!(target_os = "ios") {
-        return Ok(content);
+        return std::fs::read(path);
     }
-    let length = std::fs::metadata(path)?.len();
-    if content.len() as u64 >= length {
-        return Ok(content);
+    until_whole(
+        || Ok((std::fs::read(path)?, std::fs::metadata(path)?.len())),
+        // The length that it has. Should the file grow right now, its device sends the lost lines again. Without `read`
+        // the new part would be zeros at first.
+        |length| {
+            let mut open = std::fs::OpenOptions::new();
+            open.read(true).write(true).open(path)?.set_len(length)
+        },
+    )
+}
+
+/// Reads until everything is there. `read` returns the content and the length that the file should have.
+pub(crate) fn until_whole(
+    mut read: impl FnMut() -> std::io::Result<(Vec<u8>, u64)>,
+    mut set_length: impl FnMut(u64) -> std::io::Result<()>,
+) -> std::io::Result<Vec<u8>> {
+    for _ in 0..8 {
+        let (content, length) = read()?;
+        if (content.len() as u64) < length {
+            set_length(length)?;
+        } else if content.contains(&0) {
+            // What has not arrived yet reads as zeros, which these files never contain.
+            std::thread::sleep(std::time::Duration::from_millis(250));
+        } else {
+            return Ok(content);
+        }
     }
-    // The length that it has. Should the file grow right now, its device sends the lost lines again.
-    let file = std::fs::OpenOptions::new().write(true).open(path)?;
-    file.set_len(length)?;
-    drop(file);
-    let content = std::fs::read(path)?;
-    if (content.len() as u64) < length {
-        return Err(std::io::Error::other("only a part of the file can be read"));
-    }
-    Ok(content)
+    Err(std::io::Error::other("only a part of the file can be read"))
 }
 
 /// iPadOS keeps in mind that a file on a network drive was not there, until something changes in the folder.
