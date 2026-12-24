@@ -19,7 +19,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::{Value, json};
 
-use crate::Fields;
+use crate::{Fields, settle};
 
 /// The latest version of a record.
 #[derive(Clone, Debug, PartialEq)]
@@ -264,12 +264,12 @@ impl Store {
         }
         // In one piece, so that lines of a second window of the app cannot get between.
         file.write_all(text.as_bytes())?;
-        file.sync_all()?;
+        settle(&file)?;
         #[cfg(unix)]
         if new || length == 0 {
             // Otherwise the file itself could be missing after a power failure.
             for folder in self.folder.ancestors().take(2) {
-                File::open(folder)?.sync_all()?;
+                settle(&File::open(folder)?)?;
             }
         }
         #[cfg(not(unix))]
