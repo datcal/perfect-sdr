@@ -1408,7 +1408,9 @@ impl Station {
             }
             rx.volume = volume.unwrap_or(rx.volume);
             rx.squelch = squelch.unwrap_or(rx.squelch);
-            rx.muted = muted.unwrap_or(rx.muted);
+            if let Some(muted) = muted {
+                rx.set_muted(muted);
+            }
         }
         if let Some(output) = output {
             self.set_output(self.selected, output);

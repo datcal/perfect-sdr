@@ -52,6 +52,8 @@ pub struct Heard {
     pub squelch: f32,
     pub output: usize,
     pub muted: bool,
+    /// Whether the app muted it, because another radio has the sound.
+    pub waiting: bool,
     pub selected: bool,
 }
 
@@ -73,6 +75,7 @@ impl Heard {
             squelch: number(5, 0.0, 100.0)? as f32,
             output: number(6, 0.0, 2.0)? as usize,
             muted: words[7..].contains(&"muted"),
+            waiting: words[7..].contains(&"waiting"),
             selected: words[7..].contains(&"selected"),
         })
     }
@@ -124,6 +127,7 @@ impl std::fmt::Display for Heard {
             self.output
         )?;
         f.write_str(if self.muted { " muted" } else { "" })?;
+        f.write_str(if self.waiting { " waiting" } else { "" })?;
         f.write_str(if self.selected { " selected" } else { "" })
     }
 }
@@ -495,6 +499,7 @@ mod tests {
                     squelch: 18.0,
                     output: 2,
                     muted: false,
+                    waiting: false,
                     selected: false,
                 },
                 Heard {
@@ -506,6 +511,7 @@ mod tests {
                     squelch: 0.0,
                     output: 2,
                     muted: true,
+                    waiting: true,
                     selected: true,
                 },
             ],

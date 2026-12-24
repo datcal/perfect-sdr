@@ -222,6 +222,8 @@ pub struct Radio {
     pub running: bool,
     /// Jumps from one frequency to the next to find signals, see `scan.rs`. Its picture stands still then.
     pub searching: bool,
+    /// Whether it has received anything since it was opened.
+    pub worked: bool,
     /// 0 to 100, 0 is automatic.
     pub gain: f32,
     pub scope: Rc<RefCell<Scope>>,
@@ -289,6 +291,7 @@ impl Radio {
         };
         let old = (status.settings.center, status.settings.sample_rate);
         *status = engine.status();
+        self.worked |= status.connection == Connection::Connected;
         if self.searching {
             return;
         }
@@ -358,7 +361,10 @@ pub struct Receiver {
     pub squelch: f32,
     /// 0 both ears, 1 left, 2 right.
     pub output: usize,
+    /// Change it with [`Receiver::set_muted`].
     pub muted: bool,
+    /// Muted by the app and not by hand, because another radio has the sound.
+    pub waiting: bool,
     /// Highest recent length of the level bar, 0 to 1.
     pub peak: f32,
 }
@@ -376,8 +382,14 @@ impl Receiver {
             squelch: DEVICES[device].sample.map_or(0.0, |_| 18.0),
             output: 0,
             muted: false,
+            waiting: false,
             peak: 0.0,
         }
+    }
+
+    /// Mutes it or not because somebody wants it so.
+    pub fn set_muted(&mut self, muted: bool) {
+        (self.muted, self.waiting) = (muted, false);
     }
 
     /// Where the signal arrives.
@@ -1003,6 +1015,10 @@ impl Station {
         if self.notice.as_ref().is_some_and(|n| self.ticks > n.1 + 160) {
             self.notice = None;
         }
+        // Not in the first seconds, when every radio is still connecting.
+        if self.ticks > 200 {
+            self.hand_over_sound();
+        }
         self.follow_scan();
         self.follow_satellites();
         self.follow_transceiver();
@@ -1547,6 +1563,7 @@ impl Station {
                     squelch: k.squelch,
                     output: k.output,
                     muted: k.muted,
+                    waiting: k.waiting,
                     ..Receiver::new(k.radio, k.frequency, mode, k.volume)
                 }
             })
@@ -1586,6 +1603,7 @@ impl Station {
             squelch: r.squelch,
             output: r.output,
             muted: r.muted,
+            waiting: r.waiting,
             selected: i == self.selected,
         });
         self.config.receivers = config::receivers_to_keep(old, open.collect(), |radio| {
@@ -1830,6 +1848,7 @@ impl Station {
             around: Cell::new(frequency),
             running: true,
             searching: false,
+            worked: false,
             gain: match DEVICES[device].sample {
                 Some(_) => 58.0,
                 None => self.config.radios[device].gain,
@@ -1841,7 +1860,7 @@ impl Station {
                 .push(Receiver::new(device, frequency, mode, volume));
             self.selected = self.receivers.len() - 1;
             let rx = &mut self.receivers[self.selected];
-            rx.muted = muted;
+            (rx.muted, rx.waiting) = (muted, muted);
             if let Some(kept) = self.config.radios.get(device) {
                 (rx.squelch, rx.output) = (kept.squelch, kept.output);
                 if (0.2..=rx.mode.widest()).contains(&kept.width) {
@@ -1913,9 +1932,41 @@ impl Station {
         }
     }
 
+    /// Gives the sound to a radio that works, if the one that has it does not.
+    fn hand_over_sound(&mut self) {
+        let worked = |device: usize| self.radio(device).is_some_and(|r| r.worked);
+        let states: Vec<Hearing> = self
+            .receivers
+            .iter()
+            .filter(|r| r.device < SAMPLES)
+            .map(|r| Hearing {
+                muted: r.muted,
+                waiting: r.waiting,
+                worked: worked(r.device),
+            })
+            .collect();
+        let Some(next) = next_to_hear(&states) else {
+            return;
+        };
+        let real = self.receivers.iter_mut().filter(|r| r.device < SAMPLES);
+        for (index, rx) in real.enumerate() {
+            if index == next {
+                rx.set_muted(false);
+            } else if !rx.muted {
+                // It must not join in when its radio answers after all.
+                (rx.muted, rx.waiting) = (true, true);
+            }
+        }
+        self.notice = Some((
+            "The first radio does not answer, so another one has the sound".into(),
+            self.ticks,
+        ));
+        self.sync();
+    }
+
     pub fn toggle_mute(&mut self) {
         if let Some(rx) = self.receivers.get_mut(self.selected) {
-            rx.muted = !rx.muted;
+            rx.set_muted(!rx.muted);
         }
         self.sync();
     }
@@ -2624,9 +2675,56 @@ pub fn band(hz: f64) -> String {
     }
 }
 
+/// What decides which receiver has the sound.
+struct Hearing {
+    muted: bool,
+    waiting: bool,
+    /// Whether its radio has received anything since it was opened.
+    worked: bool,
+}
+
+/// The receiver that gets the sound because none of those that have it ever received anything.
+///
+/// One that was muted by hand stays muted, and so does everything after the audible one was muted by hand.
+fn next_to_hear(receivers: &[Hearing]) -> Option<usize> {
+    let mut audible = receivers.iter().filter(|r| !r.muted).peekable();
+    let wanted = audible.peek().is_some() || receivers.iter().all(|r| r.waiting);
+    if !wanted || audible.any(|r| r.worked) {
+        return None;
+    }
+    receivers.iter().position(|r| r.waiting && r.worked)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_radio_that_works_gets_the_sound() {
+        let next = |receivers: &[(bool, bool, bool)]| {
+            let receivers: Vec<Hearing> = receivers
+                .iter()
+                .map(|&(muted, waiting, worked)| Hearing {
+                    muted,
+                    waiting,
+                    worked,
+                })
+                .collect();
+            next_to_hear(&receivers)
+        };
+        let (dead, alive) = ((false, false, false), (false, false, true));
+        let (waits, waits_dead) = ((true, true, true), (true, true, false));
+        let by_hand = (true, false, true);
+        assert_eq!(next(&[dead, waits_dead, waits]), Some(2));
+        assert_eq!(next(&[alive, waits]), None);
+        assert_eq!(next(&[dead, waits_dead]), None);
+        assert_eq!(next(&[dead, by_hand]), None);
+        // The one with the sound was closed.
+        assert_eq!(next(&[waits_dead, waits]), Some(1));
+        // The one with the sound was muted by hand.
+        assert_eq!(next(&[by_hand, waits]), None);
+        assert_eq!(next(&[]), None);
+    }
 
     #[test]
     fn knows_the_date() {

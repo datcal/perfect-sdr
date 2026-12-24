@@ -878,7 +878,8 @@ impl Station {
                 let mute = small("mute", if rx.muted { "Muted" } else { "Mute" }, rx.muted)
                     .w(px(48.0))
                     .on_click(Self::act(cx, move |s| {
-                        s.receivers[i].muted = !s.receivers[i].muted;
+                        let rx = &mut s.receivers[i];
+                        rx.set_muted(!rx.muted);
                         s.sync();
                     }));
                 let output = row()

@@ -189,7 +189,7 @@ impl Station {
                     .flex_none()
                     .on_click(Self::act(cx, |s| {
                         if let Some(rx) = s.receivers.get_mut(s.selected) {
-                            rx.muted = !rx.muted;
+                            rx.set_muted(!rx.muted);
                         }
                         s.sync();
                     })),

@@ -138,7 +138,7 @@ impl Station {
         self.receivers
             .iter_mut()
             .enumerate()
-            .for_each(|(i, rx)| rx.muted = muted(i, selected));
+            .for_each(|(i, rx)| rx.set_muted(muted(i, selected)));
         self.sync();
     }
 
