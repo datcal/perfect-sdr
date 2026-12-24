@@ -553,6 +553,9 @@ pub struct Station {
     pub config: Config,
     /// The settings as they were written last.
     written: Option<Config>,
+    /// The main window is to fill the screen but does not yet. The system does that later, or not at all while the
+    /// screen is locked, which must not count as a wish for a normal window.
+    pub opens_full: bool,
     /// Whether there are radios that make up their signals.
     pub samples: bool,
     pub radios: Vec<Radio>,
@@ -749,6 +752,7 @@ impl Station {
                 (sync::PASSWORD, String::new()),
                 ("Sync folder", String::new()),
             ]),
+            opens_full: start.config.main.as_ref().is_some_and(|p| p.full),
             config: start.config,
             written: None,
             samples: start.samples,
