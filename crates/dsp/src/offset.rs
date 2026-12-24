@@ -4,7 +4,7 @@ use crate::Complex32;
 
 /// Removes the constant part that a receiver adds to its samples.
 ///
-/// It would show as a steady line in the middle of the band, wherever that is. The RTL2832U adds about half a step of
+/// It would show as a steady line in the middle of the band, wherever that is. The RTL2832U adds about one step of
 /// its 8-bit samples.
 ///
 /// A station there is not lost: its carrier is never exact to a fraction of a hertz, so it turns and has no constant
@@ -19,7 +19,8 @@ pub struct OffsetFilter {
 
 /// Four steps of an 8-bit sample.
 const LIMIT: f32 = 4.0 / 127.5;
-const SECONDS: f32 = 2.0;
+/// Short, because the offset can change a while after tuning, when the samples of the old band have all arrived.
+const SECONDS: f32 = 0.5;
 
 impl OffsetFilter {
     pub fn new(sample_rate: u32) -> Self {
@@ -78,6 +79,23 @@ mod tests {
             (last.iter().sum::<Complex32>() / count).norm(),
             last.iter().map(|x| x.norm_sqr()).sum::<f32>() / count,
         )
+    }
+
+    #[test]
+    fn follows_a_change_soon() {
+        let mut filter = OffsetFilter::new(RATE);
+        let step = 1.0 / 127.5;
+        let mut run = |offset: f32, seconds: f32| {
+            let mut block = Vec::new();
+            for _ in 0..(seconds * RATE as f32) as usize / 8192 {
+                block = vec![Complex32::new(offset, offset); 8192];
+                filter.process(&mut block);
+            }
+            block[0].re.abs()
+        };
+        run(0.0, 3.0);
+        let left = run(step, 1.5);
+        assert!(left < step / 15.0, "{left}");
     }
 
     #[test]
