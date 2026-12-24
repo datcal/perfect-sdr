@@ -678,7 +678,7 @@ impl Station {
             )
             .child(entry("Save to memories").on_click(Self::act(cx, move |s| {
                 s.tune_radio(device, frequency);
-                s.show(Screen::Receive);
+                s.show_with_receiver(Screen::Receive);
                 if !s.is_on("Memories") {
                     s.toggle("Memories");
                 }
@@ -692,7 +692,7 @@ impl Station {
             )
             .child(entry("Log contact").on_click(Self::act(cx, move |s| {
                 s.tune_radio(device, frequency);
-                s.show(Screen::Logbook);
+                s.show_with_receiver(Screen::Logbook);
                 s.edit("Call");
             })));
         Self::cover("menu cover", cx, |s| s.menu = None).child(content)

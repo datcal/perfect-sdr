@@ -55,6 +55,8 @@ pub struct Heard {
     /// Whether the app muted it, because another radio has the sound.
     pub waiting: bool,
     pub selected: bool,
+    /// What else is known about it, see `choice.rs`.
+    pub marks: Vec<String>,
 }
 
 impl Heard {
@@ -77,6 +79,11 @@ impl Heard {
             muted: words[7..].contains(&"muted"),
             waiting: words[7..].contains(&"waiting"),
             selected: words[7..].contains(&"selected"),
+            marks: words[7..]
+                .iter()
+                .filter(|w| !["muted", "waiting", "selected"].contains(w))
+                .map(|w| w.to_string())
+                .collect(),
         })
     }
 }
@@ -102,11 +109,15 @@ fn without_doubles(receivers: Vec<Heard>) -> Vec<Heard> {
         let same = |s: &&mut Heard| {
             **s == Heard {
                 selected: s.selected,
+                marks: s.marks.clone(),
                 ..receiver.clone()
             }
         };
         match single.iter_mut().find(same) {
-            Some(first) => first.selected |= receiver.selected,
+            Some(first) => {
+                first.selected |= receiver.selected;
+                first.marks.extend(receiver.marks);
+            }
             None => single.push(receiver),
         }
     }
@@ -128,7 +139,8 @@ impl std::fmt::Display for Heard {
         )?;
         f.write_str(if self.muted { " muted" } else { "" })?;
         f.write_str(if self.waiting { " waiting" } else { "" })?;
-        f.write_str(if self.selected { " selected" } else { "" })
+        f.write_str(if self.selected { " selected" } else { "" })?;
+        self.marks.iter().try_for_each(|m| write!(f, " {m}"))
     }
 }
 
@@ -530,6 +542,7 @@ mod tests {
                     muted: false,
                     waiting: false,
                     selected: false,
+                    marks: vec!["on:sstv".into(), "heard".into()],
                 },
                 Heard {
                     radio: 1,
@@ -542,6 +555,7 @@ mod tests {
                     muted: true,
                     waiting: true,
                     selected: true,
+                    marks: Vec::new(),
                 },
             ],
             palette: Palette::Green,

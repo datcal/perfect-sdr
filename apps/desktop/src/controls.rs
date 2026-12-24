@@ -11,6 +11,7 @@ use gpui::{
 };
 
 use crate::borders::Part;
+use crate::choice::At;
 use crate::draw::{Brush, drawing, section};
 use crate::station::*;
 use crate::theme::*;
@@ -152,7 +153,7 @@ impl Station {
         let head = row()
             .gap(px(8.0))
             .child(square(radio.color(), 10.0))
-            .child(bold(format!("Receiver {}", self.selected + 1)))
+            .child(bold(format!("Receiver {}", self.selected() + 1)))
             .child(dim(radio.name()).min_w_0().truncate())
             .children(self.info("Frequency", cx))
             .child(div().flex_1())
@@ -188,7 +189,7 @@ impl Station {
                     .w(px(58.0))
                     .flex_none()
                     .on_click(Self::act(cx, |s| {
-                        if let Some(rx) = s.receivers.get_mut(s.selected) {
+                        if let Some(rx) = s.receiver_mut() {
                             rx.set_muted(!rx.muted);
                         }
                         s.sync();
@@ -308,7 +309,7 @@ impl Station {
                     .child(
                         column()
                             .child(head)
-                            .child(self.digits(self.selected, 1.0, cx)),
+                            .child(self.digits(self.selected(), 1.0, cx)),
                     )
                     .child(
                         column().child(s_meter).child(
@@ -570,6 +571,7 @@ impl Station {
     /// The large frequency of a receiver. Wheel and click change single digits. `scale` is 1 in the controls.
     pub fn digits(&self, index: usize, scale: f32, cx: &mut Context<Self>) -> Div {
         let hz = self.receivers.get(index).map_or(0.0, |r| r.frequency);
+        let here = At::On(self.place());
         let look = theme();
         let height = 46.0 * scale;
         let big = row()
@@ -580,7 +582,7 @@ impl Station {
             .line_height(px(height))
             .font_family(look.numbers.clone())
             .font_weight(FontWeight(look.numbers_weight));
-        if !self.entry.is_empty() && index == self.selected {
+        if !self.entry.is_empty() && index == self.selected() {
             return big
                 .pl(px(3.0))
                 .child(self.entry.clone())
@@ -657,7 +659,7 @@ impl Station {
                         cx.stop_propagation();
                         let steps = this.scroll_steps(&event.delta);
                         if steps != 0.0 {
-                            this.shift(index, steps * worth);
+                            this.at(here, |s| s.shift(index, steps * worth));
                             cx.notify();
                         }
                     },
@@ -677,7 +679,7 @@ impl Station {
     }
 
     fn shift(&mut self, index: usize, hz: f64) {
-        if index != self.selected && index < self.receivers.len() {
+        if index != self.selected() && index < self.receivers.len() {
             self.select(index);
         }
         if let Some(frequency) = self.receiver().map(|r| r.frequency) {

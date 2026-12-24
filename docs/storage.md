@@ -49,6 +49,8 @@ Never edit a file of a device while the app runs there. To change many contacts 
 The real radios are `address`, `connected`, `frequency` and so on, from the second one on with `radio.NUMBER.` in front. Those
 with `connected = true` are connected at the next start. Each open receiver of them is a line
 `receiver = RADIO FREQUENCY_HZ MODE WIDTH_KHZ VOLUME SQUELCH OUTPUT`, with `muted` and `selected` behind it if it is.
+`selected` is the receiver of the Receive screen, `on:scan`, `on:sstv` and so on that of a screen with a choice of its own, and
+`heard` the one that is heard of several on one radio.
 Radios with made-up signals are never written.
 
 `desktop.conf` is replaced as a whole: the new file is complete on the disk before it takes the place of the old one.

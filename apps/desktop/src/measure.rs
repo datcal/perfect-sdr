@@ -350,7 +350,7 @@ impl Station {
         }
         self.set_mode(mode);
         let needed = found.finding.width as f64 / 1e3 * 1.15;
-        if let Some(rx) = self.receivers.get_mut(self.selected)
+        if let Some(rx) = self.receiver_mut()
             && matches!(mode, Mode::Am | Mode::Nfm)
             && needed > rx.width
         {

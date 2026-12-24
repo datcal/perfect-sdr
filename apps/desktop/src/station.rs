@@ -22,6 +22,7 @@ use perfect_sdr_engine::{
 use perfect_sdr_orbit::Location;
 
 use crate::borders::{Border, Pull};
+use crate::choice::{At, Choice, next_number};
 use crate::config::{self, Config, Heard};
 use crate::files::{self, Folder};
 use crate::keep::Defaults;
@@ -103,7 +104,7 @@ impl Mode {
     }
 
     /// The same for the engine.
-    fn demodulation(self) -> Demodulation {
+    pub fn demodulation(self) -> Demodulation {
         match self {
             Mode::Wfm => Demodulation::Wfm,
             Mode::Nfm => Demodulation::Nfm,
@@ -347,6 +348,10 @@ impl Radio {
 }
 
 pub struct Receiver {
+    /// Stays the same when others are closed.
+    pub id: u64,
+    /// The highest of its radio is heard.
+    pub played: u64,
     /// Device of the radio it listens on.
     pub device: usize,
     /// What was chosen; for a satellite that is followed, the frequency it sends on.
@@ -372,6 +377,8 @@ pub struct Receiver {
 impl Receiver {
     fn new(device: usize, frequency: f64, mode: Mode, volume: f32) -> Self {
         Self {
+            id: next_number(),
+            played: 0,
             device,
             frequency,
             shift: 0.0,
@@ -594,7 +601,8 @@ pub struct Station {
     pub samples: bool,
     pub radios: Vec<Radio>,
     pub receivers: Vec<Receiver>,
-    pub selected: usize,
+    /// Which receiver each screen works with, see `choice.rs`.
+    pub choice: Choice,
     pub audio: Option<AudioOutput>,
     pub audio_error: Option<String>,
     /// Sound switched off for the whole program by `--mute`.
@@ -747,7 +755,9 @@ impl Station {
                 cx.background_executor()
                     .timer(Duration::from_millis(25))
                     .await;
-                if this.update(cx, |this, cx| this.refresh(cx)).is_err() {
+                let refresh =
+                    |this: &mut Self, cx: &mut Context<Self>| this.at(At::Main, |s| s.refresh(cx));
+                if this.update(cx, refresh).is_err() {
                     return;
                 }
             }
@@ -809,7 +819,7 @@ impl Station {
             samples: start.samples,
             radios: Vec::new(),
             receivers: Vec::new(),
-            selected: 0,
+            choice: Choice::default(),
             audio,
             audio_error,
             silent: start.mute,
@@ -973,7 +983,7 @@ impl Station {
             station.connect(SAMPLES + 1);
             (station.receivers[0].volume, station.receivers[1].volume) = (62.0, 30.0);
             station.receivers[1].muted = true;
-            station.selected = 0;
+            station.select(0);
         }
         station.sync();
         station
@@ -1019,10 +1029,11 @@ impl Station {
         if self.ticks > 200 {
             self.hand_over_sound();
         }
-        self.follow_scan();
-        self.follow_satellites();
-        self.follow_transceiver();
-        self.follow_transponder();
+        // These go on while another screen is open.
+        self.at(At::On(Screen::Scan), Self::follow_scan);
+        self.at(At::On(Screen::Satellites), Self::follow_satellites);
+        self.at(At::On(Screen::Receive), Self::follow_transceiver);
+        self.at(At::On(Screen::Transmit), Self::follow_transponder);
         self.follow_propagation(cx);
         if self.ticks.is_multiple_of(20) {
             self.follow_themes();
@@ -1184,6 +1195,7 @@ impl Station {
                 if let (Source::Live { engine, .. }, Some(rx)) =
                     (&radio.source, self.audible(radio.device))
                 {
+                    engine.set_picture_channel(self.picture_channel(radio));
                     engine.set_frequency(rx.received());
                 }
             }
@@ -1368,7 +1380,7 @@ impl Station {
     }
 
     /// Filter, gain control and what is done against noise, for the engine.
-    fn processing(&self, rx: &Receiver) -> Processing {
+    pub fn processing(&self, rx: &Receiver) -> Processing {
         Processing {
             width: Some(rx.width * 1e3),
             agc: match self.option("AGC") {
@@ -1585,8 +1597,8 @@ impl Station {
                 .filter(|r| !is_kept(r.device)),
         );
         receivers.truncate(MAX_RECEIVERS);
-        self.selected = kept.iter().position(|k| k.selected).unwrap_or(0);
         self.receivers = receivers;
+        self.choose_as_kept(&kept);
         for (device, frequency) in self
             .radios
             .iter()
@@ -1614,7 +1626,8 @@ impl Station {
             output: r.output,
             muted: r.muted,
             waiting: r.waiting,
-            selected: i == self.selected,
+            selected: i == self.selected_on(Screen::Receive),
+            marks: self.marks_to_keep(r),
         });
         self.config.receivers = config::receivers_to_keep(old, open.collect(), |radio| {
             self.config.radios[radio].connected && self.radio(radio).is_none()
@@ -1689,10 +1702,6 @@ impl Station {
             .map_or("", |name| self.text(name).trim())
     }
 
-    pub fn receiver(&self) -> Option<&Receiver> {
-        self.receivers.get(self.selected)
-    }
-
     pub fn radio(&self, device: usize) -> Option<&Radio> {
         self.radios.iter().find(|r| r.device == device)
     }
@@ -1704,13 +1713,6 @@ impl Station {
     /// Radio of the selected receiver.
     pub fn current(&self) -> Option<&Radio> {
         self.radio(self.receiver()?.device)
-    }
-
-    /// The receiver of a radio that has sound.
-    pub fn audible(&self, device: usize) -> Option<&Receiver> {
-        self.receiver()
-            .filter(|r| r.device == device)
-            .or_else(|| self.receivers.iter().find(|r| r.device == device))
     }
 
     /// Hands the state of the controls to the engines, which ignore what they already have.
@@ -1729,6 +1731,7 @@ impl Station {
                 continue;
             };
             engine.set_picture_mode(self.picture_mode());
+            engine.set_picture_channel(self.picture_channel(radio));
             self.send_history(engine);
             engine.set_mode(rx.mode.demodulation());
             engine.set_processing(self.processing(rx));
@@ -1877,8 +1880,9 @@ impl Station {
         if self.receivers.len() < MAX_RECEIVERS {
             self.receivers
                 .push(Receiver::new(device, frequency, mode, volume));
-            self.selected = self.receivers.len() - 1;
-            let rx = &mut self.receivers[self.selected];
+            let index = self.receivers.len() - 1;
+            self.choose_receiver(index);
+            let rx = &mut self.receivers[index];
             (rx.muted, rx.waiting) = (muted, muted);
             if let Some(kept) = self.config.radios.get(device) {
                 (rx.squelch, rx.output) = (kept.squelch, kept.output);
@@ -1909,7 +1913,6 @@ impl Station {
         }
         self.radios.retain(|r| r.device != device);
         self.receivers.retain(|r| r.device != device);
-        self.selected = 0;
         self.maximized = None;
         self.menu = None;
         self.sync();
@@ -1984,19 +1987,20 @@ impl Station {
     }
 
     pub fn toggle_mute(&mut self) {
-        if let Some(rx) = self.receivers.get_mut(self.selected) {
+        if let Some(rx) = self.receiver_mut() {
             rx.set_muted(!rx.muted);
         }
         self.sync();
     }
 
     pub fn start_contact(&mut self) {
-        self.show(Screen::Logbook);
+        self.show_with_receiver(Screen::Logbook);
         self.edit("Call");
     }
 
     pub fn select(&mut self, index: usize) {
-        self.selected = index;
+        self.choose_receiver(index);
+        self.play_selected();
         self.entry.clear();
         self.sync();
     }
@@ -2020,8 +2024,9 @@ impl Station {
                 output,
                 ..Receiver::new(device, frequency, Mode::Nfm, 50.0)
             });
-            self.selected = self.receivers.len() - 1;
+            self.choose_receiver(self.receivers.len() - 1);
             self.tune(frequency);
+            self.sync();
         }
     }
 
@@ -2037,10 +2042,8 @@ impl Station {
 
     pub fn close_receiver(&mut self, index: usize) {
         self.note_radios();
+        self.leave_receiver(index);
         self.receivers.remove(index);
-        if self.selected > index || self.selected == self.receivers.len() {
-            self.selected = self.selected.saturating_sub(1);
-        }
         self.sync();
     }
 
@@ -2071,7 +2074,14 @@ impl Station {
             return;
         }
         let frequency = frequency.round();
-        self.receivers[self.selected].frequency = frequency;
+        let index = self.selected();
+        self.receivers[index].frequency = frequency;
+        if self.is_in_band(device, frequency, self.receivers[index].mode) {
+            self.play_selected();
+        } else {
+            // The radio has to move, and it follows what is heard.
+            self.receivers[index].played = next_number();
+        }
         if let Some(radio) = self.radio_mut(device)
             && (frequency - radio.center).abs() > radio.span * 0.48
         {
@@ -2085,7 +2095,7 @@ impl Station {
     pub fn tune_radio(&mut self, device: usize, frequency: f64) {
         if self.receiver().is_none_or(|r| r.device != device) {
             match self.receivers.iter().position(|r| r.device == device) {
-                Some(index) => self.selected = index,
+                Some(index) => self.choose_receiver(index),
                 None => return self.add_receiver(device, frequency),
             }
         }
@@ -2118,10 +2128,11 @@ impl Station {
     }
 
     pub fn set_mode(&mut self, mode: Mode) {
-        if let Some(rx) = self.receivers.get_mut(self.selected) {
+        if let Some(rx) = self.receiver_mut() {
             rx.mode = mode;
             rx.width = mode.width();
         }
+        self.play_selected();
         self.sync();
     }
 
@@ -2190,7 +2201,7 @@ impl Station {
             number: i + 1,
             frequency: r.received(),
             edges: r.edges(),
-            selected: i == self.selected,
+            selected: i == self.selected(),
         })
         .collect()
     }
@@ -2224,7 +2235,7 @@ impl Station {
         let index = if let Slider::RowVolume(index) = slider {
             index
         } else {
-            self.selected
+            self.selected()
         };
         match slider {
             Slider::Width => {
@@ -2456,7 +2467,7 @@ impl Station {
                         .borrow()
                         .frequency_at(event.position, r.center, r.span)
                 });
-                if let (Some((hz, _)), Some(rx)) = (hz, self.receivers.get_mut(self.selected)) {
+                if let (Some((hz, _)), Some(rx)) = (hz, self.receiver_mut()) {
                     let one_sided = matches!(rx.mode, Mode::Usb | Mode::Lsb);
                     let width =
                         (hz - rx.received()).abs() / 1e3 * if one_sided { 1.0 } else { 2.0 };
@@ -2603,7 +2614,7 @@ impl Station {
             "right" => self.jump_ahead(),
             "end" => self.go_live(),
             "tab" if !self.receivers.is_empty() => {
-                self.select((self.selected + 1) % self.receivers.len())
+                self.select((self.selected() + 1) % self.receivers.len())
             }
             "m" => self.toggle_mute(),
             "space" => self.toggle_radio(),

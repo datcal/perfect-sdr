@@ -10,6 +10,7 @@ use gpui::{
 };
 
 use crate::borders::{Border, Part};
+use crate::choice::At;
 use crate::sample;
 use crate::scope::Look;
 use crate::station::*;
@@ -31,6 +32,12 @@ pub fn mhz(hz: f64) -> String {
 
 impl Render for Station {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.at(At::Main, |s| s.main_window(window, cx))
+    }
+}
+
+impl Station {
+    fn main_window(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Stateful<Div> {
         let size = window.viewport_size();
         let wood = if theme().frame == Frame::Wood {
             RAIL * 2.0
@@ -54,7 +61,7 @@ impl Render for Station {
                 let open = open || this.search.is_open();
                 let busy = open || this.hint.is_some() || this.editing.is_some();
                 if (busy && event.keystroke.key != "f11") || !screen_key(event, window) {
-                    this.key(event, cx);
+                    this.at(At::Main, |s| s.key(event, cx));
                 }
             }))
             .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, cx| this.moved(event, cx)))
@@ -447,6 +454,7 @@ impl Station {
 
     pub fn pane(&self, radio: &Radio, wide: bool, cx: &mut Context<Self>) -> Stateful<Div> {
         let device = radio.device;
+        let here = At::On(self.place());
         let current = self.receiver().is_some_and(|r| r.device == device);
         let own = self.inside.is_some();
         let bare = self.inside.is_some_and(|i| i.bare);
@@ -625,10 +633,13 @@ impl Station {
                     }
                     return;
                 }
-                if steps != 0.0 && this.receiver().is_some_and(|r| r.device == device) {
-                    this.nudge(steps);
-                    cx.notify();
-                }
+                // The wheel also works in a window that was not clicked before.
+                this.at(here, |s| {
+                    if steps != 0.0 && s.receiver().is_some_and(|r| r.device == device) {
+                        s.nudge(steps);
+                        cx.notify();
+                    }
+                });
             }));
         div()
             .id(("radio", device))
@@ -659,7 +670,7 @@ impl Station {
             .filter(|_| self.window.0 > 760.0 && self.window.1 > 420.0)?;
         let on = |r: &Receiver| r.device == device;
         let index = match self.receiver().is_some_and(on) {
-            true => self.selected,
+            true => self.selected(),
             false => self.receivers.iter().position(on)?,
         };
         let rx = &self.receivers[index];
@@ -913,7 +924,7 @@ impl Station {
                 .border_t_1()
                 .border_color(rgb(hue().line))
                 .cursor_pointer()
-                .when(i == self.selected, |d| d.bg(rgb(hue().row_selected)))
+                .when(i == self.selected(), |d| d.bg(rgb(hue().row_selected)))
                 .on_click(Self::act(cx, move |s| s.select(i)))
             })
             .collect();

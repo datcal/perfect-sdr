@@ -21,6 +21,7 @@ use gpui::{
 };
 use serde_json::{Value, json};
 
+use crate::choice::At;
 use crate::commands::{SLIDERS, switches};
 use crate::dialogs::{Item, PAGES, items};
 use crate::help;
@@ -396,7 +397,7 @@ impl Station {
                 s.edit("Search");
             }),
             ("Save to memories", "Memories", "Memories", |s| {
-                s.show(Screen::Receive);
+                s.show_with_receiver(Screen::Receive);
                 if !s.is_on("Memories") {
                     s.toggle("Memories");
                 }
@@ -407,7 +408,7 @@ impl Station {
                 s.nudge(-1.0)
             }),
             ("Next receiver", "Receiver", "Next receiver", |s| {
-                s.select((s.selected + 1) % s.receivers.len().max(1))
+                s.select((s.selected() + 1) % s.receivers.len().max(1))
             }),
             ("Mute or unmute", "Receiver", "Mute", Self::toggle_mute),
             ("Start or stop", "Radio", "Start or stop", |s| {
@@ -422,8 +423,8 @@ impl Station {
         );
         for (output, name) in ["both ears", "left", "right"].into_iter().enumerate() {
             let run = move |s: &mut Self| {
-                if s.selected < s.receivers.len() {
-                    s.set_output(s.selected, output);
+                if s.selected() < s.receivers.len() {
+                    s.set_output(s.selected(), output);
                 }
             };
             let name = format!("Out: {name}");
@@ -601,7 +602,11 @@ impl Station {
             }
             self.tabs.insert(screen, tab);
         }
-        (function.run)(self);
+        // What opens another screen works with the receiver that is seen there.
+        match self.screen == before {
+            true => (function.run)(self),
+            false => self.at(At::Main, |s| (function.run)(s)),
+        }
         // These lie above every screen.
         if let Some(Dialog::Radios | Dialog::Settings) = self.dialog
             && self.screen != before

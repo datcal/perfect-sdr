@@ -256,7 +256,8 @@ about three seconds and guesses the kind of signal:
 
 Tune to a station that sends pictures, for example the ISS on 145.800 MHz in NFM. The SSTV screen draws each picture while it
 arrives, and saves it when it ends as a PNG file in `Perfect SDR/SSTV` in your pictures folder. This also works while another
-screen is open, on every connected radio, in NFM, AM, USB and LSB. Volume, squelch, notch and noise reduction do not affect
+screen is open, on every connected radio, in NFM, AM, USB and LSB. SSTV has a receiver of its own, so you can listen to something
+else meanwhile, also on the same radio while both are in the band it receives. Volume, squelch, notch and noise reduction do not affect
 the picture.
 
 - **Recognized by themselves**: Robot 36 and 72, Martin 1 and 2, Scottie 1, 2 and DX, PD50 to PD290, Pasokon P3, P5 and P7,
@@ -336,11 +337,14 @@ sets a fixed width.
 
 One `Engine` is one radio. Several can run at the same time, each with its own receiver, and one `AudioOutput` plays them
 together. The desktop app connects up to four, for example `perfect-sdr usb radio.local:1234`, and remembers
-address, frequency, mode and volume of each. Of several receivers on one radio, only the selected one has sound.
+address, frequency, mode and volume of each. Of several receivers on one radio, only the one that was chosen or tuned last has
+sound. The engine can look for SSTV pictures on another channel than the one that is heard.
 
-Every screen works with the selected receiver and its radio. `receiver_choice` in `ribbon.rs` shows it and changes it, beside the
-tabs of each screen and in the windows of the parts. A new screen or tool starts from `receiver()` or `current()`, says which
-radio it uses if it goes on with one by itself, as the scan does, and never takes "the first" or "the last" one.
+Every screen has a receiver of its own and works with that one and its radio; a screen on which nobody chose goes along with
+Receive. `choice.rs` keeps the choices, and `receiver_choice` in `ribbon.rs` shows them, beside the tabs of each screen and in
+the windows of the parts. A new screen or tool starts from `receiver()` or `current()`, says which radio it uses if it goes on
+with one by itself, as the scan does, and never takes "the first" or "the last" one. What runs in the background names its
+screen with `At::On`, because another one may be open.
 
 The desktop app has one full screen per job: Receive, Scan, Satellites, Propagation, SSTV, Logbook, Transmit. Each has its own ribbon, and
 the radios keep playing when the screen changes. In `apps/desktop/src`, `station.rs` holds the state and what the controls

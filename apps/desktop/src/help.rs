@@ -774,7 +774,7 @@ const TEXTS: &[(&str, &str)] = &[
     ("Unmute all", "You hear every receiver again."),
     (
         "Choose receiver",
-        "What this screen works with: its frequency, its radio and that radio's pictures, scan or recording. The color is that of the radio. The choice is the same on all screens. The other radios go on receiving.",
+        "What this screen works with: its frequency, its radio and that radio's pictures, scan or recording. The color is that of the radio. Each screen has its own choice and keeps it, so SSTV can wait for pictures on one receiver while you listen to another on Receive. A screen where you chose nothing goes along with Receive. If a radio has several receivers, the loudspeaker marks the one you hear: the last one you chose or tuned. Choosing on SSTV does not change what you hear.",
     ),
     (
         "Select receiver",

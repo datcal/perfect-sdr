@@ -505,13 +505,14 @@ impl Station {
         // The past would go on playing over what the scan finds.
         self.rewind(device, None);
         let radio = self.current().ok_or("There is no radio to scan with")?;
-        let index = self.selected;
+        let (place, index) = (radio.center, self.selected());
+        self.play_selected();
         let rx = &self.receivers[index];
         self.scan.run = Some(Run {
             plan,
             scanner,
             device,
-            place: radio.center,
+            place,
             mode: rx.mode,
             before: (index, rx.frequency, rx.mode, rx.width),
             receivers: self.receivers.len(),
@@ -555,13 +556,7 @@ impl Station {
 
     /// Notes that a radio jumps around, or that it stays on a frequency again.
     fn search(&mut self, device: usize, searching: bool) {
-        let frequency = self
-            .receivers
-            .iter()
-            .enumerate()
-            .filter(|(_, r)| r.device == device)
-            .max_by_key(|(i, _)| *i == self.selected)
-            .map(|(_, r)| r.frequency);
+        let frequency = self.audible(device).map(|r| r.frequency);
         if let Some(radio) = self.radio_mut(device)
             && radio.searching != searching
         {
@@ -659,12 +654,8 @@ impl Station {
 
     fn listen_to(&mut self, device: usize, frequency: f64) {
         let mode = self.mode_at(frequency);
-        let on = |r: &Receiver| r.device == device;
-        let index = match self.receiver().is_some_and(on) {
-            true => Some(self.selected),
-            false => self.receivers.iter().position(on),
-        };
-        let Some(rx) = index.and_then(|i| self.receivers.get_mut(i)) else {
+        let id = self.audible(device).map(|r| r.id);
+        let Some(rx) = self.receivers.iter_mut().find(|r| Some(r.id) == id) else {
             return;
         };
         rx.frequency = frequency;

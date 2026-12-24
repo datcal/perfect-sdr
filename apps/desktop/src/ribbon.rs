@@ -134,7 +134,7 @@ impl Station {
     }
 
     fn mute_all(&mut self, muted: impl Fn(usize, usize) -> bool) {
-        let selected = self.selected;
+        let selected = self.selected();
         self.receivers
             .iter_mut()
             .enumerate()
@@ -490,8 +490,15 @@ impl Station {
             .enumerate()
             .map(|(i, rx)| {
                 let radio = self.radio(rx.device);
+                // Of several receivers on one radio only one is heard, which may be that of another screen.
+                let others = self.receivers.iter().filter(|r| r.device == rx.device);
+                let plays = others.count() > 1 && self.is_audible(rx);
+                let speaker = match i == self.selected() {
+                    true => hue().selected_text,
+                    false => hue().text,
+                };
                 let mut text = (i + 1).to_string();
-                if room > 100.0 || i == self.selected {
+                if room > 100.0 || i == self.selected() {
                     text += &format!("  {:.3}", rx.frequency / 1e6);
                 }
                 if room > 142.0 {
@@ -500,11 +507,12 @@ impl Station {
                 if let Some(radio) = radio.filter(|_| room > 270.0 && self.radios.len() > 1) {
                     text += &format!("  {}", radio.name());
                 }
-                button(("use receiver", i), text, i == self.selected)
+                button(("use receiver", i), text, i == self.selected())
                     .flex_none()
                     .h(px(22.0))
                     .gap(px(6.0))
                     .children(radio.map(|r| square(r.color(), 9.0)))
+                    .children(plays.then(|| icon("sound", 13.0, speaker)))
                     .on_click(Self::act(cx, move |s| {
                         if i < s.receivers.len() {
                             s.select(i);
@@ -715,7 +723,7 @@ impl Station {
                             format!("receiver {i}"),
                             top,
                             format!("{}, {}", i + 1, rx.mode.label()),
-                            i == self.selected,
+                            i == self.selected(),
                         )
                         .on_click(self.does(
                             cx,
@@ -738,7 +746,7 @@ impl Station {
                                 "Close",
                                 Do(|s| {
                                     if !s.receivers.is_empty() {
-                                        s.close_receiver(s.selected);
+                                        s.close_receiver(s.selected());
                                     }
                                 }),
                             ),
@@ -748,7 +756,7 @@ impl Station {
                                 "Close others",
                                 Do(|s| {
                                     if s.receivers.len() > 1 {
-                                        let kept = s.receivers.swap_remove(s.selected);
+                                        let kept = s.receivers.swap_remove(s.selected());
                                         s.receivers = vec![kept];
                                         s.select(0);
                                     }

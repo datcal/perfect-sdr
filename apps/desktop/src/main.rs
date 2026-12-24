@@ -4,6 +4,7 @@
 
 mod borders;
 mod card;
+mod choice;
 mod commands;
 mod config;
 mod controls;

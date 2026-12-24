@@ -12,8 +12,8 @@ use std::time::{Duration, Instant};
 
 use perfect_sdr_dsp::sstv::test_signal;
 use perfect_sdr_engine::{
-    Agc, AudioReceiver, Connection, Engine, Format, Gain, Mode, Notch, PictureMode, Processing,
-    SPECTRUM_BINS, Settings, Status,
+    Agc, AudioReceiver, Connection, Engine, Format, Gain, Mode, Notch, PictureChannel, PictureMode,
+    Processing, SPECTRUM_BINS, Settings, Status,
 };
 
 /// Connections are slow (a fifth of the samples) until number `good`. Returns the address and the connection count.
@@ -590,4 +590,56 @@ fn receives_pictures_whatever_is_done_to_the_sound() {
         std::thread::sleep(Duration::from_millis(5));
     };
     assert!(finished.picture.finished && finished.number == received.number);
+}
+
+#[test]
+fn receives_pictures_beside_what_is_heard() {
+    let mode = PictureMode::Robot36;
+    let place = STATION - 100_000.0;
+    let mut settings = Settings {
+        mode: Mode::Am,
+        ..Default::default()
+    };
+    settings.frequency = STATION - 300_000.0;
+    let (engine, _audio) = Engine::start(settings);
+    let channel = PictureChannel {
+        frequency: place,
+        mode: Mode::Nfm,
+        processing: Processing::default(),
+    };
+    engine.set_picture_channel(Some(channel));
+    engine.connect(&picture_server(mode, 6));
+    let wait_for = |rows: usize| {
+        let start = Instant::now();
+        loop {
+            if let Some(now) = engine.picture().filter(|p| p.picture.rows >= rows) {
+                return now;
+            }
+            assert!(start.elapsed() < Duration::from_secs(15), "no picture");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    };
+    let first = wait_for(6);
+    assert_eq!((first.frequency, first.picture.mode), (place, mode));
+
+    // What is heard may change without an end of the picture.
+    engine.set_mode(Mode::Nfm);
+    engine.set_frequency(STATION - 250_000.0);
+    let later = wait_for(first.picture.rows + 6);
+    assert_eq!(later.number, first.number);
+    assert!(engine.take_pictures().is_empty());
+    let settings = engine.status().settings;
+    assert_eq!(settings.frequency, STATION - 250_000.0);
+
+    // Out of the band there is nothing more to receive.
+    engine.set_picture_channel(Some(PictureChannel {
+        frequency: place + 50e6,
+        ..channel
+    }));
+    let start = Instant::now();
+    while engine.take_pictures().is_empty() {
+        assert!(start.elapsed() < Duration::from_secs(2), "not finished");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(engine.status().settings.center, settings.center);
 }

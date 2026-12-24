@@ -17,6 +17,7 @@ use gpui::{
 };
 
 use crate::borders::Part;
+use crate::choice::At;
 use crate::config::Place;
 use crate::search::Kind;
 use crate::station::*;
@@ -182,6 +183,12 @@ impl Module {
             Screen::Logbook => &[Module::Card, Module::ContactMap],
             Screen::Transmit => &[Module::Transmit],
         }
+    }
+
+    /// The screen a part belongs to, whose receiver it works with.
+    pub fn screen(self) -> Screen {
+        let own = |s: &Screen| Module::of(*s).contains(&self);
+        Screen::ALL.into_iter().find(own).unwrap_or(Screen::Receive)
     }
 
     /// Size of a new window.
@@ -544,7 +551,7 @@ impl Station {
         let area = (f32::from(area.width), f32::from(area.height));
         let main = std::mem::replace(&mut self.window, area);
         self.inside = Some(inside);
-        let result = run(self);
+        let result = self.at(At::On(inside.module.screen()), run);
         self.inside = None;
         self.window = main;
         result
@@ -603,7 +610,11 @@ impl Station {
         let module = inside.module;
         self.note_window(module, window, cx);
         self.take_picture(Some(module));
-        let content = self.within(inside, window, |s| s.part_content(module, cx));
+        let (content, choice) = self.within(inside, window, |s| {
+            let choice = !inside.bare && module.follows_receiver();
+            let choice = choice.then(|| s.receiver_choice(cx));
+            (s.part_content(module, cx), choice)
+        });
         let menus = self.front == Some(module);
         let search = self.search_window(menus, window, cx);
         div()
@@ -612,10 +623,10 @@ impl Station {
             .capture_any_mouse_down(cx.listener(move |this, _: &MouseDownEvent, _, _| {
                 this.touched(Some(module));
             }))
-            .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+            .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
                 let menu = this.menu.is_some() || this.hint.is_some() || this.search.is_open();
                 if menu || !screen_key(event, window) {
-                    this.key(event, cx);
+                    this.at(At::On(module.screen()), |s| s.key(event, cx));
                 }
             }))
             .on_mouse_move(
@@ -639,14 +650,7 @@ impl Station {
             .line_height(px(18.0))
             .when(!inside.bare, |d| {
                 d.child(self.window_bar(module, window.is_fullscreen(), cx))
-                    .when(module.follows_receiver(), |d| {
-                        d.child(
-                            row()
-                                .flex_none()
-                                .h(px(30.0))
-                                .child(self.receiver_choice(cx)),
-                        )
-                    })
+                    .children(choice.map(|c| row().flex_none().h(px(30.0)).child(c)))
             })
             .child(
                 row()

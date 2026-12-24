@@ -149,7 +149,8 @@ fn read(path: &Path) -> Result<image::RgbImage, String> {
 impl Station {
     /// The radio whose picture the screen shows.
     fn picture_device(&self) -> Option<usize> {
-        self.receiver().map(|r| r.device)
+        let rx = self.receivers.get(self.selected_on(Screen::Sstv));
+        rx.map(|r| r.device)
     }
 
     /// What was chosen on the screen for pictures without a beginning.
@@ -486,9 +487,16 @@ impl Station {
         let hears = self
             .receiver()
             .is_some_and(|r| !matches!(r.mode, Mode::Wfm | Mode::Cw));
+        let away = |radio: &Radio| {
+            self.receiver()
+                .is_some_and(|r| !self.is_in_band(radio.device, r.received(), r.mode))
+        };
         let hint = match radio {
             None => "Connect a radio first.",
             Some(r) if !r.running => "The radio is stopped.",
+            Some(r) if away(r) => {
+                "The radio receives another part of the band. Tune here to move it."
+            }
             Some(_) if !hears => "Choose NFM for satellites and repeaters, or USB for shortwave.",
             Some(_) => "A picture appears here by itself, line by line.",
         };
@@ -611,7 +619,7 @@ impl Station {
                     )
                     .child(
                         button("add", "Add to logbook", false)
-                            .on_click(Self::act(cx, |s| s.show(Screen::Logbook))),
+                            .on_click(Self::act(cx, |s| s.show_with_receiver(Screen::Logbook))),
                     ),
             )
             .child(rule())

@@ -22,6 +22,7 @@ use perfect_sdr_propagation::reports::{BANDS, BROADCAST};
 use perfect_sdr_propagation::space;
 use serde_json::{Map, Value, json};
 
+use crate::choice::At;
 use crate::config;
 use crate::dialogs::PAGES;
 use crate::orbit::{Outlook, SATELLITES, Satellite};
@@ -126,13 +127,20 @@ pub const TOOLS: &[Tool] = &[
     tool(
         "receiver",
         false,
-        "Adds, closes, selects or changes a receiver. The values given are set; it becomes the selected one. Of \
-         several receivers on one radio only the selected one is heard.",
+        "Adds, closes, selects or changes a receiver. The values given are set; it becomes the selected one of \
+         the open screen. Each screen has its own, and one where nobody chose goes along with Receive; state lists the screens \
+         of each receiver. Of several receivers on one radio only the one chosen or tuned last is heard. That of SSTV is \
+         decoded without being heard.",
         &[
             (
                 "receiver",
                 "integer",
                 "Its number from state. Default: the selected one",
+            ),
+            (
+                "screen",
+                "string",
+                "Do it for this screen instead of the open one: Receive, Scan, Satellites, Propagation, SSTV, Logbook or Transmit",
             ),
             ("action", "string", "add, close or set (default)"),
             ("radio", "string", "For add: id of the radio"),
@@ -750,7 +758,13 @@ pub fn run(
         station
             .update(cx, |s, cx| {
                 cx.notify();
-                s.command(tool, &given, cx)
+                // Tools that belong to a screen work with its receiver, the others with that of the open screen.
+                let at = match tool {
+                    "scan" => At::On(Screen::Scan),
+                    "transceiver" => At::On(Screen::Receive),
+                    _ => At::Main,
+                };
+                s.at(at, |s| s.command(tool, &given, cx))
             })
             .map_err(gone)?
     };
@@ -759,11 +773,10 @@ pub fn run(
             s.remote = false;
             if tool == "sstv" {
                 let save = given.truth("save")?.unwrap_or(false);
-                let (file, state) = s.picture_file(
-                    given.text("picture")?.as_deref(),
-                    given.text("radio")?,
-                    save,
-                )?;
+                let (picture, radio) = (given.text("picture")?, given.text("radio")?);
+                let (file, state) = s.at(At::On(Screen::Sstv), |s| {
+                    s.picture_file(picture.as_deref(), radio, save)
+                })?;
                 return Ok(Outcome::Image(file, state));
             }
             if tool == "sound" {
@@ -781,7 +794,12 @@ pub fn run(
                         .then(|| s.recordings_folder()),
                 });
             }
-            result.map(|value| Outcome::Done(if value.is_null() { s.summary() } else { value }))
+            result.map(|value| {
+                Outcome::Done(match value.is_null() {
+                    true => s.at(At::Main, |s| s.summary()),
+                    false => value,
+                })
+            })
         })
         .map_err(gone)?
 }
@@ -989,7 +1007,13 @@ impl Station {
                 }));
             }
             "radio" => self.radio_command(given)?,
-            "receiver" => self.receiver_command(given)?,
+            "receiver" => {
+                let at = match given.text("screen")? {
+                    Some(name) => At::On(find("screen", &name, Screen::ALL, |s| s.label())?),
+                    None => At::Main,
+                };
+                self.at(at, |s| s.receiver_command(given))?
+            }
             "set" => {
                 let values = given
                     .get("values", "an object", |v| v.as_object().cloned())?
@@ -1395,7 +1419,7 @@ impl Station {
             None | Some("set" | "close") => {
                 let index = match given.whole("receiver")? {
                     Some(number) => number.wrapping_sub(1),
-                    None => self.selected,
+                    None => self.selected(),
                 };
                 if index >= self.receivers.len() {
                     return Err(format!("There are {} receivers", self.receivers.len()));
@@ -1421,7 +1445,7 @@ impl Station {
         if let Some(mode) = mode {
             self.set_mode(mode);
         }
-        if let Some(rx) = self.receivers.get_mut(self.selected) {
+        if let Some(rx) = self.receiver_mut() {
             if let Some(width) = width {
                 rx.width = width.clamp(0.2, rx.mode.widest());
             }
@@ -1432,7 +1456,7 @@ impl Station {
             }
         }
         if let Some(output) = output {
-            self.set_output(self.selected, output);
+            self.set_output(self.selected(), output);
         }
         if let Some(frequency) = frequency {
             self.tune(frequency);
@@ -1618,7 +1642,9 @@ impl Station {
                 let level = self.level(r);
                 json!({
                     "receiver": i + 1,
-                    "selected": i == self.selected,
+                    "selected": i == self.selected(),
+                    "screens": self.screens_of(i),
+                    "heard": self.is_audible(r),
                     "radio": r.device,
                     "frequency_hz": r.frequency,
                     "doppler_hz": r.shift,
@@ -1662,7 +1688,7 @@ impl Station {
             "own_windows": self.config.windows.keys().collect::<Vec<_>>(),
             "question": self.question.as_ref().map(|_| self.question_text().0),
             "transmitting": self.transmitting,
-            "qo100": self.transponder_state(),
+            "qo100": self.seen_at(At::On(Screen::Satellites), Self::transponder_state),
             "message": self.notice.as_ref().map(|n| n.0.as_str()),
             "sound": self.audio_error.as_deref().unwrap_or("ok"),
         })

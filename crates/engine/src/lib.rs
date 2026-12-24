@@ -85,6 +85,15 @@ pub enum Connection {
     Retrying(String),
 }
 
+/// Where SSTV pictures are looked for if it is not what is heard.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PictureChannel {
+    /// In Hz.
+    pub frequency: f64,
+    pub mode: Mode,
+    pub processing: Processing,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
     /// Received frequency in Hz.
@@ -225,6 +234,7 @@ enum Command {
     RecordSound(Option<(PathBuf, Format)>),
     RecordSignal(Option<PathBuf>),
     PictureMode(Option<PictureMode>),
+    PictureChannel(Option<PictureChannel>),
     Examine(Option<(f64, f64)>),
     History(Duration, Duration),
     Rewind(Option<Instant>),
@@ -264,6 +274,7 @@ impl Engine {
             shared: shared.clone(),
             audio,
             samples_audio: Vec::new(),
+            unheard: Vec::new(),
             session: None,
             settle_until: Instant::now(),
             delivery: Delivery::new(),
@@ -280,6 +291,8 @@ impl Engine {
             replay: None,
             television: Television::start(shared.pictures.clone()),
             picture_mode: None,
+            picture_channel: None,
+            picture_demod: None,
             beacon: None,
             lookout: None,
             examiner: None,
@@ -376,6 +389,12 @@ impl Engine {
     /// How SSTV pictures are sent whose beginning was missed; `None` finds it out. All others say it themselves.
     pub fn set_picture_mode(&self, mode: Option<PictureMode>) {
         self.send(Command::PictureMode(mode));
+    }
+
+    /// Looks for pictures on another channel than the one that is heard, `None` on that one. The radio does not move for
+    /// it: pictures only come while the channel is in the band it receives.
+    pub fn set_picture_channel(&self, channel: Option<PictureChannel>) {
+        self.send(Command::PictureChannel(channel));
     }
 
     /// Follows the beacon in the middle of the narrow band transponder of QO-100 and listens for LEILA's siren on the
@@ -578,6 +597,8 @@ struct Worker {
     spectrum: Spectrum,
     audio: rtrb::Producer<f32>,
     samples_audio: Vec<f32>,
+    /// Sound of the channel with pictures, which nobody hears.
+    unheard: Vec<f32>,
     session: Option<Session>,
     settle_until: Instant,
     delivery: Delivery,
@@ -601,6 +622,10 @@ struct Worker {
     replay: Option<Replay>,
     television: Television,
     picture_mode: Option<PictureMode>,
+    /// `None` looks for pictures in what is heard.
+    picture_channel: Option<PictureChannel>,
+    /// Receives this channel while the radio receives its part of the band.
+    picture_demod: Option<Demodulator>,
     /// Where the beacon of QO-100 is expected, and who looks for it.
     beacon: Option<f64>,
     lookout: Option<Lookout>,
@@ -648,6 +673,7 @@ impl Worker {
 
     fn command(&mut self, command: Command) {
         let before = self.settings.clone();
+        let (frequency, mode) = self.watched();
         match command {
             Command::Connect(address) => {
                 self.fresh_starts = FRESH_STARTS;
@@ -745,6 +771,7 @@ impl Worker {
                     self.television.give(Order::Mode(mode));
                 }
             }
+            Command::PictureChannel(channel) => self.picture_channel = channel,
             Command::Transponder(beacon) => self.beacon = beacon,
             Command::Examine(part) => {
                 let (shared, settings) = (&self.shared.examination, &self.settings);
@@ -757,6 +784,51 @@ impl Worker {
         }
         self.apply(&before);
         self.look_out();
+        // A little further is still the same station, for example a satellite that moves.
+        let now = self.watched();
+        if now.1 != mode || (now.0 - frequency).abs() > 3e3 {
+            self.television.give(Order::End);
+        }
+    }
+
+    /// Frequency and mode of the channel in which pictures are looked for.
+    fn watched(&self) -> (f64, Mode) {
+        self.picture_channel
+            .map_or((self.settings.frequency, self.settings.mode), |c| {
+                (c.frequency, c.mode)
+            })
+    }
+
+    /// Brings the receiver for pictures on another channel up to date.
+    fn tune_pictures(&mut self, rate_changed: bool) {
+        let was_there = self.picture_demod.is_some();
+        let old = self.picture_demod.take().filter(|_| !rate_changed);
+        let Some(channel) = self.picture_channel else {
+            return;
+        };
+        let settings = Settings {
+            frequency: channel.frequency,
+            mode: channel.mode,
+            processing: channel.processing,
+            squelch_db: None,
+            ..self.settings.clone()
+        };
+        let offset = settings.frequency - settings.center;
+        let reach = settings.sample_rate as f64 * 0.46 - settings.mode.bandwidth() / 2.0;
+        if offset.abs() > reach {
+            if was_there {
+                self.television.give(Order::End);
+            }
+            return;
+        }
+        self.picture_demod = Some(match old.filter(|d| d.mode() == settings.mode) {
+            Some(mut demod) => {
+                demod.set_offset(offset);
+                demod.set_processing(settings.processing);
+                demod
+            }
+            None => demodulator(&settings),
+        });
     }
 
     /// Keeps the watch over the transponder up to date.
@@ -841,10 +913,6 @@ impl Worker {
         let new = &self.settings;
         let rate_changed = new.sample_rate != before.sample_rate;
         let center_changed = new.center != before.center;
-        // A little further is still the same station, for example a satellite that moves.
-        if new.mode != before.mode || (new.frequency - before.frequency).abs() > 3e3 {
-            self.television.give(Order::End);
-        }
         if rate_changed || new.mode != before.mode {
             self.demod = demodulator(new);
         } else {
@@ -866,6 +934,7 @@ impl Worker {
             let file = self.signal_file.take();
             self.finish(Kind::Signal, file);
         }
+        self.tune_pictures(rate_changed);
         let new = &self.settings;
         let Some(control) = self.session.as_mut().and_then(|s| s.control.as_mut()) else {
             return;
@@ -938,14 +1007,23 @@ impl Worker {
         if let Some(lookout) = &mut self.lookout {
             lookout.give(samples, settling);
         }
-        let sound = self.demod.plain();
+        let (watched, _) = self.watched();
+        let sound = match (&mut self.picture_demod, self.picture_channel) {
+            (_, None) => self.demod.plain(),
+            // Its band is not received at the moment.
+            (None, Some(_)) => &[],
+            (Some(demod), Some(_)) => {
+                self.unheard.clear();
+                demod.process(samples, &mut self.unheard);
+                demod.plain()
+            }
+        };
         if !sound.is_empty() {
             let sound = match settling {
                 true => vec![0.0; sound.len()],
                 false => sound.to_vec(),
             };
-            self.television
-                .give(Order::Sound(sound, self.settings.frequency));
+            self.television.give(Order::Sound(sound, watched));
         }
         if !settling && self.examiner.as_mut().is_some_and(|e| !e.give(samples)) {
             self.examiner = None;

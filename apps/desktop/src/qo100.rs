@@ -146,8 +146,9 @@ impl Station {
             // A scan moves the radio by itself.
             let wanted = !self.scans_with(device)
                 && self
-                    .audible(device)
-                    .is_some_and(|rx| self.is_on_transponder(rx));
+                    .receivers
+                    .iter()
+                    .any(|rx| rx.device == device && self.is_on_transponder(rx));
             if !wanted {
                 if watched.remove(&device).is_some() {
                     engine.watch_transponder(None);
@@ -183,6 +184,11 @@ impl Station {
             self.sync();
         }
 
+        // The siren is only noticed on what is heard.
+        if self.transmitting && self.receiver().is_some_and(|r| !self.is_audible(r)) {
+            self.play_selected();
+            self.sync();
+        }
         let siren = self.selected_report().is_some_and(|r| r.siren.is_some());
         let sending = self.transmitting;
         if self
