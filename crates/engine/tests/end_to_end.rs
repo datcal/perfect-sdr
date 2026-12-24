@@ -350,6 +350,7 @@ fn am_server() -> String {
 }
 
 /// A stick for shortwave with an AM station on 7.2 MHz, which it only hears in direct sampling on the second input.
+/// As a real one, it adds half a step to every sample.
 fn shortwave_server() -> String {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap().to_string();
@@ -385,7 +386,7 @@ fn shortwave_server() -> String {
                         let strength = heard * (1.0 + 0.5 * angle(1_000.0).sin());
                         let station = angle(7_200_000.0 - center);
                         [station.cos(), station.sin()]
-                            .map(|x| (x * strength * 127.5 + 127.5).round() as u8)
+                            .map(|x| (x * strength * 127.5 + 128.0).round() as u8)
                     })
                     .collect();
                 if socket.write_all(&block).is_err() {
@@ -417,6 +418,13 @@ fn hears_shortwave_and_goes_back() {
     };
     let (heard, strong) = hear(7_200_000.0);
     assert!((498..=502).contains(&heard), "{heard}");
+    let frame = engine.take_spectra().pop().unwrap();
+    let middle = &frame.levels[SPECTRUM_BINS / 2 - 3..SPECTRUM_BINS / 2 + 4];
+    let line = middle.iter().fold(f32::MIN, |m, x| m.max(*x));
+    assert!(
+        line < strong - 60.0,
+        "a line in the middle: {line} {strong}"
+    );
     let (_, silence) = hear(100_000_000.0);
     assert!(silence < strong - 30.0, "{silence} {strong}");
     let (heard, _) = hear(7_200_000.0);

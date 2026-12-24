@@ -9,6 +9,7 @@ mod demod;
 mod fir;
 mod noise;
 mod notch;
+mod offset;
 mod spectrum;
 pub mod sstv;
 
@@ -17,6 +18,7 @@ pub use demod::{CW_PITCH, Demodulator, Mode, Processing, SquelchState};
 pub use fir::{DecimatingFir, lowpass_taps};
 pub use notch::Notch;
 pub use num_complex::Complex32;
+pub use offset::OffsetFilter;
 pub use spectrum::{Spectrum, Window};
 
 /// Sample rate of the demodulated audio.
