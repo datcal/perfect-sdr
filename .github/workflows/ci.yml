@@ -57,3 +57,28 @@ jobs:
       # Warnings are shown but do not fail, because every new Rust version brings new ones.
       - run: cargo clippy --workspace --all-targets --locked
       - run: cargo test --workspace --locked
+
+  systems:
+    name: Test on ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        # Standard runners only. They are free for public repositories, larger ones are not.
+        include:
+          - { name: Windows, os: windows-2025 }
+          - { name: macOS, os: macos-15 }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        shell: bash
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - run: cargo test --workspace --locked
