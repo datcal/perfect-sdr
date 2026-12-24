@@ -47,6 +47,12 @@ impl<T: Copy + Default + AddAssign + Mul<f32, Output = T>> DecimatingFir<T> {
         }
     }
 
+    /// Changes what passes without a gap in the sound. The number of taps has to stay the same.
+    pub fn set_taps(&mut self, taps: Vec<f32>) {
+        assert_eq!(taps.len(), self.taps.len());
+        self.taps = taps;
+    }
+
     /// Filters `input` and appends the result to `output`. Blocks may have any length.
     pub fn process(&mut self, input: &[T], output: &mut Vec<T>) {
         self.buffer.extend_from_slice(input);

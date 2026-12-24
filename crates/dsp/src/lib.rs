@@ -4,12 +4,17 @@
 //!
 //! Pure computation: no threads, no I/O and no interface code, so it runs the same on every platform.
 
+mod agc;
 mod demod;
 mod fir;
+mod noise;
+mod notch;
 mod spectrum;
 
-pub use demod::{Demodulator, Mode, SquelchState};
+pub use agc::Agc;
+pub use demod::{CW_PITCH, Demodulator, Mode, Processing, SquelchState};
 pub use fir::{DecimatingFir, lowpass_taps};
+pub use notch::Notch;
 pub use num_complex::Complex32;
 pub use spectrum::{Spectrum, Window};
 
