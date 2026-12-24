@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.2.0](https://github.com/datcal/perfect-sdr/compare/v0.1.0...v0.2.0) (2026-12-24)
+
+
+### Features
+
+* **desktop:** hear AM, SSB and CW, and use the sound controls ([771b0c0](https://github.com/datcal/perfect-sdr/commit/771b0c082705805c0a4d13d74345e4edafdbe260))
+* **dsp:** demodulate AM, SSB and CW ([ebb0449](https://github.com/datcal/perfect-sdr/commit/ebb04499242a7c6fe9a808ba7231363320987388))
+* **engine:** record sound and raw signal ([f8be76e](https://github.com/datcal/perfect-sdr/commit/f8be76ef02c7f3c68129371787f5c06b8b690390))
+* keep the logbook, memories and settings, and save QSL cards as pictures ([fbf9300](https://github.com/datcal/perfect-sdr/commit/fbf9300d34cf329d879e46afce18b3b4d992e603))
+* offer downloads for the Mac and more kinds for Linux, on PCs and ARM ([f139b45](https://github.com/datcal/perfect-sdr/commit/f139b455b7b849f26c8e33c48a0db6630a5a48c1))
+* show real satellites, their passes and Doppler shift ([fd9b4c2](https://github.com/datcal/perfect-sdr/commit/fd9b4c27f8ebedc5b6160ad536c349998830cd29))
+* show real satellites, their passes and Doppler shift ([#8](https://github.com/datcal/perfect-sdr/issues/8)) ([cff69eb](https://github.com/datcal/perfect-sdr/commit/cff69eb65883878c5245f1170fa767906188c6a9))
+
+
+### Bug Fixes
+
+* keep the search out of the saved settings and limit cards per run ([28fe97a](https://github.com/datcal/perfect-sdr/commit/28fe97add08cacdd7d1867f2d422edca8dfc217e))
+
 ## 0.1.0 (2026-12-24)
 
 
