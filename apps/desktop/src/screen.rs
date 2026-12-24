@@ -569,6 +569,7 @@ impl Station {
             Some(p) if radio.scope.borrow().on_level_scale(p) => CursorStyle::ResizeUpDown,
             Some(p) if radio.scope.borrow().on_axis(p) => CursorStyle::ResizeUpDown,
             Some(p) if radio.scope.borrow().on_time_scale(p) => CursorStyle::ResizeUpDown,
+            Some(p) if let Some(cursor) = self.box_cursor(device, p) => cursor,
             Some(p) if self.on_edge(device, p) => CursorStyle::ResizeLeftRight,
             _ => CursorStyle::Crosshair,
         };
@@ -639,7 +640,14 @@ impl Station {
             .bg(rgb(hue().panel))
             .when(!bare, |d| d.child(head))
             .children(self.tuning_row(device, cx))
-            .child(spectrum)
+            .child(
+                column()
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .child(spectrum)
+                    .children(self.measured(radio, cx)),
+            )
             .when(receive && !bare && self.is_on("Navigator"), |d| {
                 d.child(self.navigator(radio, cx))
             })

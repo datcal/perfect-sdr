@@ -164,6 +164,18 @@ const TEXTS: &[(&str, &str)] = &[
         "Opens a panel on the right. Press the button again to close it.",
     ),
     (
+        "Inspect",
+        "Tools to find out more about something you see in the waterfall.",
+    ),
+    (
+        "Measure",
+        "Drag a box around a signal, in the spectrum or in the waterfall, to read its width, strength and duration. Drag an edge to correct it. A click still tunes. Escape takes the box away.",
+    ),
+    (
+        "Identify",
+        "Listens for three seconds and guesses what kind of signal is in the box, or without a box, what the selected receiver is tuned to. The right mouse button asks about any signal. It listens to the present, not to the past. Only the kind is found out, not what it says.",
+    ),
+    (
         "Record",
         "Saves what you receive. Audio saves the sound. Spectrum saves the raw signal, so you can tune and decode it later.",
     ),
