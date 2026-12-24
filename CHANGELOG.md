@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.14.0](https://github.com/datcal/perfect-sdr/compare/v0.13.0...v0.14.0) (2026-12-24)
+
+
+### Features
+
+* **desktop:** fill the menu bar on a Mac and show how to begin without a radio ([100b6fd](https://github.com/datcal/perfect-sdr/commit/100b6fd359cc127e90e04cf64bccbb309d42923b))
+* **ios:** speak a test on the iPad ([aeb00df](https://github.com/datcal/perfect-sdr/commit/aeb00dfeaaa862ca4f8fc43b5feaef0aad391c3a))
+* **transmit:** hear how you would sound, without a transmitter ([c4875ef](https://github.com/datcal/perfect-sdr/commit/c4875ef8a668fc04aebdadbb921285efa9e2694f))
+
+
+### Bug Fixes
+
+* **mcp:** offer the picture of a window only where it works ([13d8520](https://github.com/datcal/perfect-sdr/commit/13d8520e0ab884b4bab3a357b997773c7472dfc6))
+* **sync:** do not take an empty first read for the end of a file on an iPad ([d887a6f](https://github.com/datcal/perfect-sdr/commit/d887a6f8f6b95f15af524b4c77879eedeb17010d))
+* **sync:** open a network folder of KDE again after a new sign-in ([06e4773](https://github.com/datcal/perfect-sdr/commit/06e47739036910adc2fffdcc25cc3c03729319b7))
+
 ## [0.13.0](https://github.com/datcal/perfect-sdr/compare/v0.12.1...v0.13.0) (2026-12-24)
 
 
