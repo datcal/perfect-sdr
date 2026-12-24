@@ -86,7 +86,7 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             radios: Default::default(),
-            palette: Palette::Thermal,
+            palette: Palette::Theme,
             peak_hold: true,
             names: true,
             help: false,
@@ -135,14 +135,19 @@ impl Config {
     }
 }
 
-fn path() -> Option<PathBuf> {
+/// Where everything the app keeps is.
+pub fn folder() -> Option<PathBuf> {
     let home = std::env::home_dir()?;
     let folder = if cfg!(target_os = "macos") {
         home.join("Library/Application Support")
     } else {
         std::env::var_os("XDG_CONFIG_HOME").map_or_else(|| home.join(".config"), PathBuf::from)
     };
-    Some(folder.join("perfect-sdr/desktop.conf"))
+    Some(folder.join("perfect-sdr"))
+}
+
+fn path() -> Option<PathBuf> {
+    Some(folder()?.join("desktop.conf"))
 }
 
 pub fn load() -> Config {
@@ -184,7 +189,7 @@ fn format(c: &Config) -> String {
         );
     }
     text += &format!(
-        "palette = {}\npeak_hold = {}\nnames = {}\nhelp = {}\nmcp = {}\n",
+        "colors = {}\npeak_hold = {}\nnames = {}\nhelp = {}\nmcp = {}\n",
         c.palette.label(),
         c.peak_hold,
         c.names,
@@ -238,7 +243,9 @@ fn parse(text: &str) -> Config {
                     .unwrap_or(r.mode)
             }
             "volume" => r.volume = number(value).map_or(r.volume, |v| v.clamp(0.0, 100.0) as f32),
-            "palette" => {
+            // Before there were themes, "palette" was always there, with Thermal if nobody had chosen.
+            "palette" if value == "Thermal" => {}
+            "palette" | "colors" => {
                 c.palette = Palette::ALL
                     .into_iter()
                     .find(|p| p.label() == value)

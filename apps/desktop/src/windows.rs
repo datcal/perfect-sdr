@@ -500,10 +500,10 @@ impl Station {
             .flex()
             .flex_col()
             .overflow_hidden()
-            .bg(rgb(PANEL))
-            .text_color(rgb(TEXT))
-            .font_family(FONT)
-            .text_size(px(13.0))
+            .bg(rgb(hue().panel))
+            .text_color(rgb(hue().text))
+            .font_family(theme().font.clone())
+            .text_size(px(theme().size))
             .line_height(px(18.0))
             .when(!inside.bare, |d| {
                 d.child(self.window_bar(module, window.is_fullscreen(), cx))
@@ -558,7 +558,7 @@ impl Station {
             .h(px(BAR))
             .gap(px(5.0))
             .px(px(6.0))
-            .bg(rgb(HEAD))
+            .bg(rgb(hue().header))
             .whitespace_nowrap()
             .overflow_hidden()
             .child(bold(self.window_title(module)).pl(px(4.0)))
@@ -600,11 +600,11 @@ impl Station {
                 .justify_center()
                 .w(px(24.0))
                 .h(px(20.0))
-                .rounded(px(2.0))
+                .rounded(px(theme().radius))
                 .cursor_pointer()
-                .bg(rgb(BUTTON))
-                .hover(|d| d.bg(rgb(0x4a4a4a)))
-                .child(icon("own", 14.0, TEXT))
+                .bg(rgb(hue().button))
+                .hover(|d| d.bg(rgb(hue().button_hover)))
+                .child(icon("own", 14.0, hue().text))
                 .on_click(Self::act(cx, move |s| s.take_out(module)))
         })
     }
@@ -618,7 +618,7 @@ impl Station {
             .items_center()
             .justify_center()
             .gap(px(10.0))
-            .bg(rgb(PANEL))
+            .bg(rgb(hue().panel))
             .child(dim("Shown in another window"))
             .child(
                 button("put back", "Put back", false).on_click(Self::act(cx, move |s| {
@@ -644,8 +644,8 @@ impl Station {
             .filter(|m| own.contains(m) || matches!(m, Module::Radio(_)))
             .map(|m| {
                 let color = match m {
-                    Module::Radio(device) => self.radio(device).map_or(TEXT, |r| r.color),
-                    _ => TEXT,
+                    Module::Radio(device) => self.radio(device).map_or(hue().text, |r| r.color()),
+                    _ => hue().text,
                 };
                 let out = self.is_out(m);
                 self.large(
@@ -661,7 +661,7 @@ impl Station {
             .collect();
         let all = self.large(
             "all back",
-            icon("grid", 21.0, TEXT).into_any_element(),
+            icon("grid", 21.0, hue().text).into_any_element(),
             "Put all back",
             false,
         );
@@ -672,7 +672,7 @@ impl Station {
         }));
         let full = self.large(
             "main full",
-            icon("full", 21.0, TEXT).into_any_element(),
+            icon("full", 21.0, hue().text).into_any_element(),
             "Full screen",
             false,
         );

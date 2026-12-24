@@ -11,9 +11,10 @@ use gpui::{
 
 use crate::borders::{Border, Part};
 use crate::sample;
-use crate::scope::{Look, Style};
+use crate::scope::Look;
 use crate::station::*;
 use crate::theme::*;
+use crate::themes::Frame;
 use crate::windows::{Module, screen_key};
 
 fn khz(hz: f64) -> String {
@@ -31,7 +32,12 @@ pub fn mhz(hz: f64) -> String {
 impl Render for Station {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let size = window.viewport_size();
-        self.window = (f32::from(size.width), f32::from(size.height));
+        let wood = if theme().frame == Frame::Wood {
+            RAIL * 2.0
+        } else {
+            0.0
+        };
+        self.window = (f32::from(size.width) - wood, f32::from(size.height));
         self.take_picture(None);
         let menus = self.front.is_none();
         div()
@@ -58,11 +64,13 @@ impl Render for Station {
             .flex()
             .flex_col()
             .overflow_hidden()
-            .bg(rgb(BACKGROUND))
-            .text_color(rgb(TEXT))
-            .font_family(FONT)
-            .text_size(px(13.0))
+            .bg(rgb(hue().background))
+            .when(theme().frame == Frame::Wood, |d| d.px(px(RAIL)))
+            .text_color(rgb(hue().text))
+            .font_family(theme().font.clone())
+            .text_size(px(theme().size))
             .line_height(px(18.0))
+            .children(grain())
             .child(self.top_bar(cx))
             .child(self.ribbon_tabs(cx))
             .child(self.ribbon(cx))
@@ -75,6 +83,7 @@ impl Render for Station {
                     .children(self.content(cx)),
             )
             .child(self.status_bar())
+            .children(rails())
             .children(self.popup.map(|popup| self.list(popup, window, cx)))
             .children(
                 self.menu
@@ -160,13 +169,13 @@ impl Station {
                         .size(px(15.0))
                         .rounded_full()
                         .border_1()
-                        .border_color(rgb(0x9b9b9b))
-                        .bg(rgb(PANEL))
+                        .border_color(rgb(hue().text_dim))
+                        .bg(rgb(hue().panel))
                         .text_size(px(11.0))
                         .line_height(px(13.0))
                         .font_weight(MEDIUM)
-                        .text_color(rgb(0xdcdcdc))
-                        .hover(|d| d.bg(rgb(0xdcdcdc)).text_color(rgb(0x111111)))
+                        .text_color(rgb(hue().text_soft))
+                        .hover(|d| d.bg(rgb(hue().text_soft)).text_color(rgb(hue().panel)))
                         .child("i"),
                 )
                 .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
@@ -222,10 +231,10 @@ impl Station {
                             origin: point(from, y + px(top)),
                             size: size(width, px(height)),
                         };
-                        window.paint_quad(fill(bar(x, 7.5, w, 3.0), rgb(WELL)));
-                        window.paint_quad(fill(bar(x, 7.5, w * value, 3.0), rgb(0x8d8d8d)));
+                        window.paint_quad(fill(bar(x, 7.5, w, 3.0), rgb(hue().well)));
+                        window.paint_quad(fill(bar(x, 7.5, w * value, 3.0), rgb(hue().slider)));
                         let thumb = bar(x + (w - px(9.0)) * value, 1.5, px(9.0), 15.0);
-                        window.paint_quad(fill(thumb, rgb(0xc4c4c4)).corner_radii(px(1.0)));
+                        window.paint_quad(fill(thumb, rgb(hue().thumb)).corner_radii(px(1.0)));
                     },
                 )
                 .size_full(),
@@ -263,7 +272,7 @@ impl Station {
                     .w(px(62.0))
                     .flex_none()
                     .whitespace_nowrap()
-                    .text_color(rgb(VALUE))
+                    .text_color(rgb(hue().text_soft))
                     .child(value),
             )
     }
@@ -274,7 +283,7 @@ impl Station {
             .relative()
             .w_full()
             .h(px(height))
-            .bg(rgb(0x101010))
+            .bg(rgb(hue().well))
             .child(
                 div()
                     .h_full()
@@ -288,7 +297,7 @@ impl Station {
                     .h_full()
                     .w(px(2.0))
                     .left(relative(peak.clamp(0.0, 0.995)))
-                    .bg(rgb(0xffffff)),
+                    .bg(rgb(hue().text_strong)),
             )
     }
 
@@ -311,12 +320,23 @@ impl Station {
                     .px(px(16.0))
                     .text_size(px(14.0))
                     .cursor_pointer()
-                    .text_color(rgb(if on { 0xffffff } else { 0xb8b8b8 }))
-                    .when(on, |d| d.bg(rgb(PANEL)).font_weight(BOLD))
+                    .text_color(rgb(if on {
+                        hue().text_strong
+                    } else {
+                        hue().text_soft
+                    }))
+                    .when(on, |d| d.bg(rgb(hue().panel)).font_weight(BOLD))
                     .child(screen.label())
                     .on_click(Self::act(cx, move |s| s.show(screen)))
             })))
-            .child(div().flex_1())
+            .child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .children(stripes()),
+            )
             .child(row().child(format!("{} UTC", clock())))
             .child(
                 row().child(
@@ -336,10 +356,14 @@ impl Station {
             return self.away(out.filter(|m| self.is_out(*m)).collect(), cx);
         }
         if radios.is_empty() {
-            return area.items_center().justify_center().bg(rgb(PANEL)).child(
-                button("add", "Add a radio", false)
-                    .on_click(Self::act(cx, |s| s.dialog = Some(Dialog::Radios))),
-            );
+            return area
+                .items_center()
+                .justify_center()
+                .bg(rgb(hue().panel))
+                .child(
+                    button("add", "Add a radio", false)
+                        .on_click(Self::act(cx, |s| s.dialog = Some(Dialog::Radios))),
+                );
         }
         // Notes the size, which is needed when the border beside it is dragged.
         let note = |column: bool, index: usize| {
@@ -412,7 +436,11 @@ impl Station {
             .h(px(26.0))
             .pl(px(8.0))
             .pr(px(2.0))
-            .bg(rgb(if current { ROW } else { HEAD }))
+            .bg(rgb(if current {
+                hue().row_selected
+            } else {
+                hue().header
+            }))
             .whitespace_nowrap()
             .overflow_hidden()
             .child(
@@ -422,13 +450,13 @@ impl Station {
                     .min_w_0()
                     .gap(px(8.0))
                     .cursor_pointer()
-                    .child(square(radio.color, 10.0))
+                    .child(square(radio.color(), 10.0))
                     .child(bold(radio.name()))
                     .child(
                         div()
                             .min_w_0()
                             .truncate()
-                            .text_color(rgb(0xb8b8b8))
+                            .text_color(rgb(hue().text_soft))
                             .child(info),
                     )
                     .on_click(Self::act(cx, move |s| {
@@ -470,7 +498,7 @@ impl Station {
         let look = Look {
             center: radio.center,
             span: radio.span,
-            color: radio.color,
+            color: radio.color(),
             palette: self.config.palette,
             floor: self.value(Slider::Floor),
             contrast: self.value(Slider::Contrast),
@@ -493,11 +521,7 @@ impl Station {
                 _ => 90.0,
             },
             part: self.part(),
-            style: match self.option("Style") {
-                "Filled" => Style::Filled,
-                "Colored" => Style::Colored,
-                _ => Style::Line,
-            },
+            style: self.signal_style(),
             persistence: self.is_on("Persistence"),
             relief: self.is_on("3D view"),
             follow: match self.option("Smoothing") {
@@ -571,17 +595,69 @@ impl Station {
             .flex_1()
             .min_w_0()
             .min_h_0()
-            .bg(rgb(PANEL))
+            .bg(rgb(hue().panel))
             .when(!bare, |d| d.child(head))
+            .children(self.tuning_row(device, cx))
             .child(spectrum)
             .when(receive && !bare && self.is_on("Navigator"), |d| {
                 d.child(self.navigator(radio, cx))
             })
     }
 
+    /// Above the spectrum in its own window: the frequency in large digits that tune, mode, width and level.
+    fn tuning_row(&self, device: usize, cx: &mut Context<Self>) -> Option<Div> {
+        self.inside
+            .filter(|_| self.window.0 > 760.0 && self.window.1 > 420.0)?;
+        let on = |r: &Receiver| r.device == device;
+        let index = match self.receiver().is_some_and(on) {
+            true => self.selected,
+            false => self.receivers.iter().position(on)?,
+        };
+        let rx = &self.receivers[index];
+        let radio = self.radio(device)?;
+        let scale = (self.window.0 / 1280.0).clamp(1.0, 1.5);
+        let level = self.level(rx);
+        Some(
+            row()
+                .flex_none()
+                .gap(px(20.0 * scale))
+                .px(px(14.0 * scale))
+                .py(px(5.0 * scale))
+                .border_b_1()
+                .border_color(rgb(hue().line))
+                .whitespace_nowrap()
+                .overflow_hidden()
+                .child(self.digits(index, scale, cx).flex_none())
+                .child(
+                    div()
+                        .text_size(px(20.0 * scale))
+                        .line_height(px(26.0 * scale))
+                        .font_weight(MEDIUM)
+                        .child(rx.mode.label()),
+                )
+                .child(
+                    dim(format!("{} kHz", rx.width))
+                        .text_size(px(14.0 * scale))
+                        .line_height(px(20.0 * scale)),
+                )
+                .child(div().w(px(262.0)).flex_none().child(self.signal_meter(
+                    self.fraction(level),
+                    rx.peak,
+                    radio.color(),
+                )))
+                .children(level.map(|l| {
+                    let unit = if radio.is_sample() { "dBm" } else { "dB" };
+                    div()
+                        .text_size(px(14.0 * scale))
+                        .line_height(px(20.0 * scale))
+                        .child(format!("{:.0} {unit}", l.0))
+                })),
+        )
+    }
+
     /// A wider part of the band; the bright part is what the spectrum above shows.
     fn navigator(&self, radio: &Radio, cx: &mut Context<Self>) -> Stateful<Div> {
-        let (device, center, span, color) = (radio.device, radio.center, radio.span, radio.color);
+        let (device, center, span, color) = (radio.device, radio.center, radio.span, radio.color());
         let whole = span * AROUND;
         if (radio.around.get() - center).abs() > whole * 0.44 {
             radio.around.set(center);
@@ -606,7 +682,11 @@ impl Station {
                     .w(px(60.0))
                     .flex()
                     .justify_center()
-                    .text_color(rgb(if bright { 0xffffff } else { DIM }))
+                    .text_color(rgb(if bright {
+                        hue().text_strong
+                    } else {
+                        hue().text_dim
+                    }))
                     .child(format!("{:.decimals$}", hz / 1e6))
             });
         let places = self.places.clone();
@@ -616,10 +696,10 @@ impl Station {
             .flex_none()
             .h(px(24.0))
             .overflow_hidden()
-            .bg(rgb(0x161616))
+            .bg(rgb(hue().background))
             .border_t_1()
-            .border_color(rgb(0x000000))
-            .text_size(px(12.0))
+            .border_color(rgb(hue().edge))
+            .text_size(px(small()))
             .line_height(px(22.0))
             .cursor(CursorStyle::ResizeLeftRight)
             .child(
@@ -639,10 +719,10 @@ impl Station {
                     .h_full()
                     .left(relative(place(center - span / 2.0)))
                     .w(relative((1.0 / AROUND) as f32))
-                    .bg(rgb(0x4a4a4a))
+                    .bg(rgb(hue().button_lit))
                     .border_l_1()
                     .border_r_1()
-                    .border_color(rgb(0xd2d2d2))
+                    .border_color(rgb(hue().accent))
                     .child(
                         div()
                             .absolute()
@@ -736,15 +816,15 @@ impl Station {
                 let number = row()
                     .justify_center()
                     .size(px(18.0))
-                    .bg(rgb(radio.color))
-                    .text_color(rgb(0x000000))
+                    .bg(rgb(radio.color()))
+                    .text_color(rgb(hue().accent_text))
                     .child(bold((i + 1).to_string()));
                 let small = |id: &'static str, label: &'static str, on: bool| {
                     button(id, label, on)
                         .h(px(20.0))
                         .min_w(px(24.0))
                         .px(px(6.0))
-                        .text_size(px(12.0))
+                        .text_size(px(small()))
                 };
                 let mute = small("mute", if rx.muted { "Muted" } else { "Mute" }, rx.muted)
                     .w(px(48.0))
@@ -771,7 +851,7 @@ impl Station {
                         .into_any_element(),
                     rx.mode.label().into_any_element(),
                     format!("{} kHz", rx.width).into_any_element(),
-                    self.meter(self.fraction(self.level(rx)), rx.peak, radio.color, 9.0)
+                    self.meter(self.fraction(self.level(rx)), rx.peak, radio.color(), 9.0)
                         .into_any_element(),
                     self.slider(Slider::RowVolume(i), cx).into_any_element(),
                     output.into_any_element(),
@@ -781,9 +861,9 @@ impl Station {
                 .flex_none()
                 .h(px(28.0))
                 .border_t_1()
-                .border_color(rgb(LINE))
+                .border_color(rgb(hue().line))
                 .cursor_pointer()
-                .when(i == self.selected, |d| d.bg(rgb(ROW)))
+                .when(i == self.selected, |d| d.bg(rgb(hue().row_selected)))
                 .on_click(Self::act(cx, move |s| s.select(i)))
             })
             .collect();
@@ -793,9 +873,9 @@ impl Station {
             .flex_col()
             .flex_none()
             .h(px(self.extent(Part::Receivers)))
-            .bg(rgb(PANEL))
+            .bg(rgb(hue().panel))
             .overflow_y_scroll()
-            .child(head.flex_none().h(px(25.0)).text_color(rgb(DIM)))
+            .child(head.flex_none().h(px(25.0)).text_color(rgb(hue().text_dim)))
             .children(rows)
     }
 
@@ -810,7 +890,7 @@ impl Station {
         let radios = self.radios.iter().map(|r| {
             row()
                 .gap(px(6.0))
-                .child(square(r.color, 8.0))
+                .child(square(r.color(), 8.0))
                 .child(r.info())
         });
         row()
@@ -818,17 +898,17 @@ impl Station {
             .h(px(24.0))
             .gap(px(24.0))
             .px(px(12.0))
-            .bg(rgb(PANEL))
-            .text_size(px(12.0))
-            .text_color(rgb(DIM))
+            .bg(rgb(hue().panel))
+            .text_size(px(small()))
+            .text_color(rgb(hue().text_dim))
             .whitespace_nowrap()
-            .child(div().text_color(rgb(TEXT)).child(state))
+            .child(div().text_color(rgb(hue().text)).child(state))
             .children(radios)
             .children(self.audio_error.clone())
             .children(
                 self.notice
                     .as_ref()
-                    .map(|n| div().text_color(rgb(TEXT)).child(n.0.clone())),
+                    .map(|n| div().text_color(rgb(hue().text)).child(n.0.clone())),
             )
             .child(div().flex_1())
             .child(format!(

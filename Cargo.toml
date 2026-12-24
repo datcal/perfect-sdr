@@ -28,6 +28,7 @@ hyper = { version = "1", features = ["http1", "server"] }
 hyper-util = { version = "0.1", features = ["service", "tokio"] }
 tokio = { version = "1", features = ["net", "rt", "sync", "time"] }
 serde_json = "1"
+toml = "1"
 base64 = "0.22"
 
 # What GPUI cannot do on Linux yet; see CHANGES.md in both folders.

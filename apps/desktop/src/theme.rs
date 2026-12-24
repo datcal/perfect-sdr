@@ -1,28 +1,39 @@
 // SPDX-License-Identifier: MPL-2.0
 
-//! Colors and the plain building blocks of every screen.
+//! The plain building blocks of every screen, in the colors and shapes of the theme.
 
-use gpui::{Div, ElementId, FontWeight, SharedString, Stateful, div, prelude::*, px, rgb, svg};
+use gpui::{
+    Background, Bounds, Div, ElementId, FontWeight, PathBuilder, Pixels, SharedString, Stateful,
+    canvas, div, fill, linear_color_stop, linear_gradient, point, prelude::*, px, rgb, size, svg,
+};
 
-pub const FONT: &str = "Roboto";
-
-pub const BACKGROUND: u32 = 0x121212;
-pub const PANEL: u32 = 0x1e1e1e;
-pub const HEAD: u32 = 0x292929;
-pub const LINE: u32 = 0x343434;
-pub const TEXT: u32 = 0xe4e4e4;
-pub const DIM: u32 = 0xa3a3a3;
-pub const VALUE: u32 = 0xc8c8c8;
-pub const BUTTON: u32 = 0x333333;
-pub const SELECTED: u32 = 0xd2d2d2;
-pub const ROW: u32 = 0x3d3d3d;
-pub const WELL: u32 = 0x0f0f0f;
-pub const TRANSMIT: u32 = 0xe63c32;
-/// Colors that mark the radios. Nothing else uses them.
-pub const RADIOS: [u32; 4] = [0xe6c63c, 0x5fbf63, 0xe58a3c, 0xd77fb4];
+use crate::themes::{Buttons, Frame, Texture, blend, mix};
+pub use crate::themes::{hue, theme};
 
 pub const BOLD: FontWeight = FontWeight::BOLD;
 pub const MEDIUM: FontWeight = FontWeight::MEDIUM;
+
+/// Width of the wood at both sides of the main window.
+pub const RAIL: f32 = 14.0;
+
+/// A color with this opacity, 0 to 255.
+pub fn clear(color: u32, opacity: u32) -> gpui::Rgba {
+    gpui::rgba(color << 8 | opacity)
+}
+
+/// Size of labels and scales.
+pub fn small() -> f32 {
+    theme().size - 1.0
+}
+
+/// From the first color at the top to the second.
+pub fn shade(top: u32, bottom: u32) -> Background {
+    linear_gradient(
+        180.0,
+        linear_color_stop(rgb(top), 0.0),
+        linear_color_stop(rgb(bottom), 1.0),
+    )
+}
 
 pub fn icon(name: &str, size: f32, color: u32) -> gpui::Svg {
     svg()
@@ -32,22 +43,47 @@ pub fn icon(name: &str, size: f32, color: u32) -> gpui::Svg {
         .text_color(rgb(color))
 }
 
+/// The light at the top of a button, in themes that have one.
+pub fn lamp(on: bool) -> Option<Div> {
+    (theme().buttons == Buttons::Lamp).then(|| {
+        div()
+            .absolute()
+            .top(px(1.0))
+            .left_0()
+            .w_full()
+            .flex()
+            .justify_center()
+            .child(
+                div()
+                    .w(px(14.0))
+                    .h(px(2.0))
+                    .bg(rgb(if on { hue().accent } else { hue().well })),
+            )
+    })
+}
+
 /// A button with a background; `on` marks the chosen one of a group.
 pub fn button(id: impl Into<ElementId>, label: impl Into<SharedString>, on: bool) -> Stateful<Div> {
+    let (back, text) = match on {
+        true => (hue().selected, hue().selected_text),
+        false => (hue().button, hue().text),
+    };
     div()
         .id(id)
+        .relative()
         .flex()
         .items_center()
         .justify_center()
         .h(px(27.0))
         .min_w(px(44.0))
         .px(px(9.0))
-        .rounded(px(2.0))
+        .rounded(px(theme().button_radius))
         .whitespace_nowrap()
         .cursor_pointer()
-        .bg(rgb(if on { SELECTED } else { BUTTON }))
-        .text_color(rgb(if on { 0x111111 } else { TEXT }))
-        .when(!on, |d| d.hover(|d| d.bg(rgb(0x414141))))
+        .bg(rgb(back))
+        .text_color(rgb(text))
+        .when(!on, |d| d.hover(|d| d.bg(rgb(hue().button_hover))))
+        .children(lamp(on))
         .child(label.into())
 }
 
@@ -59,10 +95,10 @@ pub fn flat(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Statefu
         .items_center()
         .h(px(24.0))
         .px(px(7.0))
-        .rounded(px(2.0))
+        .rounded(px(theme().radius))
         .whitespace_nowrap()
         .cursor_pointer()
-        .hover(|d| d.bg(rgb(0x3b3b3b)))
+        .hover(|d| d.bg(rgb(hue().button_hover)).text_color(rgb(hue().text)))
         .child(label.into())
 }
 
@@ -75,13 +111,17 @@ pub fn close(id: impl Into<ElementId>) -> Stateful<Div> {
         .justify_center()
         .w(px(26.0))
         .h(px(24.0))
-        .rounded(px(2.0))
+        .rounded(px(theme().radius))
         .cursor_pointer()
-        .hover(|d| d.bg(rgb(0x3b3b3b)))
-        .child(icon("close", 14.0, DIM))
+        .hover(|d| d.bg(rgb(hue().button_hover)))
+        .child(icon("close", 14.0, hue().text_dim))
 }
 
 pub fn checkbox(id: impl Into<ElementId>, on: bool) -> Stateful<Div> {
+    let (line, back) = match on {
+        true => (hue().accent, hue().accent),
+        false => (hue().mark, hue().input),
+    };
     div()
         .id(id)
         .flex()
@@ -89,12 +129,12 @@ pub fn checkbox(id: impl Into<ElementId>, on: bool) -> Stateful<Div> {
         .items_center()
         .justify_center()
         .size(px(14.0))
-        .rounded(px(2.0))
+        .rounded(px(theme().radius.min(3.0)))
         .border_1()
-        .border_color(rgb(if on { 0xc4c4c4 } else { 0x6a6a6a }))
-        .bg(rgb(if on { 0xc4c4c4 } else { 0x2c2c2c }))
+        .border_color(rgb(line))
+        .bg(rgb(back))
         .cursor_pointer()
-        .when(on, |d| d.child(icon("check", 12.0, 0x111111)))
+        .when(on, |d| d.child(icon("check", 12.0, hue().accent_text)))
 }
 
 /// Color of a radio.
@@ -115,9 +155,125 @@ pub fn bold(text: impl Into<SharedString>) -> Div {
 }
 
 pub fn dim(text: impl Into<SharedString>) -> Div {
-    div().text_color(rgb(DIM)).child(text.into())
+    div().text_color(rgb(hue().text_dim)).child(text.into())
 }
 
 pub fn rule() -> Div {
-    div().w_full().h(px(1.0)).flex_none().bg(rgb(LINE))
+    div().w_full().h(px(1.0)).flex_none().bg(rgb(hue().line))
+}
+
+/// Paints over the whole area of an element that is `relative`, behind what comes after it.
+fn behind(paint: impl FnOnce(Bounds<Pixels>, &mut gpui::Window) + 'static) -> gpui::Canvas<()> {
+    canvas(
+        |_, _, _| {},
+        move |bounds, (), window, _| paint(bounds, window),
+    )
+    .absolute()
+    .top_0()
+    .left_0()
+    .size_full()
+}
+
+/// The fine upright grain of brushed metal, in themes that have it.
+pub fn grain() -> Option<impl IntoElement> {
+    (theme().texture == Texture::Brushed).then(|| {
+        behind(|bounds, window| {
+            let (light, dark) = (clear(0xffffff, 6), clear(0x000000, 26));
+            for i in 0..(f32::from(bounds.size.width) / 4.0) as usize {
+                // The same irregular pattern every time, so that nothing flickers.
+                let wide = 1.0 + (i * 7 % 3) as f32 * 0.5;
+                let line = Bounds {
+                    origin: point(bounds.origin.x + px(i as f32 * 4.0), bounds.origin.y),
+                    size: size(px(wide), bounds.size.height),
+                };
+                window.paint_quad(fill(line, if i % 2 == 0 { light } else { dark }));
+            }
+        })
+    })
+}
+
+/// The wood at both sides of the main window, in themes that have it.
+pub fn rails() -> Option<impl IntoElement> {
+    (theme().frame == Frame::Wood).then(|| {
+        let colors = theme().frame_colors;
+        behind(move |bounds, window| {
+            let steps = (RAIL * 2.0) as usize;
+            for right in [false, true] {
+                for i in 0..steps {
+                    let at = i as f32 / 2.0;
+                    // Light in the middle of a rail, dark at its edges, with uneven grain.
+                    let round = (i as f32 / steps as f32 * std::f32::consts::PI).sin();
+                    let grain = ((i * i * 5 + usize::from(right) * 3) % 7) as f32 / 7.0;
+                    let tone = blend(&colors, 1.0 - round * (0.55 + 0.45 * grain));
+                    let x = match right {
+                        true => bounds.right() - px(at + 0.5),
+                        false => bounds.origin.x + px(at),
+                    };
+                    let line = Bounds {
+                        origin: point(x, bounds.origin.y),
+                        size: size(px(0.5), bounds.size.height),
+                    };
+                    let ends = mix(tone, 0x000000, 0.25);
+                    window.paint_quad(fill(line, shade(tone, ends)));
+                }
+                // Long flames in the wood.
+                let edge = match right {
+                    true => bounds.right() - px(RAIL),
+                    false => bounds.origin.x,
+                };
+                for n in 0..3 {
+                    let mut path = PathBuilder::stroke(px(0.8));
+                    let middle = 3.5 + n as f32 * 3.5;
+                    let height = f32::from(bounds.size.height);
+                    for step in 0..=60 {
+                        let part = step as f32 / 60.0;
+                        let swing = (part * (7.0 + n as f32 * 2.3) + n as f32 * 1.7).sin();
+                        let p = point(
+                            edge + px(middle + swing * 1.6),
+                            bounds.origin.y + px(part * height),
+                        );
+                        if step == 0 {
+                            path.move_to(p)
+                        } else {
+                            path.line_to(p)
+                        }
+                    }
+                    if let Ok(path) = path.build() {
+                        window.paint_path(path, clear(colors[2], 150));
+                    }
+                }
+            }
+        })
+    })
+}
+
+/// Three stripes that run to the right and leave through the top, in themes that have them.
+pub fn stripes() -> Option<impl IntoElement> {
+    (theme().frame == Frame::Stripes).then(|| {
+        let colors = theme().frame_colors;
+        behind(move |bounds, window| {
+            let width = f32::from(bounds.size.width);
+            if width < 120.0 {
+                return;
+            }
+            let at = |x: f32, y: f32| point(bounds.origin.x + px(x), bounds.origin.y + px(y));
+            for (i, color) in colors.into_iter().enumerate() {
+                let y = 19.0 + 6.0 * i as f32;
+                // All bends have the same middle.
+                let radius = 13.0 + 6.0 * i as f32;
+                let (x, middle) = (width - 60.0, y - radius);
+                let mut path = PathBuilder::stroke(px(6.2));
+                path.move_to(at(0.0, y));
+                path.line_to(at(x, y));
+                for step in 1..=16 {
+                    let (sin, cos) = (step as f32 / 16.0 * std::f32::consts::FRAC_PI_2).sin_cos();
+                    path.line_to(at(x + radius * sin, middle + radius * cos));
+                }
+                path.line_to(at(x + radius, -3.0));
+                if let Ok(path) = path.build() {
+                    window.paint_path(path, rgb(color));
+                }
+            }
+        })
+    })
 }

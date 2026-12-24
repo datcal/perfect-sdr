@@ -157,14 +157,14 @@ impl Station {
             .pb(px(4.0))
             .px(px(8.0))
             .border_r_1()
-            .border_color(rgb(LINE))
+            .border_color(rgb(hue().line))
             .child(content.h(px(58.0)))
             .child(
                 self.label(name, name, cx)
                     .justify_center()
                     .h(px(16.0))
-                    .text_size(px(12.0))
-                    .text_color(rgb(DIM)),
+                    .text_size(px(small()))
+                    .text_color(rgb(hue().text_dim)),
             )
     }
 
@@ -186,11 +186,13 @@ impl Station {
             .min_w(px(66.0))
             .h(px(58.0))
             .px(px(5.0))
-            .rounded(px(2.0))
+            .rounded(px(theme().radius))
             .whitespace_nowrap()
             .cursor_pointer()
-            .when(on, |d| d.bg(rgb(0x434343)))
-            .when(!on, |d| d.hover(|d| d.bg(rgb(0x303030))))
+            .relative()
+            .children(lamp(on))
+            .when(on, |d| d.bg(rgb(hue().button_lit)))
+            .when(!on, |d| d.hover(|d| d.bg(rgb(hue().button))))
             .child(top)
             .child(name.into())
     }
@@ -201,7 +203,7 @@ impl Station {
 
     fn lit(&self, (name, picture, help, action): Entry, lit: bool, cx: &mut Context<Self>) -> Div {
         let on = lit || matches!(action, Switch(key) if self.is_on(key));
-        let top = icon(picture, 21.0, TEXT).into_any_element();
+        let top = icon(picture, 21.0, hue().text).into_any_element();
         let label = if matches!(action, List(_)) {
             format!("{name} \u{25be}")
         } else {
@@ -356,7 +358,7 @@ impl Station {
                 None => {
                     let save = self.large(
                         "save here",
-                        icon("save", 21.0, TEXT).into_any_element(),
+                        icon("save", 21.0, hue().text).into_any_element(),
                         "Save here",
                         false,
                     );
@@ -394,8 +396,12 @@ impl Station {
                     .px(px(13.0))
                     .pt(px(3.0))
                     .border_b_2()
-                    .border_color(rgb(if on { 0xd2d2d2 } else { PANEL }))
-                    .text_color(rgb(if on { 0xffffff } else { 0xb0b0b0 }))
+                    .border_color(rgb(if on { hue().accent } else { hue().panel }))
+                    .text_color(rgb(if on {
+                        hue().text_strong
+                    } else {
+                        hue().text_dim
+                    }))
                     .cursor_pointer()
                     .child(tab)
                     .on_click(Self::act(cx, move |s| {
@@ -408,7 +414,7 @@ impl Station {
             .flex_none()
             .h(px(28.0))
             .pl(px(4.0))
-            .bg(rgb(PANEL))
+            .bg(rgb(hue().panel))
             .children(buttons)
             .children(self.info(explanation(screen, open), cx))
     }
@@ -438,9 +444,11 @@ impl Station {
             .flex_none()
             .h(px(86.0))
             .overflow_x_scroll()
-            .bg(rgb(PANEL))
+            .relative()
+            .bg(rgb(hue().panel))
+            .children(grain())
             .border_b_1()
-            .border_color(rgb(0x000000))
+            .border_color(rgb(hue().edge))
             .children(groups)
     }
 
@@ -468,7 +476,6 @@ impl Station {
                             Switch("Signal names"),
                         ),
                         ("Persistence", "loop", "Persistence", Switch("Persistence")),
-                        ("Style", "spec", "Style", List("Style")),
                         ("Smoothing", "smooth", "Smoothing", List("Smoothing")),
                         ("Level range", "range", "Level range", List("Level range")),
                     ],
@@ -482,6 +489,19 @@ impl Station {
                         ("Speed", "speed", "Speed", List("Speed")),
                         ("Resolution", "zoom", "Resolution", List("Resolution")),
                         ("Window", "win", "Window", List("Window")),
+                    ],
+                    cx,
+                ),
+                self.pictures(
+                    "Look",
+                    vec![
+                        ("Theme", "theme", "Theme", List("Theme")),
+                        (
+                            "Signal display",
+                            "spec",
+                            "Signal display",
+                            List("Signal display"),
+                        ),
                     ],
                     cx,
                 ),
@@ -862,7 +882,7 @@ impl Station {
                     .map(|(i, satellite)| {
                         self.large(
                             satellite.name,
-                            icon("sat", 21.0, TEXT).into_any_element(),
+                            icon("sat", 21.0, hue().text).into_any_element(),
                             satellite.name,
                             i == self.tracked,
                         )

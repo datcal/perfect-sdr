@@ -14,8 +14,6 @@ use crate::station::*;
 use crate::theme::*;
 use crate::windows::Module;
 
-const SEA: u32 = 0x0c0c0c;
-const LAND: u32 = 0x333333;
 const LIGHT_SPEED: f64 = 299_792.458;
 
 fn minutes(seconds: f64) -> String {
@@ -28,7 +26,7 @@ fn minutes(seconds: f64) -> String {
 }
 
 fn grid(b: &mut Brush, line: f32) {
-    let white = rgba(0xffffff12);
+    let white = clear(hue().text_strong, 0x12);
     for i in 1..6 {
         b.rect(i as f32 * 60.0, 0.0, line / b.scale, 180.0, white);
         b.rect(0.0, i as f32 * 30.0, 360.0, line / b.scale, white);
@@ -38,13 +36,21 @@ fn grid(b: &mut Brush, line: f32) {
 fn home(b: &mut Brush) {
     let (x, y) = orbit::spot(orbit::HOME.0, orbit::HOME.1);
     let arm = b.mark(3.0);
-    b.shape(&[(x - arm, y), (x + arm, y)], Some(2.0), rgb(0xffffff));
-    b.shape(&[(x, y - arm), (x, y + arm)], Some(2.0), rgb(0xffffff));
+    b.shape(
+        &[(x - arm, y), (x + arm, y)],
+        Some(2.0),
+        rgb(hue().text_strong),
+    );
+    b.shape(
+        &[(x, y - arm), (x, y + arm)],
+        Some(2.0),
+        rgb(hue().text_strong),
+    );
 }
 
 fn area(b: &mut Brush, parts: &[Vec<(f32, f32)>]) {
-    b.shapes(parts, None, None, rgba(0xffffff1a));
-    b.shapes(parts, Some(1.4), None, rgb(0xffffff));
+    b.shapes(parts, None, None, clear(hue().text_strong, 0x1a));
+    b.shapes(parts, Some(1.4), None, rgb(hue().text_strong));
 }
 
 /// A text on a map.
@@ -53,8 +59,8 @@ fn sign(size: f32) -> Div {
         .absolute()
         .px(px(10.0))
         .py(px(4.0))
-        .rounded(px(2.0))
-        .bg(rgba(0x121212d1))
+        .rounded(px(theme().radius))
+        .bg(clear(hue().background, 0xd1))
         .whitespace_nowrap()
         .text_size(px(size))
         .line_height(px((size * 1.2).round()))
@@ -66,7 +72,7 @@ fn headline() -> Div {
         .h(px(28.0))
         .px(px(10.0))
         .gap(px(8.0))
-        .bg(rgb(HEAD))
+        .bg(rgb(hue().header))
         .whitespace_nowrap()
 }
 
@@ -155,6 +161,12 @@ impl Station {
         let pass = orbit::next(self.tracked, now);
         let (satellite, at) = (pass.satellite(), pass.at(now));
         let up = (pass.rise..=pass.set).contains(&now);
+        // In its own window it is made to be read from far away.
+        let tracker = self.inside.is_some() && self.window.0 > 700.0 && self.window.1 > 380.0;
+        let large = match tracker {
+            true => (self.window.0 / 1280.0).clamp(1.0, 1.6),
+            false => 1.0,
+        };
         let count = if up {
             format!("Sets in {}", minutes(pass.set - now))
         } else {
@@ -214,20 +226,20 @@ impl Station {
         }
         let (name, dot) = (satellite.name, orbit::spot(at.latitude, at.longitude));
         let map = section((0.0, 4.0, 360.0, 168.0), true, move |b| {
-            b.land(LAND, None);
+            b.land(theme().land, None);
             grid(b, 1.0);
             if let Some(dark) = dark {
                 b.shape(&dark, None, rgba(0x0000006b));
             }
-            b.shapes(&past, Some(1.3), Some(3.5), rgb(0x8a8a8a));
-            b.shapes(&next, Some(1.5), None, rgb(TEXT));
+            b.shapes(&past, Some(1.3), Some(3.5), rgb(hue().mark));
+            b.shapes(&next, Some(1.5), None, rgb(hue().text));
             if let Some(foot) = foot {
                 area(b, &foot);
             }
             home(b);
             let mut taken: Vec<(f32, f32)> = vec![dot];
             for (name, (x, y)) in others {
-                b.circle((x, y), b.mark(1.5), None, rgb(0xb0b0b0));
+                b.circle((x, y), b.mark(1.5), None, rgb(hue().text_dim));
                 let mut line = y;
                 while taken
                     .iter()
@@ -245,22 +257,22 @@ impl Station {
                     b.text(
                         name,
                         (at, line + b.mark(2.0)),
-                        12.5,
+                        b.letters(),
                         align,
-                        0xb0b0b0,
-                        Some(SEA),
+                        hue().text_dim,
+                        Some(theme().sea),
                     );
                 }
             }
-            b.circle(dot, b.mark(2.4), None, rgb(0xffffff));
+            b.circle(dot, b.mark(2.4), None, rgb(hue().text_strong));
             if names {
                 b.text(
                     name,
                     (dot.0 - b.mark(6.0), dot.1 - b.mark(4.0)),
-                    12.5,
+                    b.letters(),
                     TextAlign::Right,
-                    0xffffff,
-                    Some(SEA),
+                    hue().text_strong,
+                    Some(theme().sea),
                 );
             }
         });
@@ -283,19 +295,21 @@ impl Station {
                 .absolute()
                 .left(px(8.0))
                 .bottom(px(8.0))
-                .size(px(188.0))
+                .size(px(188.0 * large))
                 .child(drawing(180.0, move |b| {
                     let middle = (90.0, 90.0);
-                    b.circle(middle, 89.0, None, rgba(0x121212f2));
-                    b.shape(&[(90.0, 16.0), (90.0, 164.0)], Some(1.0), rgb(0x404040));
-                    b.shape(&[(16.0, 90.0), (164.0, 90.0)], Some(1.0), rgb(0x404040));
-                    for (radius, color) in [(49.0, 0x404040), (25.0, 0x404040), (74.0, 0x7a7a7a)] {
+                    b.circle(middle, 89.0, None, clear(hue().background, 0xf2));
+                    b.shape(&[(90.0, 16.0), (90.0, 164.0)], Some(1.0), rgb(hue().line));
+                    b.shape(&[(16.0, 90.0), (164.0, 90.0)], Some(1.0), rgb(hue().line));
+                    for (radius, color) in
+                        [(49.0, hue().line), (25.0, hue().line), (74.0, hue().mark)]
+                    {
                         b.circle(middle, radius, Some(1.0), rgb(color));
                     }
-                    b.shape(&whole, Some(1.5), rgb(DIM));
-                    b.shape(&done, Some(2.5), rgb(0xffffff));
+                    b.shape(&whole, Some(1.5), rgb(hue().text_dim));
+                    b.shape(&done, Some(2.5), rgb(hue().text_strong));
                     if up {
-                        b.circle(dot, 4.5, None, rgb(0xffffff));
+                        b.circle(dot, 4.5, None, rgb(hue().text_strong));
                     }
                     for (name, x, y) in [
                         ("N", 90.0, 13.0),
@@ -303,10 +317,31 @@ impl Station {
                         ("S", 90.0, 176.0),
                         ("W", 9.0, 94.0),
                     ] {
-                        b.text(name, (x, y), 12.0, TextAlign::Center, VALUE, None);
+                        b.text(
+                            name,
+                            (x, y),
+                            12.0 * large,
+                            TextAlign::Center,
+                            hue().text_soft,
+                            None,
+                        );
                     }
                 }))
         });
+        let foot = if tracker {
+            let (label, time) = count.rsplit_once(' ').unwrap_or(("", &count));
+            self.tracker_bar(satellite.name, label, time, facts, cx)
+        } else {
+            headline()
+                .gap(px(22.0))
+                .overflow_hidden()
+                .children(facts.map(|(name, value)| {
+                    row().flex_none().gap(px(4.0)).child(dim(name)).child(value)
+                }))
+                .children(self.info("Sky plot", cx))
+                .child(div().flex_1())
+                .children(self.out_button(Module::Map, cx))
+        };
         column()
             .child(
                 div()
@@ -314,26 +349,31 @@ impl Station {
                     .flex_1()
                     .min_h_0()
                     .overflow_hidden()
-                    .bg(rgb(SEA))
+                    .bg(rgb(theme().sea))
                     .child(map)
                     .children(sky)
-                    .child(
+                    .children((!tracker).then(|| {
                         sign(18.0)
                             .left(px(8.0))
                             .top(px(8.0))
                             .font_weight(MEDIUM)
-                            .child(self.label(satellite.name, "Map", cx)),
-                    )
-                    .child(
+                            .child(self.label(satellite.name, "Map", cx))
+                    }))
+                    .children((!tracker).then(|| {
                         row()
                             .absolute()
                             .top(px(8.0))
                             .w_full()
                             .justify_center()
-                            .child(sign(18.0).relative().font_weight(MEDIUM).child(count)),
-                    )
+                            .child(
+                                sign(18.0)
+                                    .relative()
+                                    .font_weight(MEDIUM)
+                                    .child(count.clone()),
+                            )
+                    }))
                     .child(
-                        sign(18.0)
+                        sign(18.0 * large)
                             .right(px(8.0))
                             .top(px(8.0))
                             .child(format!("{} UTC", clock())),
@@ -342,21 +382,64 @@ impl Station {
                         sign(12.0)
                             .right(px(8.0))
                             .bottom(px(8.0))
-                            .text_color(rgb(VALUE))
+                            .text_color(rgb(hue().text_soft))
                             .child("Sample orbits"),
                     ),
             )
+            .child(foot)
+    }
+
+    /// Below the map in its own window: what one wants to know, large enough to read from across the room.
+    fn tracker_bar(
+        &self,
+        name: &str,
+        label: &str,
+        time: &str,
+        facts: [(&'static str, String); 6],
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let scale = (self.window.0 / 1280.0).clamp(0.72, 1.6);
+        let part = |label: gpui::SharedString, value: String, large: f32| {
+            let size = large * scale;
+            column()
+                .flex_none()
+                .child(
+                    dim(label)
+                        .text_size(px((14.0 * scale).max(small())))
+                        .line_height(px(19.0 * scale)),
+                )
+                .child(
+                    div()
+                        .text_size(px(size))
+                        .line_height(px((size * 1.18).round()))
+                        .child(value),
+                )
+        };
+        row()
+            .flex_none()
+            .gap(px(26.0 * scale))
+            .px(px(18.0 * scale))
+            .py(px(8.0 * scale))
+            .bg(rgb(hue().panel))
+            .border_t_1()
+            .border_color(rgb(hue().line))
+            .whitespace_nowrap()
+            .overflow_hidden()
             .child(
-                headline()
-                    .gap(px(22.0))
-                    .overflow_hidden()
-                    .children(facts.map(|(name, value)| {
-                        row().flex_none().gap(px(4.0)).child(dim(name)).child(value)
-                    }))
-                    .children(self.info("Sky plot", cx))
-                    .child(div().flex_1())
-                    .children(self.out_button(Module::Map, cx)),
+                div()
+                    .text_size(px(30.0 * scale))
+                    .line_height(px(40.0 * scale))
+                    .font_weight(MEDIUM)
+                    .child(name.to_string()),
             )
+            .child(
+                part(label.to_string().into(), time.to_string(), 42.0)
+                    .font_weight(MEDIUM)
+                    .text_color(rgb(hue().text_strong)),
+            )
+            .child(div().flex_1())
+            .children(facts.map(|(name, value)| part(name.into(), value, 23.0)))
+            .children(self.info("Sky plot", cx))
     }
 
     pub fn frequencies(&self, cx: &mut Context<Self>) -> Stateful<Div> {
@@ -410,9 +493,9 @@ impl Station {
                 ])
                 .id(("channel", i))
                 .border_t_1()
-                .border_color(rgb(LINE))
+                .border_color(rgb(hue().line))
                 .cursor_pointer()
-                .when(current == Some(i), |d| d.bg(rgb(ROW)))
+                .when(current == Some(i), |d| d.bg(rgb(hue().row_selected)))
                 .on_click(Self::act(cx, move |s| s.jump_with(hz, mode)))
             })
             .collect();
@@ -425,7 +508,7 @@ impl Station {
             .id("frequencies")
             .flex_none()
             .w(px(self.extent(Part::Frequencies)))
-            .bg(rgb(PANEL))
+            .bg(rgb(hue().panel))
             .overflow_y_scroll()
             .child(
                 headline()
@@ -445,7 +528,7 @@ impl Station {
                             right_text("Up"),
                             right_text("Mode"),
                         ])
-                        .text_color(rgb(DIM)),
+                        .text_color(rgb(hue().text_dim)),
                     )
                     .children(rows)
                     .child(
@@ -455,7 +538,7 @@ impl Station {
                             .px(px(6.0))
                             .justify_between()
                             .border_t_1()
-                            .border_color(rgb(LINE))
+                            .border_color(rgb(hue().line))
                             .child(dim("Listening on"))
                             .child(div().font_weight(MEDIUM).child(listening)),
                     ),
@@ -478,14 +561,14 @@ impl Station {
         let dark = orbit::night(self.time_of(moment));
         let dot = orbit::spot(at.latitude, at.longitude);
         let map = section((0.0, 9.0, 360.0, 143.0), true, move |b| {
-            b.land(LAND, None);
+            b.land(theme().land, None);
             grid(b, 1.0);
             b.shape(&dark, None, rgba(0x0000006b));
-            b.shapes(&way, Some(1.0), None, rgb(0x8a8a8a));
-            b.shapes(&seen, Some(2.3), None, rgb(0xffffff));
+            b.shapes(&way, Some(1.0), None, rgb(hue().mark));
+            b.shapes(&seen, Some(2.3), None, rgb(hue().text_strong));
             area(b, &foot);
             home(b);
-            b.circle(dot, b.mark(2.4), None, rgb(0xffffff));
+            b.circle(dot, b.mark(2.4), None, rgb(hue().text_strong));
         });
         let heights: Vec<f64> = (0..=40)
             .map(|i| {
@@ -504,16 +587,16 @@ impl Station {
                 .collect();
             let mut hill = line.clone();
             hill.extend([(w, h), (0.0, h)]);
-            b.shape(&hill, None, rgb(0x484848));
-            b.shape(&line, Some(1.0), rgb(DIM));
-            b.rect(0.0, h - 1.0, w, 1.0, rgb(DIM));
+            b.shape(&hill, None, rgb(hue().button_lit));
+            b.shape(&line, Some(1.0), rgb(hue().text_dim));
+            b.rect(0.0, h - 1.0, w, 1.0, rgb(hue().text_dim));
             // The middle of the slider's thumb.
             b.rect(
                 4.5 + (w - 9.0) * part as f32 - 0.75,
                 0.0,
                 1.5,
                 h,
-                rgb(0xffffff),
+                rgb(hue().text_strong),
             );
         });
 
@@ -527,12 +610,12 @@ impl Station {
             .flex_none()
             .w(px(self.extent(Part::Passes)))
             .min_h_0()
-            .bg(rgb(PANEL))
+            .bg(rgb(hue().panel))
             .child(
                 headline()
                     .pr(px(4.0))
                     .child(self.title("Selected pass", "Selected pass", cx))
-                    .child(div().text_color(rgb(0xb8b8b8)).child(format!(
+                    .child(div().text_color(rgb(hue().text_soft)).child(format!(
                         "{}, {} to {}, sample",
                         satellite.name,
                         minute(pass.rise),
@@ -558,7 +641,7 @@ impl Station {
                     .flex_none()
                     .h(px(self.extent(Part::PassMap)))
                     .overflow_hidden()
-                    .bg(rgb(SEA))
+                    .bg(rgb(theme().sea))
                     .child(map)
                     .child(
                         sign(16.0)
@@ -594,7 +677,7 @@ impl Station {
                 headline()
                     .justify_between()
                     .child(self.title(format!("Next {} hours", self.hours()), "Pass timeline", cx))
-                    .child(div().text_color(rgb(0xb8b8b8)).child(count)),
+                    .child(div().text_color(rgb(hue().text_soft)).child(count)),
             )
             .child(self.timeline(&shown, cx))
             .child(self.pass_table(&shown, cx))
@@ -634,27 +717,45 @@ impl Station {
             let w = b.size.0;
             b.scale = 1.0;
             for (x, name) in &hours {
-                b.rect(x * w, 0.0, 1.0, 56.0, rgb(LINE));
+                b.rect(x * w, 0.0, 1.0, 56.0, rgb(hue().line));
                 b.text(
                     name,
                     ((x * w).max(18.0), 71.0),
                     12.0,
                     TextAlign::Center,
-                    DIM,
+                    hue().text_dim,
                     None,
                 );
             }
-            b.rect(0.0, 56.0, w, 1.0, rgb(0x5a5a5a));
+            b.rect(0.0, 56.0, w, 1.0, rgb(hue().mark));
             for (chosen, hill) in hills {
                 let line: Vec<_> = hill.iter().map(|(x, y)| (x * w, 56.0 - y * 0.55)).collect();
-                b.shape(&line, None, rgb(if chosen { SELECTED } else { 0x4a4a4a }));
+                b.shape(
+                    &line,
+                    None,
+                    rgb(if chosen {
+                        hue().selected
+                    } else {
+                        hue().button_lit
+                    }),
+                );
                 b.shape(
                     &line,
                     Some(1.0),
-                    rgb(if chosen { 0xffffff } else { 0x8a8a8a }),
+                    rgb(if chosen {
+                        hue().text_strong
+                    } else {
+                        hue().mark
+                    }),
                 );
             }
-            b.rect((now / whole) as f32 * w, 0.0, 2.0, 56.0, rgb(0xffffff));
+            b.rect(
+                (now / whole) as f32 * w,
+                0.0,
+                2.0,
+                56.0,
+                rgb(hue().text_strong),
+            );
         });
         div()
             .id("timeline")
@@ -743,7 +844,11 @@ impl Station {
                         s.recorded.insert(i);
                     }
                 }));
-                let color = if wait == "Now" { 0xffffff } else { DIM };
+                let color = if wait == "Now" {
+                    hue().text_strong
+                } else {
+                    hue().text_dim
+                };
                 let path = format!(
                     "{} to {}",
                     orbit::compass(p.at(p.rise).azimuth),
@@ -755,14 +860,14 @@ impl Station {
                     text(&wait).text_color(rgb(color)),
                     right_text(format!("{:.0}°", p.highest)),
                     right_text(minutes(p.set - p.rise)),
-                    text(&path).text_color(rgb(0xb8b8b8)),
+                    text(&path).text_color(rgb(hue().text_soft)),
                     row().justify_end().child(tick),
                 ])
                 .id(("pass", i))
                 .border_t_1()
-                .border_color(rgb(LINE))
+                .border_color(rgb(hue().line))
                 .cursor_pointer()
-                .when(i == self.pass, |d| d.bg(rgb(ROW)))
+                .when(i == self.pass, |d| d.bg(rgb(hue().row_selected)))
                 .on_click(Self::act(cx, move |s| s.pass = i))
             })
             .collect();
@@ -772,7 +877,7 @@ impl Station {
             .min_h_0()
             .px(px(10.0))
             .overflow_y_scroll()
-            .child(head.text_color(rgb(DIM)))
+            .child(head.text_color(rgb(hue().text_dim)))
             .children(rows)
     }
 }

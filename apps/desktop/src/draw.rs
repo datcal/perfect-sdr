@@ -10,7 +10,7 @@ use gpui::{
     TextAlign, TextRun, Window, canvas, fill, font, point, prelude::*, px, rgb, size,
 };
 
-use crate::theme::FONT;
+use crate::themes::theme;
 
 pub struct Brush<'a> {
     origin: Point<Pixels>,
@@ -79,6 +79,11 @@ impl Brush<'_> {
     /// So many units of a small map in units of this one, for marks that do not grow with a large map.
     pub fn mark(&self, units: f32) -> f32 {
         units * (2.5 / self.scale).min(1.0)
+    }
+
+    /// Size of names on a world map: they grow a little with a large one.
+    pub fn letters(&self) -> f32 {
+        12.5 * (self.scale / 3.4).clamp(1.0, 1.7)
     }
 
     pub fn at(&self, (x, y): (f32, f32)) -> Point<Pixels> {
@@ -174,7 +179,7 @@ impl Brush<'_> {
                 len: text.len(),
                 font: gpui::Font {
                     weight: FontWeight::NORMAL,
-                    ..font(FONT)
+                    ..font(theme().font.clone())
                 },
                 color: rgb(color).into(),
                 background_color: None,

@@ -1,0 +1,81 @@
+# Perfect SDR theme: Amber and walnut
+name = "Amber and walnut"
+author = "Perfect SDR"
+license = "MPL-2.0"
+format = 1
+extends = "Graphite"
+
+[color]
+background = "#15110d"
+panel = "#26231f"
+header = "#332e28"
+section = "#2c2823"
+line = "#453d33"
+edge = "#0a0806"
+text = "#f3e7d0"
+text_dim = "#b9a98f"
+text_soft = "#dccdb0"
+text_faint = "#a39478"
+text_strong = "#fff3dc"
+button = "#3d3730"
+button_hover = "#4c443a"
+button_lit = "#1a130c"
+row_selected = "#473a28"
+selected = "#1a130c"
+selected_text = "#ffc873"
+accent = "#f3a945"
+accent_text = "#1d1206"
+popup = "#3b342c"
+input = "#120d08"
+input_line = "#5c5143"
+mark = "#7d6d57"
+well = "#0f0a06"
+slider = "#f3a945"
+thumb = "#e6cfa5"
+transmit = "#cc3626"
+
+[radio]
+colors = ["#ffcf7a", "#a9c77d", "#7fc4c0", "#d9a0c0"]
+
+[map]
+sea = "#150b05"
+land = "#5a3f22"
+
+[font]
+ui = "Saira Condensed"
+size = 14.5
+numbers = "Saira Condensed"
+numbers_weight = 500
+numbers_size = 38
+
+[shape]
+radius = 3
+button_radius = 3
+
+[style]
+signal = "glow"
+meter = "needle"
+digits = "tiles"
+buttons = "lamp"
+frame = "wood"
+texture = "brushed"
+
+[meter]
+face = "#f3b455"
+face_text = "#2a1606"
+face_strong = "#8a1604"
+
+[frame]
+colors = ["#6d3d20", "#4a2612", "#381b0b"]
+
+[signal]
+background = "#140a04"
+grid = "#3a2411"
+glow = "#5a3208"
+hold = "#8a5a24"
+
+[waterfall]
+palette = [
+  [0.00, "#140a04"], [0.22, "#3f1e08"], [0.46, "#8f4710"], [0.70, "#e6942f"],
+  [0.90, "#ffdc9c"], [1.00, "#fff8e6"],
+]

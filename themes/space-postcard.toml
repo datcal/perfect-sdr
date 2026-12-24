@@ -1,0 +1,76 @@
+# Perfect SDR theme: Space postcard
+name = "Space postcard"
+author = "Perfect SDR"
+license = "MPL-2.0"
+format = 1
+extends = "Graphite"
+
+[color]
+background = "#0b151a"
+panel = "#12252c"
+header = "#19343c"
+section = "#152c34"
+line = "#2a4850"
+edge = "#071014"
+text = "#faf0d6"
+text_dim = "#b9bca8"
+text_soft = "#ddd6bc"
+text_faint = "#9fab9f"
+text_strong = "#fffaeb"
+button = "#1f3a42"
+button_hover = "#2b4d56"
+button_lit = "#2c545c"
+row_selected = "#24464e"
+selected = "#faf0d6"
+selected_text = "#10282b"
+accent = "#f2a93b"
+accent_text = "#10181b"
+popup = "#1d3a43"
+input = "#0b151a"
+input_line = "#3f646c"
+mark = "#5d8186"
+well = "#071014"
+slider = "#f2a93b"
+thumb = "#faf0d6"
+transmit = "#cb3b28"
+
+[radio]
+colors = ["#f2a93b", "#3cc0b6", "#faf0d6", "#c7a3dc"]
+
+[map]
+sea = "#0c2a31"
+land = "#1f7274"
+
+[font]
+ui = "Work Sans"
+size = 12.5
+numbers = "Bowlby One"
+numbers_size = 32
+
+[shape]
+radius = 5
+button_radius = 14
+
+[style]
+signal = "bars"
+meter = "arc"
+frame = "stripes"
+
+[meter]
+weak = "#faf0d6"
+medium = "#f2a93b"
+strong = "#e24a33"
+
+[frame]
+colors = ["#faf0d6", "#f2a93b", "#e24a33"]
+
+[signal]
+background = "#0d2a31"
+grid = "#1c3f47"
+hold = "#e8694f"
+
+[waterfall]
+palette = [
+  [0.00, "#0b151a"], [0.24, "#0f5c60"], [0.44, "#1f8f8a"], [0.52, "#e24a33"],
+  [0.74, "#f2a93b"], [1.00, "#faf0d6"],
+]

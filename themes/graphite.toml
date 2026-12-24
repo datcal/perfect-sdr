@@ -1,0 +1,97 @@
+# Perfect SDR theme: Graphite (the default)
+# Copy this file, change the name and edit the values. Every key is optional:
+# what you leave out comes from the theme named in "extends", and in the end from Graphite.
+# Colors are "#rrggbb". Sizes are pixels at 100 % scale.
+
+name = "Graphite"
+author = "Perfect SDR"
+license = "MPL-2.0"
+format = 1                    # version of this file format
+
+[color]
+background = "#121212"        # window, gaps between areas
+panel = "#1e1e1e"             # areas, ribbon
+header = "#292929"            # title bar of an area
+section = "#262626"           # title of a foldable section
+line = "#343434"              # separators, table lines
+edge = "#000000"              # hard edge between large areas
+text = "#e4e4e4"
+text_dim = "#a3a3a3"          # labels, units
+text_soft = "#c8c8c8"         # values next to labels
+text_faint = "#8d8d8d"        # switched off, less important
+text_strong = "#ffffff"       # the value you look at first
+button = "#333333"
+button_hover = "#414141"
+button_lit = "#434343"        # ribbon button that is switched on
+row_selected = "#393939"      # selected table row
+selected = "#d2d2d2"          # small button that is chosen
+selected_text = "#111111"
+accent = "#d2d2d2"            # main action, underline of the open tab
+accent_text = "#111111"
+popup = "#383838"             # menus, explanations
+input = "#121212"             # text fields
+input_line = "#454545"
+mark = "#6a6a6a"              # thin drawings: dials, orbit of the past
+well = "#0f0f0f"              # empty part of sliders and meters
+slider = "#8d8d8d"            # filled part of a slider
+thumb = "#c4c4c4"             # slider handle
+transmit = "#d8372c"          # only for sending. Must stay a clear red.
+transmit_ready = "#8f2820"    # send button before sending
+transmit_text = "#ff7a70"
+transmit_panel = "#5a1c18"    # background of a sending warning
+
+[radio]
+# One color per connected radio. They must be easy to tell apart, and none may look like "transmit".
+colors = ["#e6c63c", "#5fbf63", "#e58a3c", "#d77fb4"]
+
+[map]
+sea = "#0c0c0c"
+land = "#333333"
+
+[font]
+ui = "Roboto"                 # an installed font, or one that comes with the app
+size = 13                     # 12 to 16
+numbers = "Roboto"            # large frequency digits
+numbers_weight = 400
+numbers_size = 40             # 28 to 44
+
+[shape]
+radius = 2                    # fields, menus
+button_radius = 2             # 14 or more gives round ends
+
+[style]
+# Drawing styles are part of the app. A theme only picks one.
+signal = "trace"              # trace | glow | ridge | bars | filled | colored
+meter = "bar"                 # bar | needle | segments | arc
+digits = "plain"              # plain | tiles | seven_segment
+buttons = "flat"              # flat | lamp
+frame = "none"                # none | wood | stripes
+texture = "none"              # none | brushed
+
+[meter]
+# Used by the drawn meters: segments, arc and needle.
+weak = "#8d8d8d"
+medium = "#d2d2d2"
+strong = "#ffffff"
+face = "#d8d8d8"              # dial of the needle meter
+face_text = "#111111"
+face_strong = "#8a1604"       # numbers above S9
+
+[frame]
+# Three stripes for "stripes". Three wood tones, light to dark, for "wood".
+colors = ["#8d8d8d", "#5a5a5a", "#343434"]
+
+[signal]
+background = "#000000"
+grid = "#262626"
+glow = "#000000"              # light behind the signal, black is off
+hold = "#5e5e5e"              # peak hold
+# Colors from weak to strong for "ridge". Empty: the color of the radio is used.
+gradient = []
+
+[waterfall]
+# Position 0.0 (noise floor) to 1.0 (strongest), then the color. At least 2 steps.
+palette = [
+  [0.00, "#000000"], [0.12, "#120604"], [0.32, "#5c140a"], [0.55, "#c43e0e"],
+  [0.76, "#f6a022"], [0.90, "#ffe278"], [1.00, "#fffff0"],
+]

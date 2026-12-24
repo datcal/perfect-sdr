@@ -1,0 +1,72 @@
+# Perfect SDR theme: Night station
+name = "Night station"
+author = "Perfect SDR"
+license = "MPL-2.0"
+format = 1
+extends = "Graphite"
+
+[color]
+background = "#070812"
+panel = "#0e1128"
+header = "#171c3f"
+section = "#12163a"
+line = "#262d58"
+edge = "#04050c"
+text = "#eef2ff"
+text_dim = "#a9b4e0"
+text_soft = "#cdd6f7"
+text_faint = "#8e9ad0"
+text_strong = "#ffffff"
+button = "#1f2650"
+button_hover = "#2c3568"
+button_lit = "#2d3878"
+row_selected = "#253063"
+selected = "#9dfbe5"
+selected_text = "#06231d"
+accent = "#9dfbe5"
+accent_text = "#06231d"
+popup = "#1f2656"
+input = "#070812"
+input_line = "#3d4784"
+mark = "#5f6cb0"
+well = "#05060f"
+slider = "#6ff5dc"
+thumb = "#eef2ff"
+
+[radio]
+colors = ["#6ff5dc", "#ffc884", "#a9b0ff", "#f09ad8"]
+
+[map]
+sea = "#080a1a"
+land = "#2a3478"
+
+[font]
+ui = "Saira"
+size = 13
+numbers = "Saira"
+
+[shape]
+radius = 6
+button_radius = 14
+
+[style]
+signal = "ridge"
+meter = "segments"
+digits = "seven_segment"
+
+[meter]
+weak = "#6ff5dc"
+medium = "#ffc884"
+strong = "#ff8a63"
+
+[signal]
+background = "#06070f"
+grid = "#151a38"
+hold = "#5560a0"
+gradient = ["#465ad2", "#6ef5dc", "#ffdc96", "#ff9650"]
+
+[waterfall]
+palette = [
+  [0.00, "#050712"], [0.22, "#141854"], [0.45, "#1a6ea0"], [0.65, "#5ff0d7"],
+  [0.85, "#ffd682"], [1.00, "#ff7846"],
+]

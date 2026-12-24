@@ -14,6 +14,7 @@ use crate::mcp;
 use crate::screen::mhz;
 use crate::station::*;
 use crate::theme::*;
+use crate::themes;
 
 enum Item {
     Text(&'static str),
@@ -56,6 +57,8 @@ fn items(page: &str, keep_in: &str) -> Vec<(&'static str, Item)> {
             ("Lower sound while sending", Check),
         ],
         "Display" => vec![
+            ("Theme", Options),
+            ("Signal display", Options),
             ("Waterfall colors", Options),
             ("Peak hold", Check),
             ("Signal names", Check),
@@ -101,8 +104,8 @@ fn items(page: &str, keep_in: &str) -> Vec<(&'static str, Item)> {
     }
 }
 
-const COLORS: [&str; 8] = [
-    "Thermal", "Green", "Gray", "Classic", "Ice", "Plasma", "Viridis", "Rainbow",
+const COLORS: [&str; 9] = [
+    FROM_THEME, "Thermal", "Green", "Gray", "Classic", "Ice", "Plasma", "Viridis", "Rainbow",
 ];
 
 impl Station {
@@ -139,9 +142,9 @@ impl Station {
             .w(px(700.0))
             // As high as its rows, unless the content changes while it is open.
             .when_some(height, |d, h| d.h(h))
-            .bg(rgb(PANEL))
+            .bg(rgb(hue().panel))
             .border_1()
-            .border_color(rgb(0x000000))
+            .border_color(rgb(hue().edge))
             .shadow_lg()
             .child(
                 row()
@@ -150,7 +153,7 @@ impl Station {
                     .h(px(32.0))
                     .pl(px(14.0))
                     .pr(px(4.0))
-                    .bg(rgb(HEAD))
+                    .bg(rgb(hue().header))
                     .child(self.title(title, title, cx))
                     .child(close("close dialog").on_click(Self::act(cx, |s| s.dialog = None))),
             )
@@ -201,7 +204,7 @@ impl Station {
         let button = |id: (&'static str, usize), on: bool| {
             button(id, if on { "Disconnect" } else { "Connect" }, on).w_full()
         };
-        let bordered = |line: Div| line.h(px(38.0)).border_t_1().border_color(rgb(LINE));
+        let bordered = |line: Div| line.h(px(38.0)).border_t_1().border_color(rgb(hue().line));
 
         let is_usb = |i: usize| usb::is_address(self.address(i));
         let used =
@@ -213,7 +216,7 @@ impl Station {
                 let action = button(("stick", i), false)
                     .on_click(Self::act(cx, move |s| s.connect_address(&address)));
                 bordered(line(
-                    Some(0x4a4a4a),
+                    Some(hue().mark),
                     [
                         div()
                             .truncate()
@@ -263,7 +266,7 @@ impl Station {
                     format!("{:.0} to {:.0} MHz", lowest / 1e6, highest / 1e6)
                 });
             bordered(line(
-                Some(radio.map_or(0x4a4a4a, |r| r.color)),
+                Some(radio.map_or(hue().mark, |r| r.color())),
                 [
                     div().truncate().child(name).font_weight(MEDIUM),
                     connection,
@@ -277,7 +280,7 @@ impl Station {
             .px(px(14.0))
             .py(px(12.0))
             .gap(px(12.0))
-            .child(column().child(head.h(px(26.0)).text_color(rgb(DIM))).children(rows))
+            .child(column().child(head.h(px(26.0)).text_color(rgb(hue().text_dim))).children(rows))
             .child(dim(
                 "Connect up to four radios. Each one gets its own spectrum, and any receiver can listen on any of them. \
                  Radios on USB or with an address are real. The others show made-up signals.",
@@ -290,10 +293,10 @@ impl Station {
                 .id(page)
                 .h(px(30.0))
                 .px(px(11.0))
-                .rounded(px(2.0))
+                .rounded(px(theme().radius))
                 .cursor_pointer()
-                .when(page == self.page, |d| d.bg(rgb(0x484848)))
-                .when(page != self.page, |d| d.hover(|d| d.bg(rgb(0x303030))))
+                .when(page == self.page, |d| d.bg(rgb(hue().button_lit)))
+                .when(page != self.page, |d| d.hover(|d| d.bg(rgb(hue().button))))
                 .child(page)
                 .on_click(Self::act(cx, move |s| s.page = page))
         });
@@ -311,7 +314,7 @@ impl Station {
                         checkbox(name, self.is_on(name))
                             .on_click(Self::act(cx, move |s| s.toggle(name))),
                     ),
-                    Item::Info(text) => div().text_color(rgb(VALUE)).child(text),
+                    Item::Info(text) => div().text_color(rgb(hue().text_soft)).child(text),
                     Item::Options => {
                         let key = if name == "Waterfall colors" {
                             "Colors"
@@ -320,13 +323,18 @@ impl Station {
                         };
                         let chosen = self.option(key);
                         let buttons: Vec<_> = Self::entries(key)
-                            .iter()
-                            .map(|&option| {
+                            .into_iter()
+                            .map(|option| {
                                 button(option, option, chosen == option)
                                     .on_click(Self::act(cx, move |s| s.set_option(key, option)))
                             })
                             .collect();
-                        row().gap(px(5.0)).children(buttons)
+                        row()
+                            .flex_wrap()
+                            .justify_end()
+                            .max_w(px(425.0))
+                            .gap(px(5.0))
+                            .children(buttons)
                     }
                 };
                 row()
@@ -335,7 +343,7 @@ impl Station {
                     .py(px(3.0))
                     .gap(px(12.0))
                     .border_b_1()
-                    .border_color(rgb(0x2c2c2c))
+                    .border_color(rgb(hue().line))
                     .child(self.label(name, name, cx).flex_1())
                     .child(control)
             })
@@ -365,7 +373,7 @@ impl Station {
                     .p(px(8.0))
                     .gap(px(2.0))
                     .border_r_1()
-                    .border_color(rgb(LINE))
+                    .border_color(rgb(hue().line))
                     .children(pages),
             )
             .child(
@@ -415,9 +423,9 @@ impl Station {
             .top(y)
             .w(px(200.0))
             .p(px(3.0))
-            .bg(rgb(BUTTON))
+            .bg(rgb(hue().popup))
             .border_1()
-            .border_color(rgb(0x000000))
+            .border_color(rgb(hue().edge))
             .shadow_lg()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(
@@ -425,7 +433,7 @@ impl Station {
                     .justify_between()
                     .px(px(7.0))
                     .py(px(4.0))
-                    .text_color(rgb(0xb8b8b8))
+                    .text_color(rgb(hue().text_soft))
                     .child(format!("{} MHz", mhz(frequency)))
                     .children(self.info("Spectrum menu", cx)),
             )
@@ -452,8 +460,9 @@ impl Station {
 
     /// The entries of a list, and which one is chosen.
     /// What can be chosen for an option, everywhere in the app.
-    pub fn entries(name: &str) -> &'static [&'static str] {
-        match name {
+    pub fn entries(name: &str) -> Vec<&'static str> {
+        let choices: &[&str] = match name {
+            "Theme" => return themes::names(),
             "Speaker" => &["System default", "Headphones"],
             "Microphone" => &["System default", "USB microphone"],
             "Delay" => &["Low", "Normal", "Safe"],
@@ -469,7 +478,9 @@ impl Station {
             "Contact mode" => &["All", "FM", "SSB", "CW"],
             "Card state" => &["All", "Make card", "Sent", "Received"],
             "Bandwidth" => &["Automatic", "0.96 MHz", "1.92 MHz", "2.4 MHz"],
-            "Style" => &["Line", "Filled", "Colored"],
+            "Signal display" => &[
+                FROM_THEME, "Line", "Glow", "3D", "Bars", "Filled", "Colored",
+            ],
             "Smoothing" => &["Off", "Low", "Medium", "High"],
             "Level range" => &["60 dB", "90 dB", "120 dB"],
             "Colors" => &COLORS,
@@ -478,15 +489,17 @@ impl Station {
             "Window" => &["Hann", "Blackman-Harris", "Flat top"],
             "Remind me before a pass" => &["Off", "2 min", "10 min"],
             _ => &[],
-        }
+        };
+        choices.to_vec()
     }
 
     pub fn list(&self, popup: Popup, window: &Window, cx: &mut Context<Self>) -> Stateful<Div> {
         let name = popup.name;
         let entry = |id: usize, label: SharedString, on: bool| {
-            flat(("entry", id), label)
-                .w_full()
-                .when(on, |d| d.bg(rgb(0x555555)))
+            flat(("entry", id), label).w_full().when(on, |d| {
+                d.bg(rgb(hue().selected))
+                    .text_color(rgb(hue().selected_text))
+            })
         };
         let rows: Vec<_> = if name == "History" {
             let tune = |(i, hz): (usize, &f64)| {
@@ -497,12 +510,17 @@ impl Station {
             self.history.iter().enumerate().map(tune).collect()
         } else {
             let chosen = self.option(name);
-            let choose = |(i, label): (usize, &&'static str)| {
-                let label = *label;
+            let choose = |(i, label): (usize, &'static str)| {
                 entry(i, label.into(), label == chosen)
                     .on_click(Self::act(cx, move |s| s.set_option(name, label)))
             };
-            Self::entries(name).iter().enumerate().map(choose).collect()
+            let choices = Self::entries(name);
+            let mut rows: Vec<_> = choices.into_iter().enumerate().map(choose).collect();
+            if name == "Theme" {
+                let folder = entry(rows.len(), "Open theme folder".into(), false);
+                rows.push(folder.on_click(Self::act(cx, |s| s.open_themes = true)));
+            }
+            rows
         };
         let rows = if rows.is_empty() {
             vec![entry(0, "Nothing yet".into(), false).on_click(Self::act(cx, |_| {}))]
@@ -522,9 +540,9 @@ impl Station {
             .top(y)
             .min_w(px(150.0))
             .p(px(3.0))
-            .bg(rgb(BUTTON))
+            .bg(rgb(hue().popup))
             .border_1()
-            .border_color(rgb(0x000000))
+            .border_color(rgb(hue().edge))
             .shadow_lg()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .children(rows);
@@ -552,9 +570,9 @@ impl Station {
             .pt(px(11.0))
             .pb(px(13.0))
             .gap(px(4.0))
-            .bg(rgb(0x383838))
+            .bg(rgb(hue().popup))
             .border_1()
-            .border_color(rgb(0x000000))
+            .border_color(rgb(hue().edge))
             .shadow_lg()
             .child(bold(help::title(key)))
             .child(help::text(key));

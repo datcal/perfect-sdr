@@ -9,6 +9,7 @@ use gpui::{
 
 use crate::scope::SPECTRUM;
 use crate::station::*;
+use crate::theme::hue;
 use crate::windows::Module;
 
 /// Height of everything above and below the boxes.
@@ -176,8 +177,8 @@ impl Station {
                     .h(px(7.0))
                     .cursor(CursorStyle::ResizeUpDown)
             })
-            .hover(|d| d.bg(rgb(0x5a5a5a)))
-            .when(held, |d| d.bg(rgb(0x8d8d8d)))
+            .hover(|d| d.bg(rgb(hue().mark)))
+            .when(held, |d| d.bg(rgb(hue().accent)))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, event: &MouseDownEvent, _, cx| {

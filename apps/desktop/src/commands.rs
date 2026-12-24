@@ -17,6 +17,7 @@ use crate::dialogs::PAGES;
 use crate::orbit::{self, SATELLITES};
 use crate::ribbon;
 use crate::station::*;
+use crate::themes;
 use crate::windows::{Module, Opened, monitors};
 
 pub type Arguments = Map<String, Value>;
@@ -65,7 +66,7 @@ const WINDOW: (&str, &str, &str) = (
     "Part with its own window, see window. Default: main",
 );
 
-pub const TOOLS: [Tool; 12] = [
+pub const TOOLS: [Tool; 13] = [
     tool(
         "state",
         true,
@@ -228,6 +229,13 @@ pub const TOOLS: [Tool; 12] = [
                 "For type: the text. For key: such as enter, escape, up or ctrl-l",
             ),
         ],
+    ),
+    tool(
+        "themes",
+        true,
+        "Lists the themes and what is wrong with their files, after reading changed files again. Themes are text files in \
+         the folder it names. Choose one with set, for example {\"Theme\": \"Night station\", \"Signal display\": \"Glow\"}.",
+        &[],
     ),
     tool(
         "satellite",
@@ -410,7 +418,9 @@ pub fn run(
         .update(cx, |s, _| {
             s.remote = true;
             s.monitors = monitors;
-            s.notice = None;
+            if !known.reads_only {
+                s.notice = None;
+            }
         })
         .map_err(gone)?;
     // Clicks reach the station through the window, so it must not be in use here.
@@ -632,6 +642,21 @@ impl Station {
                 return Ok(state);
             }
             "signals" => return self.signals(given),
+            "themes" => {
+                self.follow_themes();
+                let offers: Vec<Value> = themes::offers()
+                    .into_iter()
+                    .map(|o| json!({"name": o.name, "author": o.author, "file": o.file}))
+                    .collect();
+                return Ok(json!({
+                    "chosen": self.option("Theme"),
+                    "signal_display": self.option("Signal display"),
+                    "waterfall_colors": self.option("Colors"),
+                    "themes": offers,
+                    "folder": themes::folder(),
+                    "problems": themes::problems(),
+                }));
+            }
             "radio" => self.radio_command(given)?,
             "receiver" => self.receiver_command(given)?,
             "set" => {
@@ -862,7 +887,7 @@ impl Station {
             let wanted = value
                 .as_str()
                 .ok_or_else(|| format!("{option} must be text"))?;
-            let choices = Self::entries(option).iter().copied();
+            let choices = Self::entries(option).into_iter();
             let chosen = find(&format!("choice of {option}"), wanted, choices, |c| c)?;
             self.set_option(option, chosen);
         } else if let Some((name, slider)) =

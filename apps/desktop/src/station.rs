@@ -25,7 +25,7 @@ use crate::mcp;
 use crate::orbit;
 use crate::sample;
 use crate::scope::{Mark, Palette, ROW_TIME, Scope};
-use crate::theme::RADIOS;
+use crate::themes::{self, Signal, theme};
 use crate::windows::{Inside, Module, Opened};
 
 /// GPUI counts one notch of a wheel as several lines of text.
@@ -178,7 +178,8 @@ pub struct Radio {
     pub device: usize,
     /// Name until the receiver itself is known.
     label: &'static str,
-    pub color: u32,
+    /// Position among the colors of the theme.
+    pub slot: usize,
     pub source: Source,
     /// The part of the band that is shown.
     pub center: f64,
@@ -192,6 +193,10 @@ pub struct Radio {
 }
 
 impl Radio {
+    pub fn color(&self) -> u32 {
+        theme().radios[self.slot]
+    }
+
     pub fn name(&self) -> String {
         match &self.source {
             Source::Live { status, .. } => status
@@ -459,10 +464,13 @@ const EMPTY: [&str; 6] = [
     "Automatic",
 ];
 
+/// The choice that leaves something to the theme.
+pub const FROM_THEME: &str = "From theme";
+
 /// What is remembered of the look of spectrum and waterfall.
 const VIEW_OPTIONS: [&str; 7] = [
     "Bandwidth",
-    "Style",
+    "Signal display",
     "Smoothing",
     "Level range",
     "Speed",
@@ -509,6 +517,8 @@ pub struct Station {
     pub unfolded: HashSet<&'static str>,
     /// What the last click could not do, and when it was.
     pub notice: Option<(String, u64)>,
+    /// The folder with the themes is to be opened.
+    pub open_themes: bool,
     /// What is plugged in, looked up while the list of radios is open.
     pub sticks: Vec<usb::Stick>,
     /// The preview of the transmit button. Nothing is ever sent.
@@ -571,7 +581,6 @@ pub struct Station {
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Place {
     Slider(Slider),
-    Digits,
     Timeline,
     Navigator(usize),
     /// A row of radios, or a column if true.
@@ -664,6 +673,7 @@ impl Station {
             unfolded: HashSet::from(["Mode", "Filter", "Noise reduction"]),
             notice: None,
             sticks: usb::list(),
+            open_themes: false,
             transmitting: false,
             values: HashMap::from([
                 (Slider::Reduction, 45.0),
@@ -692,7 +702,8 @@ impl Station {
                 ("Level range", "90 dB"),
                 ("Speed", "Normal"),
                 ("Resolution", "Medium"),
-                ("Style", "Line"),
+                ("Theme", themes::DEFAULT),
+                ("Signal display", FROM_THEME),
                 ("Window", "Blackman-Harris"),
                 ("Hours ahead", "6 h"),
                 ("Satellites shown", "All"),
@@ -735,6 +746,17 @@ impl Station {
         }
         for (name, radio) in ADDRESSES.into_iter().zip(&station.config.radios) {
             station.texts.insert(name, radio.address.clone());
+        }
+        // The name of an older version for the same thing. Its "Line" was only there because nobody had chosen.
+        if let Some(old) = station.config.view.remove("Style").filter(|s| s != "Line") {
+            station.config.view.insert("Signal display".into(), old);
+        }
+        themes::reload();
+        if let Some(name) = station.config.view.get("Theme") {
+            themes::choose(name);
+        }
+        for problem in themes::problems() {
+            eprintln!("theme: {problem}");
         }
         for name in VIEW_OPTIONS {
             let kept = station.config.view.get(name);
@@ -801,6 +823,15 @@ impl Station {
             self.notice = None;
         }
         self.advance_passes();
+        if self.ticks.is_multiple_of(20) {
+            self.follow_themes();
+        }
+        if std::mem::take(&mut self.open_themes) {
+            match themes::prepare_folder() {
+                Ok(folder) => cx.open_with_system(&folder),
+                Err(e) => self.notice = Some((e, self.ticks)),
+            }
+        }
         self.arrange_windows(cx);
         if self.unsaved && self.ticks.is_multiple_of(40) {
             self.unsaved = false;
@@ -910,16 +941,56 @@ impl Station {
         }
     }
 
+    /// Reads the themes again if a file has changed.
+    pub fn follow_themes(&mut self) {
+        if let Some(problems) = themes::reload() {
+            let all = themes::problems();
+            // The changed files first, then what else is wrong with the theme in use.
+            let rest = all.into_iter().filter(|p| !problems.contains(p));
+            let all: Vec<String> = problems.iter().cloned().chain(rest).collect();
+            if all.is_empty() {
+                self.notice = Some(("The themes were read again".into(), self.ticks));
+            }
+            self.tell_theme_problems(all);
+        }
+    }
+
+    fn tell_theme_problems(&mut self, problems: Vec<String>) {
+        for problem in &problems {
+            eprintln!("theme: {problem}");
+        }
+        if let Some(first) = problems.first() {
+            let more = match problems.len() - 1 {
+                0 => String::new(),
+                n => format!(" (and {n} more)"),
+            };
+            self.notice = Some((format!("Theme: {first}{more}"), self.ticks));
+        }
+    }
+
+    /// How the spectrum is drawn now.
+    pub fn signal_style(&self) -> Signal {
+        match self.option("Signal display") {
+            "Line" => Signal::Trace,
+            "Glow" => Signal::Glow,
+            "3D" => Signal::Ridge,
+            "Bars" => Signal::Bars,
+            "Filled" => Signal::Filled,
+            "Colored" => Signal::Colored,
+            _ => theme().signal,
+        }
+    }
+
     /// Says in the status bar that something is only drawn so far.
     pub fn not_yet(&mut self, name: &str) {
         self.notice = Some((format!("{name}: preview, does nothing yet"), self.ticks));
     }
 
     pub fn option(&self, name: &str) -> &'static str {
-        if name == "Colors" {
-            self.config.palette.label()
-        } else {
-            self.options.get(name).copied().unwrap_or("")
+        match name {
+            "Colors" => self.config.palette.label(),
+            "Theme" => themes::chosen(),
+            _ => self.options.get(name).copied().unwrap_or(""),
         }
     }
 
@@ -928,7 +999,16 @@ impl Station {
             .into_iter()
             .find(|p| name == "Colors" && p.label() == value)
         {
-            Some(palette) => self.config.palette = palette,
+            Some(palette) => {
+                self.config.palette = palette;
+                self.save();
+            }
+            None if name == "Theme" => {
+                self.config.view.insert(name.into(), value.into());
+                self.save();
+                themes::choose(value);
+                self.tell_theme_problems(themes::problems());
+            }
             None => {
                 self.options.insert(name, value);
             }
@@ -1132,10 +1212,8 @@ impl Station {
             self.receivers.clear();
             self.layout = Layout::Stacked;
         }
-        let color = RADIOS
-            .into_iter()
-            .find(|c| self.radios.iter().all(|r| r.color != *c));
-        let Some(color) = color.filter(|_| self.radio(device).is_none()) else {
+        let slot = (0..theme().radios.len()).find(|s| self.radios.iter().all(|r| r.slot != *s));
+        let Some(slot) = slot.filter(|_| self.radio(device).is_none()) else {
             return;
         };
         // A server serves one program at a time, so a second connection would wait forever.
@@ -1203,7 +1281,7 @@ impl Station {
         self.radios.push(Radio {
             device,
             label,
-            color,
+            slot,
             source,
             center: frequency,
             span: DEVICES[device].span,

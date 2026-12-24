@@ -504,8 +504,14 @@ const TEXTS: &[(&str, &str)] = &[
         "Leaves a trace of the last seconds. Places where a signal often is glow brighter.",
     ),
     (
-        "Style",
-        "How the spectrum is drawn: a line, a filled area, or in the colors of the waterfall.",
+        "Signal display",
+        "How the spectrum is drawn: a line, a glowing line, ridges one behind the other, bars, a filled area or the colors \
+         of the waterfall. From theme uses what the theme brings along.",
+    ),
+    (
+        "Theme",
+        "Colors, letters, meters and shapes of the whole app. Your own themes are text files; Open theme folder shows \
+         where they are. A saved change is seen at once.",
     ),
     (
         "3D view",
@@ -529,6 +535,10 @@ const TEXTS: &[(&str, &str)] = &[
         "The math used to draw the spectrum. Blackman-Harris suits most signals.",
     ),
     ("Edges", "Bars around the spectrum."),
+    (
+        "Look",
+        "How the whole app and the spectrum are drawn. The colors of the waterfall follow the theme too, unless you chose others.",
+    ),
     (
         "Level scale",
         "The color bar at the right shows which color stands for which level. Drag it up or down to change it.",

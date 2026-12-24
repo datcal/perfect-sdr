@@ -21,6 +21,7 @@ mod scope;
 mod screen;
 mod station;
 mod theme;
+mod themes;
 mod windows;
 
 use std::borrow::Cow;
@@ -72,14 +73,25 @@ fn main() {
     gpui_platform::application()
         .with_assets(icons::Icons)
         .run(move |cx: &mut App| {
-            let fonts: [&[u8]; 3] = [
+            let fonts: [&[u8]; 13] = [
                 include_bytes!("../assets/fonts/Roboto-Regular.ttf"),
                 include_bytes!("../assets/fonts/Roboto-Medium.ttf"),
                 include_bytes!("../assets/fonts/Roboto-Bold.ttf"),
+                include_bytes!("../assets/fonts/Saira-Regular.ttf"),
+                include_bytes!("../assets/fonts/Saira-Medium.ttf"),
+                include_bytes!("../assets/fonts/Saira-Bold.ttf"),
+                include_bytes!("../assets/fonts/SairaCondensed-Regular.ttf"),
+                include_bytes!("../assets/fonts/SairaCondensed-Medium.ttf"),
+                include_bytes!("../assets/fonts/SairaCondensed-Bold.ttf"),
+                include_bytes!("../assets/fonts/WorkSans-Regular.ttf"),
+                include_bytes!("../assets/fonts/WorkSans-Medium.ttf"),
+                include_bytes!("../assets/fonts/WorkSans-Bold.ttf"),
+                include_bytes!("../assets/fonts/BowlbyOne-Regular.ttf"),
             ];
             if let Err(e) = cx.text_system().add_fonts(fonts.map(Cow::Borrowed).into()) {
-                eprintln!("cannot load the font: {e}");
+                eprintln!("cannot load the fonts: {e}");
             }
+            themes::set_fonts(cx.text_system().all_font_names());
             let bounds = Bounds::centered(None, size(px(1440.0), px(900.0)), cx);
             let options = WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),

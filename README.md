@@ -43,6 +43,12 @@ Every part, for example a waterfall, the satellite map or the receivers, can be 
 small button in its head, or in the tab Windows. F11 or Full screen fills the monitor the window is on, Escape goes back.
 Put back, or closing the window, returns the part to its screen. Windows are opened again at the next start.
 
+### Themes
+
+Receive > View > Theme changes the look of the whole app, and Signal display how the spectrum is drawn. Four themes come
+with the app: Graphite, Night station, Space postcard, and Amber and walnut. A theme is a small text file, and you can make
+your own while the app shows every change as soon as you save it: see [themes/README.md](themes/README.md).
+
 ### Control by Claude and other assistants (MCP)
 
 Settings, Control, Control through MCP starts a [Model Context Protocol](https://modelcontextprotocol.io) server at
@@ -96,7 +102,7 @@ the radios keep playing when the screen changes. In `apps/desktop/src`, `station
 do. `screen.rs` draws the window and puts the screens together from `ribbon.rs`, `controls.rs`, `satellites.rs`,
 `logbook.rs`, `panels.rs` and `dialogs.rs`, with the movable borders from `borders.rs`. `scope.rs` is the spectrum with its waterfall, `draw.rs` holds the drawing tools
 and the world map, and `sample.rs` and `orbit.rs` make up signals and satellite passes. `windows.rs` gives parts their own
-windows. `mcp.rs` is the server for other programs and `commands.rs` what they can do; a test there checks that every
+windows. `themes.rs` reads the themes in `themes`, and drawing code asks it for colors by what they are for. `mcp.rs` is the server for other programs and `commands.rs` what they can do; a test there checks that every
 switch and option is known.
 
 `crates` holds what all apps share and knows nothing about the interface. `apps` holds one folder per app.
@@ -144,7 +150,8 @@ privately, see [SECURITY.md](SECURITY.md).
 
 [Mozilla Public License 2.0](LICENSE). Changes to these files stay open, and the app can be offered in the App Store.
 
-The font Roboto in `apps/desktop/assets/fonts` is under the Apache License 2.0.
+The fonts are in `apps/desktop/assets/fonts`, each with its license beside it: Roboto under the Apache License 2.0; Saira,
+Saira Condensed, Work Sans and Bowlby One under the SIL Open Font License 1.1.
 The world map `apps/desktop/assets/land.txt` comes from [Natural Earth](https://www.naturalearthdata.com) (public domain)
 through world-atlas, see `land.LICENSE.txt` beside it.
 

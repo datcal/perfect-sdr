@@ -119,7 +119,7 @@ impl Station {
             .id(id)
             .flex_none()
             .w(px(self.extent(part)))
-            .bg(rgb(PANEL))
+            .bg(rgb(hue().panel))
             .overflow_y_scroll()
             .px(px(12.0))
             .py(px(10.0))
@@ -129,9 +129,9 @@ impl Station {
                     .flex_none()
                     .justify_between()
                     .gap(px(8.0))
-                    .text_size(px(12.0))
+                    .text_size(px(small()))
                     .line_height(px(15.0))
-                    .text_color(rgb(VALUE))
+                    .text_color(rgb(hue().text_soft))
                     .child(div().min_w_0().child(note))
                     .children(Module::at(part).and_then(|m| self.out_button(m, cx))),
             )
@@ -186,11 +186,11 @@ impl Station {
                     .font_weight(BOLD)
                     .child("SAMPLE PICTURE"),
             );
-        let progress = div().flex_none().h(px(3.0)).bg(rgb(WELL)).child(
+        let progress = div().flex_none().h(px(3.0)).bg(rgb(hue().well)).child(
             div()
                 .h_full()
                 .w(relative(line as f32 / 496.0))
-                .bg(rgb(0xc4c4c4)),
+                .bg(rgb(hue().slider)),
         );
         let saved = [
             ("21:04", 0x3a3a3a, 0xb9b9b9),
@@ -283,9 +283,9 @@ impl Station {
         let (allowed, sending) = (self.is_on("Allow transmitting"), self.transmitting);
         let locked = !sending && !(allowed && ham);
         let (label, back) = match (sending, locked) {
-            (true, _) => ("Stop transmitting", 0xd8372c),
-            (_, true) => ("Locked", 0x2a2a2a),
-            _ => ("Transmit", 0x8f2820),
+            (true, _) => ("Stop transmitting", hue().transmit),
+            (_, true) => ("Locked", hue().section),
+            _ => ("Transmit", hue().transmit_ready),
         };
         let hint = match (ham, allowed) {
             (false, _) => "Tune to a ham band first.",
@@ -346,9 +346,13 @@ impl Station {
                 .items_center()
                 .justify_center()
                 .h(px(72.0))
-                .rounded(px(2.0))
+                .rounded(px(theme().radius))
                 .bg(rgb(back))
-                .text_color(rgb(if locked { 0x9b9b9b } else { 0xffffff }))
+                .text_color(rgb(if locked {
+                    hue().text_faint
+                } else {
+                    hue().text_strong
+                }))
                 .text_size(px(18.0))
                 .font_weight(MEDIUM)
                 .child(label)
@@ -360,7 +364,7 @@ impl Station {
         .child(
             self.label(hint, "Transmit button", cx)
                 .flex_none()
-                .text_color(rgb(DIM)),
+                .text_color(rgb(hue().text_dim)),
         )
         .child(rule())
         .child(
@@ -387,8 +391,8 @@ impl Station {
                             div()
                                 .flex_1()
                                 .h(px(9.0))
-                                .bg(rgb(WELL))
-                                .child(div().h_full().w(relative(output)).bg(rgb(TRANSMIT))),
+                                .bg(rgb(hue().well))
+                                .child(div().h_full().w(relative(output)).bg(rgb(hue().transmit))),
                         )
                         .child(
                             right(if sending {
@@ -397,7 +401,7 @@ impl Station {
                                 "Off".into()
                             })
                             .w(px(62.0))
-                            .text_color(rgb(VALUE)),
+                            .text_color(rgb(hue().text_soft)),
                         ),
                 ),
         )
@@ -435,9 +439,9 @@ impl Station {
                 .id(("memory", i))
                 .h(px(28.0))
                 .border_t_1()
-                .border_color(rgb(LINE))
+                .border_color(rgb(hue().line))
                 .cursor_pointer()
-                .when(tuned == Some(hz), |d| d.bg(rgb(ROW)))
+                .when(tuned == Some(hz), |d| d.bg(rgb(hue().row_selected)))
                 .on_click(Self::act(cx, move |s| {
                     s.jump(hz);
                     s.set_mode(mode);
@@ -455,7 +459,7 @@ impl Station {
         .child(
             column()
                 .flex_none()
-                .child(head.h(px(26.0)).text_color(rgb(DIM)))
+                .child(head.h(px(26.0)).text_color(rgb(hue().text_dim)))
                 .children(rows),
         )
         .child(

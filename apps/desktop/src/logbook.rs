@@ -99,10 +99,14 @@ impl Station {
             .w_full()
             .h(px(27.0))
             .px(px(8.0))
-            .rounded(px(2.0))
+            .rounded(px(theme().radius))
             .border_1()
-            .border_color(rgb(if editing { 0xffffff } else { 0x454545 }))
-            .bg(rgb(BACKGROUND))
+            .border_color(rgb(if editing {
+                hue().text_strong
+            } else {
+                hue().input_line
+            }))
+            .bg(rgb(hue().input))
             .overflow_hidden()
             .whitespace_nowrap()
             .cursor(gpui::CursorStyle::IBeam)
@@ -112,7 +116,7 @@ impl Station {
                     .flex_none()
                     .w(px(1.0))
                     .h(px(15.0))
-                    .when(caret, |d| d.bg(rgb(0xffffff))),
+                    .when(caret, |d| d.bg(rgb(hue().text_strong))),
             )
             .on_click(Self::act(cx, move |s| s.edit(name)))
     }
@@ -222,7 +226,7 @@ impl Station {
             .px(px(12.0))
             .pt(px(8.0))
             .pb(px(10.0))
-            .bg(rgb(PANEL))
+            .bg(rgb(hue().panel))
             .children(fields)
             .child(
                 column()
@@ -293,7 +297,7 @@ impl Station {
                 let c = &self.contacts[i];
                 let km = distance(&c.grid).map_or(String::new(), |d| format!("{d:.0}"));
                 line([
-                    text(&c.date[5..]).text_color(rgb(0xb8b8b8)),
+                    text(&c.date[5..]).text_color(rgb(hue().text_soft)),
                     text(&c.time),
                     text(&c.call).font_weight(BOLD),
                     text(&c.name),
@@ -306,16 +310,16 @@ impl Station {
                     text(&km),
                     text(&c.satellite),
                     text(&c.card).text_color(rgb(if c.card == "Make card" {
-                        0xffffff
+                        hue().text_strong
                     } else {
-                        DIM
+                        hue().text_dim
                     })),
                 ])
                 .id(("contact", i))
                 .border_t_1()
-                .border_color(rgb(LINE))
+                .border_color(rgb(hue().line))
                 .cursor_pointer()
-                .when(i == self.contact, |d| d.bg(rgb(ROW)))
+                .when(i == self.contact, |d| d.bg(rgb(hue().row_selected)))
                 .on_click(Self::act(cx, move |s| s.contact = i))
             })
             .collect();
@@ -323,7 +327,7 @@ impl Station {
             .id("contact list")
             .flex_1()
             .min_w_0()
-            .bg(rgb(PANEL))
+            .bg(rgb(hue().panel))
             .child(
                 row()
                     .flex_none()
@@ -337,7 +341,7 @@ impl Station {
                     )))
                     .child(
                         self.label(note, "Contact list", cx)
-                            .text_color(rgb(0xb8b8b8)),
+                            .text_color(rgb(hue().text_soft)),
                     )
                     .child(div().flex_1())
                     .child(dim(format!(
@@ -353,7 +357,7 @@ impl Station {
                     .min_h_0()
                     .px(px(12.0))
                     .overflow_y_scroll()
-                    .child(line(head.map(text)).text_color(rgb(DIM)))
+                    .child(line(head.map(text)).text_color(rgb(hue().text_dim)))
                     .children(rows),
             )
     }
@@ -386,7 +390,7 @@ impl Station {
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
-            .bg(rgb(PANEL))
+            .bg(rgb(hue().panel))
             .px(px(12.0))
             .py(px(10.0))
             .gap(px(8.0))
@@ -401,7 +405,7 @@ impl Station {
                     )
                     .gap(px(8.0))
                     .child(div().flex_1())
-                    .child(div().text_color(rgb(0xb8b8b8)).child(who.join(", ")))
+                    .child(div().text_color(rgb(hue().text_soft)).child(who.join(", ")))
                     .children(self.out_button(Module::Card, cx)),
             )
             .child(self.card_picture(c))
@@ -570,32 +574,32 @@ impl Station {
         let chosen = spot(selected);
         let home = orbit::spot(orbit::HOME.0, orbit::HOME.1);
         let map = section((163.0, 21.5, 60.0, 33.0), false, move |b| {
-            b.land(0x2e2e2e, Some(0x444444));
+            b.land(theme().land, Some(hue().mark));
             let dot = |pixels: f32, b: &crate::draw::Brush| pixels / b.scale;
             for p in &points {
-                b.shape(&[home, *p], Some(0.8), rgb(0x5e5e5e));
+                b.shape(&[home, *p], Some(0.8), rgb(hue().mark));
             }
             for p in &points {
-                b.circle(*p, dot(2.8, b), None, rgb(DIM));
+                b.circle(*p, dot(2.8, b), None, rgb(hue().text_dim));
             }
             if let Some(p) = chosen {
-                b.shape(&[home, p], Some(2.0), rgb(0xffffff));
-                b.circle(p, dot(5.0, b), None, rgb(0xffffff));
+                b.shape(&[home, p], Some(2.0), rgb(hue().text_strong));
+                b.circle(p, dot(5.0, b), None, rgb(hue().text_strong));
             }
-            b.circle(home, dot(3.7, b), None, rgb(0xffffff));
+            b.circle(home, dot(3.7, b), None, rgb(hue().text_strong));
         });
         column()
-            .bg(rgb(PANEL))
+            .bg(rgb(hue().panel))
             .child(
                 row()
                     .flex_none()
                     .h(px(26.0))
                     .px(px(12.0))
                     .gap(px(8.0))
-                    .bg(rgb(HEAD))
+                    .bg(rgb(hue().header))
                     .child(self.title("Map", "Contact map", cx))
                     .child(div().flex_1())
-                    .child(div().text_color(rgb(0xb8b8b8)).child(far))
+                    .child(div().text_color(rgb(hue().text_soft)).child(far))
                     .children(self.out_button(Module::ContactMap, cx)),
             )
             .child(
@@ -603,7 +607,7 @@ impl Station {
                     .flex_1()
                     .min_h_0()
                     .overflow_hidden()
-                    .bg(rgb(0x0c0c0c))
+                    .bg(rgb(theme().sea))
                     .child(map),
             )
     }

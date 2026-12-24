@@ -19,6 +19,7 @@ perfect-sdr-source.workspace = true
 rmcp.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
+toml.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 gpui_platform = { workspace = true, features = ["wayland", "x11"] }

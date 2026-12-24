@@ -11,12 +11,13 @@ use std::time::{Duration, Instant};
 
 use gpui::{
     App, Bounds, Corners, Hsla, PathBuilder, Pixels, Point, RenderImage, SharedString, TextAlign,
-    TextRun, Window, fill, font, point, px, rgb, rgba, size,
+    TextRun, Window, fill, font, point, px, rgb, size,
 };
 use image::{Frame, RgbaImage};
 use perfect_sdr_engine::SpectrumFrame;
 
-use crate::theme::FONT;
+use crate::theme::{clear, hue, small, theme};
+use crate::themes::{Signal, blend, mix, version};
 
 /// Width of the level scale and height of the frequency scale.
 pub const GUTTER: f32 = 38.0;
@@ -41,6 +42,8 @@ const SKY: f32 = 0.3;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Palette {
+    /// The colors that come with the theme.
+    Theme,
     Thermal,
     Green,
     Gray,
@@ -52,7 +55,8 @@ pub enum Palette {
 }
 
 impl Palette {
-    pub const ALL: [Palette; 8] = [
+    pub const ALL: [Palette; 9] = [
+        Palette::Theme,
         Palette::Thermal,
         Palette::Green,
         Palette::Gray,
@@ -65,6 +69,7 @@ impl Palette {
 
     pub fn label(self) -> &'static str {
         match self {
+            Palette::Theme => "From theme",
             Palette::Thermal => "Thermal",
             Palette::Green => "Green",
             Palette::Gray => "Gray",
@@ -76,9 +81,10 @@ impl Palette {
         }
     }
 
-    /// Position and color; always starts with black.
+    /// Position and color; all but those of a theme start with black.
     fn stops(self) -> &'static [(f32, [f32; 3])] {
         match self {
+            Palette::Theme => &[],
             Palette::Thermal => &[
                 (0.0, [0.0, 0.0, 0.0]),
                 (0.12, [18.0, 6.0, 4.0]),
@@ -148,7 +154,14 @@ impl Palette {
 
     /// 256 colors as blue, green, red, opaque, which is the order GPUI expects.
     fn table(self) -> Vec<[u8; 4]> {
-        let stops = self.stops();
+        let bytes = |c: u32| [16, 8, 0].map(|shift| (c >> shift & 0xff) as f32);
+        let stops: Vec<_> = match self {
+            Palette::Theme => {
+                let steps = &theme().palette;
+                steps.iter().map(|(x, c)| (*x, bytes(*c))).collect()
+            }
+            _ => self.stops().to_vec(),
+        };
         (0..256)
             .map(|i| {
                 let x = i as f32 / 255.0;
@@ -223,22 +236,13 @@ pub struct Look {
     pub range: f32,
     /// Part of the height the spectrum takes.
     pub part: f32,
-    pub style: Style,
+    pub style: Signal,
     /// Show where the curve was lately.
     pub persistence: bool,
     /// Show the waterfall as a landscape.
     pub relief: bool,
     /// Part of a change the curve follows at once: upwards and downwards.
     pub follow: (f32, f32),
-}
-
-/// How the curve of the spectrum is drawn.
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Style {
-    Line,
-    Filled,
-    /// In the colors of the waterfall.
-    Colored,
 }
 
 struct Row {
@@ -262,6 +266,8 @@ struct View {
     span: f64,
     width: u32,
     palette: Palette,
+    /// Of the theme, whose colors may be shown.
+    version: u32,
     /// Level of the darkest color and distance to the brightest one.
     floor: f32,
     reach: f32,
@@ -307,6 +313,9 @@ pub struct Scope {
     /// The 3D view and what it was drawn with: newest row, height and colors.
     relief_image: Option<(u64, u32, View, Arc<RenderImage>)>,
     relief: bool,
+    /// The older rows of the ridges, and the light behind the glowing line.
+    ridge_image: Option<(RidgeKey, Arc<RenderImage>)>,
+    glow_image: Option<(u32, Arc<RenderImage>)>,
     /// Part of the height the spectrum takes.
     part: f32,
     /// Lowest level on the scale.
@@ -317,6 +326,25 @@ pub struct Scope {
     levels: f32,
     pub pointer: Option<Point<Pixels>>,
 }
+
+/// Everything the older rows of the ridges depend on.
+#[derive(Clone, Copy, PartialEq)]
+struct RidgeKey {
+    newest: u64,
+    band: (f64, f64),
+    size: (u32, u32),
+    /// Lowest and highest level on the scale, and the noise.
+    levels: (f32, f32, f32),
+    color: u32,
+    version: u32,
+}
+
+/// How many rows the ridges show, how many rows of the waterfall lie between two of them, and how narrow and how high up
+/// the last one is.
+const RIDGES: usize = 30;
+const RIDGE_STEP: u64 = 3;
+const RIDGE_WIDTH: f32 = 0.62;
+const RIDGE_RISE: f32 = 0.52;
 
 /// Place of the noise in the colors.
 const NOISE: f32 = 0.18;
@@ -343,6 +371,8 @@ impl Scope {
             trace_image: None,
             relief_image: None,
             relief: false,
+            ridge_image: None,
+            glow_image: None,
             part: SPECTRUM,
             bottom: -122.0,
             follow: (0.5, 0.28),
@@ -628,7 +658,17 @@ impl Scope {
             cx,
         };
 
-        pen.rect(0.0, 0.0, w, h, rgb(0x000000));
+        pen.rect(0.0, 0.0, w, h, rgb(theme().plot));
+        if look.style == Signal::Glow && theme().glow != 0 {
+            let image = self.light(pen.window, pen.cx);
+            let place = Bounds {
+                origin: point(px(left + GUTTER), px(top)),
+                size: size(px(width), px(spectrum)),
+            };
+            let _ = pen
+                .window
+                .paint_image(place, place, Corners::default(), image, 0, false);
+        }
         let (floor, reach) = self.colors(look.floor, look.contrast);
         let first_line = (self.bottom / 20.0).ceil() as i32;
         let lines: Vec<f32> = (first_line..first_line + 8)
@@ -636,7 +676,7 @@ impl Scope {
             .filter(|db| (8.0..spectrum - 2.0).contains(&y_of(*db)))
             .collect();
         for db in &lines {
-            pen.rect(GUTTER, y_of(*db).round(), width, 1.0, rgb(0x262626));
+            pen.rect(GUTTER, y_of(*db).round(), width, 1.0, rgb(theme().grid));
         }
         const STEPS: [f64; 13] = [
             1e3, 2e3, 5e3, 10e3, 20e3, 25e3, 50e3, 100e3, 200e3, 250e3, 500e3, 1e6, 2e6,
@@ -651,7 +691,7 @@ impl Scope {
             .take_while(|f| *f < low + look.span)
             .collect();
         for f in &ticks {
-            pen.rect(x_of(*f).round(), 0.0, 1.0, spectrum, rgb(0x262626));
+            pen.rect(x_of(*f).round(), 0.0, 1.0, spectrum, rgb(theme().grid));
         }
 
         // Channels of the receivers, behind the curve.
@@ -660,9 +700,9 @@ impl Scope {
             let (from, to) = channel(mark, &x_of, right);
             if to > from {
                 let color = match (mark.selected, look.transmitting) {
-                    (true, true) => rgba(0xe63c3266),
-                    (true, false) => rgba(0xffffff26),
-                    _ => rgba(0xffffff12),
+                    (true, true) => clear(hue().transmit, 0x66),
+                    (true, false) => clear(hue().text_strong, 0x26),
+                    _ => clear(hue().text_strong, 0x12),
                 };
                 pen.rect(from, 0.0, to - from, spectrum, color);
             }
@@ -682,8 +722,8 @@ impl Scope {
                 .collect()
         };
         let peaks = line(&self.peaks);
-        if look.peak_hold {
-            pen.curve(&peaks, 1.0, rgb(0x5e5e5e));
+        if look.peak_hold && !matches!(look.style, Signal::Bars | Signal::Ridge) {
+            pen.curve(&peaks, 1.0, rgb(theme().hold));
         }
         let curve = line(&self.curve);
         let table = look.palette.table();
@@ -692,9 +732,34 @@ impl Scope {
             u32::from_be_bytes([0, r, g, b])
         };
         match look.style {
-            Style::Line => {}
-            Style::Filled => pen.area(&curve, spectrum, Hsla::from(rgb(look.color)).opacity(0.28)),
-            Style::Colored => {
+            Signal::Trace | Signal::Glow => {}
+            Signal::Bars => {
+                if look.peak_hold {
+                    pen.bars(&peaks, spectrum, theme().hold);
+                }
+                pen.bars(&curve, spectrum, look.color);
+            }
+            Signal::Ridge => {
+                let noise = self.noise.unwrap_or(self.bottom + 11.0);
+                let key = RidgeKey {
+                    newest: self.count / RIDGE_STEP,
+                    band: (look.center, look.span),
+                    size: (columns as u32, spectrum as u32),
+                    levels: (highest - range, highest, noise),
+                    color: look.color,
+                    version: version(),
+                };
+                let image = self.draw_ridges(key, pen.window, pen.cx);
+                let place = Bounds {
+                    origin: point(px(left + GUTTER), px(top)),
+                    size: size(px(columns as f32), px(spectrum)),
+                };
+                let _ = pen
+                    .window
+                    .paint_image(place, place, Corners::default(), image, 0, false);
+            }
+            Signal::Filled => pen.area(&curve, spectrum, Hsla::from(rgb(look.color)).opacity(0.28)),
+            Signal::Colored => {
                 for (x, y) in curve
                     .iter()
                     .enumerate()
@@ -732,12 +797,31 @@ impl Scope {
                     .paint_image(place, place, Corners::default(), image.clone(), 0, false);
             self.trace_image = Some(image);
         }
-        let line_color = if look.style == Style::Colored {
-            0xf0f0f0
-        } else {
-            look.color
-        };
-        pen.curve(&curve, 1.1, rgb(line_color));
+        match look.style {
+            Signal::Bars => {}
+            Signal::Colored => pen.curve(&curve, 1.1, rgb(hue().text_strong)),
+            Signal::Trace | Signal::Filled => pen.curve(&curve, 1.1, rgb(look.color)),
+            Signal::Glow => {
+                let color = Hsla::from(rgb(look.color));
+                for (width, light) in [(15.0, 0.05), (10.0, 0.07), (6.0, 0.13), (3.4, 0.25)] {
+                    pen.curve(&curve, width, color.opacity(light));
+                }
+                pen.curve(&curve, 1.6, color);
+                let bright = Hsla::from(rgb(hue().text_strong));
+                pen.curve(&curve, 0.8, bright.opacity(0.7));
+            }
+            Signal::Ridge => {
+                let ground = y_of(self.noise.unwrap_or(self.bottom + 11.0));
+                pen.area(
+                    &curve,
+                    spectrum,
+                    Hsla::from(rgb(theme().plot)).opacity(0.88),
+                );
+                pen.graded(&curve, 1.5, &ridge_colors(look.color), |y| {
+                    (ground - y) / (spectrum * RIDGE_WIDTH)
+                });
+            }
+        }
 
         // Waterfall
         let below = spectrum + SCALE;
@@ -746,6 +830,7 @@ impl Scope {
             span: look.span,
             width: columns as u32,
             palette: look.palette,
+            version: version(),
             floor,
             reach,
             sliders: (floor - self.colors.0, reach / self.colors.1),
@@ -788,15 +873,15 @@ impl Scope {
         }
 
         // Scales
-        pen.rect(0.0, spectrum, w, SCALE, rgb(0x1e1e1e));
-        pen.rect(0.0, 0.0, GUTTER, h, rgb(0x1e1e1e));
+        pen.rect(0.0, spectrum, w, SCALE, rgb(hue().panel));
+        pen.rect(0.0, 0.0, GUTTER, h, rgb(hue().panel));
         for db in &lines {
             pen.text(
                 &format!("{db:.0}"),
                 GUTTER - 6.0,
                 y_of(*db) + 4.0,
                 TextAlign::Right,
-                rgb(0xa3a3a3),
+                rgb(hue().text_dim),
             );
         }
         // One row is one pixel. Labels need some distance, whatever the speed.
@@ -812,7 +897,7 @@ impl Scope {
                 GUTTER - 6.0,
                 y + 4.0,
                 TextAlign::Right,
-                rgb(0xa3a3a3),
+                rgb(hue().text_dim),
             );
         }
         let decimals = if step >= 100e3 {
@@ -824,19 +909,21 @@ impl Scope {
         };
         for f in &ticks {
             let x = x_of(*f);
-            pen.rect(x.round(), spectrum, 1.0, 4.0, rgb(0x6a6a6a));
+            pen.rect(x.round(), spectrum, 1.0, 4.0, rgb(hue().mark));
             if x > GUTTER + 22.0 && x < right - 24.0 {
                 pen.text(
                     &format!("{:.decimals$}", f / 1e6),
                     x,
                     spectrum + 15.0,
                     TextAlign::Center,
-                    rgb(0xc8c8c8),
+                    rgb(hue().text_soft),
                 );
             }
         }
 
         if look.band_plan {
+            // Bars and light stop here also where the plan has nothing to say.
+            pen.rect(GUTTER, spectrum - 17.0, width, 17.0, rgb(hue().section));
             let shown = |p: &&Part| x_of(p.1 * 1e3) > GUTTER + 8.0 && x_of(p.0 * 1e3) < right - 8.0;
             let parts = BAND_PLAN.iter().filter(shown).any(|p| p.3);
             for (from, to, name, inner) in BAND_PLAN {
@@ -849,7 +936,11 @@ impl Scope {
                     spectrum - 17.0,
                     to - from - 1.0,
                     16.0,
-                    rgb(if inner { 0x4a4a4a } else { 0x2b2b2b }),
+                    rgb(if inner {
+                        hue().row_selected
+                    } else {
+                        hue().section
+                    }),
                 );
                 if (inner || !parts) && to - from > pen.width(name) + 10.0 {
                     pen.text(
@@ -857,7 +948,7 @@ impl Scope {
                         (from + to) / 2.0,
                         spectrum - 5.0,
                         TextAlign::Center,
-                        rgb(0xe4e4e4),
+                        rgb(hue().text),
                     );
                 }
             }
@@ -868,8 +959,8 @@ impl Scope {
             let top = (self.bottom + 102.0).min(most.max(self.bottom + 40.0));
             let y_of = |db: f32| (top - db) / (top - self.bottom + 13.0) * h;
             let (top, end) = (y_of(floor + reach), y_of(floor));
-            pen.rect(right, 0.0, LEVELS, h, rgb(0x161616));
-            pen.rect(right + 3.0, top, 10.0, end - top + 1.0, rgb(0x8a8a8a));
+            pen.rect(right, 0.0, LEVELS, h, rgb(hue().background));
+            pen.rect(right + 3.0, top, 10.0, end - top + 1.0, rgb(hue().text_dim));
             for y in top.max(0.0) as usize + 1..end.min(h) as usize {
                 let db = floor + (end - y as f32) / (end - top) * reach;
                 pen.rect(right + 4.0, y as f32, 8.0, 1.0, rgb(color_of(db)));
@@ -877,9 +968,9 @@ impl Scope {
             let first = ((self.bottom - 13.0) / 10.0).ceil() as i32 + 1;
             for db in (first..first + 10).map(|n| n as f32 * 10.0) {
                 let color = if (floor..=floor + reach).contains(&db) {
-                    0xe4e4e4
+                    hue().text
                 } else {
-                    0x8d8d8d
+                    hue().text_faint
                 };
                 pen.text(
                     &format!("{db:.0}"),
@@ -898,15 +989,15 @@ impl Scope {
                 continue;
             }
             let color = match (mark.selected, look.transmitting) {
-                (true, true) => 0xe63c32,
-                (true, false) => 0xffffff,
-                _ => 0x8d8d8d,
+                (true, true) => hue().transmit,
+                (true, false) => hue().text_strong,
+                _ => hue().text_faint,
             };
             pen.rect(x, 0.0, 1.0, spectrum, rgb(color));
             let (from, to) = channel(mark, &x_of, right);
             if to - from > 5.0 {
                 for edge in [from, to] {
-                    pen.rect(edge.round(), 0.0, 1.0, spectrum, rgba(color << 8 | 0x8c));
+                    pen.rect(edge.round(), 0.0, 1.0, spectrum, clear(color, 0x8c));
                 }
             }
             pen.rect(x, below, 1.0, 7.0, rgb(color));
@@ -916,7 +1007,7 @@ impl Scope {
                 x + 9.0,
                 12.0,
                 TextAlign::Center,
-                rgb(0x000000),
+                rgb(theme().plot),
             );
         }
 
@@ -936,14 +1027,14 @@ impl Scope {
             let around = &peaks[column.saturating_sub(4)..(column + 4).min(peaks.len())];
             let highest = around.iter().flatten().fold(spectrum, |m, y| m.min(*y));
             let y = (highest - 7.0).max(29.0);
-            pen.rect(x - half, y - 11.0, half * 2.0, 14.0, rgb(0x000000));
-            pen.text(name, x, y, TextAlign::Center, rgb(0xcfcfcf));
+            pen.rect(x - half, y - 11.0, half * 2.0, 14.0, rgb(theme().plot));
+            pen.text(name, x, y, TextAlign::Center, rgb(hue().text_soft));
         }
 
         if let Some(pointer) = self.pointer {
             let (x, y) = (f32::from(pointer.x) - left, f32::from(pointer.y) - top);
             if visible(x) && (0.0..h).contains(&y) {
-                pen.rect(x.round(), 0.0, 1.0, h, rgb(0x7d7d7d));
+                pen.rect(x.round(), 0.0, 1.0, h, rgb(hue().mark));
                 let hz = self
                     .frequency_at(pointer, look.center, look.span)
                     .map_or(look.center, |f| f.0);
@@ -958,8 +1049,14 @@ impl Scope {
                     x + 8.0
                 };
                 let y = (y - 24.0).min(h - 24.0).max(18.0);
-                pen.rect(from, y, wide, 20.0, rgb(0x333333));
-                pen.text(&text, from + 6.0, y + 14.0, TextAlign::Left, rgb(0xffffff));
+                pen.rect(from, y, wide, 20.0, rgb(hue().popup));
+                pen.text(
+                    &text,
+                    from + 6.0,
+                    y + 14.0,
+                    TextAlign::Left,
+                    rgb(hue().text_strong),
+                );
             }
         }
     }
@@ -1024,6 +1121,135 @@ impl Scope {
         // Rows that are already forgotten.
         pixels.resize((view.width as u64 * height * 4) as usize, 0);
         picture(view.width, height as u32, pixels)
+    }
+
+    /// Soft light from below, behind the glowing line.
+    fn light(&mut self, window: &mut Window, cx: &mut App) -> Arc<RenderImage> {
+        if let Some((_, image)) = self.glow_image.as_ref().filter(|g| g.0 == version()) {
+            return image.clone();
+        }
+        let (w, h) = (160, 48);
+        let (plot, glow) = (theme().plot, theme().glow);
+        let pixels = (0..w * h)
+            .flat_map(|i| {
+                let (x, y) = ((i % w) as f32 / w as f32, (i / w) as f32 / h as f32);
+                let away = (((x - 0.5) / 0.62).powi(2) + ((1.0 - y) / 1.25).powi(2)).sqrt();
+                let light = (1.0 - away).clamp(0.0, 1.0);
+                let [_, r, g, b] =
+                    mix(plot, glow, light * light * (3.0 - 2.0 * light)).to_be_bytes();
+                [b, g, r, 255]
+            })
+            .collect();
+        let image = picture(w, h, pixels);
+        if let Some((_, old)) = self.glow_image.replace((version(), image.clone())) {
+            cx.drop_image(old, Some(window));
+        }
+        image
+    }
+
+    /// All rows of the ridges but the newest, which is drawn exactly: each one further back is higher up, narrower and
+    /// hides what is behind it.
+    fn draw_ridges(
+        &mut self,
+        key: RidgeKey,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Arc<RenderImage> {
+        if let Some((_, image)) = self.ridge_image.as_ref().filter(|r| r.0 == key) {
+            return image.clone();
+        }
+        // As sharp as the screen.
+        let sharp = window.scale_factor().clamp(1.0, 2.0);
+        let (w, h) = (
+            ((key.size.0 as f32 * sharp) as usize).max(1),
+            ((key.size.1 as f32 * sharp) as usize).max(1),
+        );
+        let (lowest, highest, noise) = key.levels;
+        let per_db = h as f32 / (highest - lowest);
+        let ground = (highest - noise) * per_db;
+        let count = if key.size.0 > 560 {
+            RIDGES
+        } else {
+            RIDGES * 2 / 3
+        };
+        let points = (key.size.0 as usize / 2).clamp(2, 260);
+        let colors = ridge_colors(key.color);
+        let floats = |c: u32| [0, 8, 16].map(|shift| (c >> shift & 0xff) as f32);
+        // A color for each height, from the ground to the top of the highest hill.
+        let table: Vec<[f32; 3]> = (0..256)
+            .map(|i| floats(blend(&colors, i as f32 / 255.0)))
+            .collect();
+        let plot = floats(theme().plot);
+        // Blue, green and red times opacity, and opacity.
+        let mut pixels = vec![[0.0f32; 4]; w * h];
+        let (low, step) = (key.band.0 - key.band.1 / 2.0, key.band.1 / points as f64);
+        let oldest = self.count - self.rows.len() as u64;
+        for back in (1..count as u64).rev() {
+            let number = (key.newest.saturating_sub(back)) * RIDGE_STEP;
+            if number < oldest || key.newest < back {
+                continue;
+            }
+            let Some(row) = self.rows.get((number - oldest) as usize) else {
+                continue;
+            };
+            let near = 1.0 - back as f32 / count as f32;
+            let narrow = RIDGE_WIDTH + (1.0 - RIDGE_WIDTH) * near;
+            let foot = ground - (1.0 - near) * h as f32 * RIDGE_RISE;
+            let line: Vec<f32> = (0..points)
+                .map(|i| {
+                    let from = low + step * i as f64;
+                    shown(&row.levels, (row.center, row.rate), from, from + step)
+                        .map_or(0.0, |l| (l - noise).max(-2.0) * per_db * narrow)
+                })
+                .collect();
+            let middle = w as f32 / 2.0;
+            let height_at = |x: f32| {
+                let at = ((x - middle) / narrow / w as f32 + 0.5) * (points - 1) as f32;
+                if at < 0.0 || at > (points - 1) as f32 {
+                    return None;
+                }
+                let i = (at as usize).min(points - 2);
+                Some(line[i] + (line[i + 1] - line[i]) * (at - i as f32))
+            };
+            let opacity = 0.2 + 0.8 * near * near;
+            let thick = (0.8 + 0.8 * near) * sharp / 2.0;
+            let top_of_colors = h as f32 * RIDGE_WIDTH * narrow;
+            for x in 0..w {
+                let ends = (height_at(x as f32), height_at(x as f32 + 1.0));
+                let (Some(a), Some(b)) = ends else { continue };
+                let (upper, lower) = (foot - a.max(b) - thick, foot - a.min(b) + thick);
+                let from = upper.max(0.0) as usize;
+                let to = ((foot + 8.0 * sharp).max(0.0) as usize).min(h);
+                for y in from..to {
+                    let (y0, pixel) = (y as f32, &mut pixels[y * w + x]);
+                    let mut cover = |color: [f32; 3], part: f32| {
+                        for (p, c) in pixel.iter_mut().zip([color[0], color[1], color[2], 1.0]) {
+                            *p = *p * (1.0 - part) + c * part;
+                        }
+                    };
+                    // The part of this pixel below the line, then the part on it.
+                    let below = (y0 + 1.0 - (upper + thick)).clamp(0.0, 1.0);
+                    cover(plot, 0.88 * below);
+                    let on = (lower.min(y0 + 1.0) - upper.max(y0)).clamp(0.0, 1.0);
+                    if on > 0.0 {
+                        let height = ((foot - y0) / top_of_colors).clamp(0.0, 1.0);
+                        cover(table[(height * 255.0) as usize], on * opacity);
+                    }
+                }
+            }
+        }
+        let bytes = pixels
+            .iter()
+            .flat_map(|[b, g, r, a]| {
+                let c = |c: &f32| if *a > 0.0 { (c / a) as u8 } else { 0 };
+                [c(b), c(g), c(r), (a * 255.0) as u8]
+            })
+            .collect();
+        let image = picture(w as u32, h as u32, bytes);
+        if let Some((_, old)) = self.ridge_image.replace((key, image.clone())) {
+            cx.drop_image(old, Some(window));
+        }
+        image
     }
 
     /// The waterfall as a landscape: the newest row in front, strong signals as hills.
@@ -1091,6 +1317,14 @@ impl Scope {
             cx.drop_image(old, Some(window));
         }
         image
+    }
+}
+
+/// Colors of the ridges from the ground to the top.
+fn ridge_colors(radio: u32) -> Vec<u32> {
+    match &theme().gradient[..] {
+        [] => vec![hue().mark, radio, radio, hue().text_strong],
+        colors => colors.to_vec(),
     }
 }
 
@@ -1230,6 +1464,57 @@ impl Pen<'_> {
         }
     }
 
+    /// Bars that stand on the ground, each as high as the strongest value above it.
+    fn bars(&mut self, ys: &[Option<f32>], ground: f32, color: u32) {
+        let wide = (ys.len() / 170).max(5);
+        for (i, part) in ys.chunks(wide).enumerate() {
+            let Some(top) = part.iter().flatten().copied().reduce(f32::min) else {
+                continue;
+            };
+            let top = (top / 3.0).round() * 3.0;
+            let x = GUTTER + (i * wide) as f32;
+            let width = part.len().min(wide - 1) as f32;
+            self.rect(x, top, width, ground - top, rgb(color));
+        }
+    }
+
+    /// A curve whose color depends on its height; `part` is 0 at the first color and 1 at the last.
+    fn graded(
+        &mut self,
+        ys: &[Option<f32>],
+        width: f32,
+        colors: &[u32],
+        part: impl Fn(f32) -> f32,
+    ) {
+        const TONES: usize = 16;
+        let mut paths: Vec<Option<PathBuilder>> = (0..TONES).map(|_| None).collect();
+        let at = |x: usize, y: f32| point(px(self.left + GUTTER + x as f32), px(self.top + y));
+        for (x, pair) in ys.windows(2).enumerate() {
+            let [Some(a), Some(b)] = *pair else { continue };
+            // A steep piece goes through several colors.
+            let steps = ((a - b).abs() / 6.0).ceil().max(1.0) as usize;
+            for step in 0..steps {
+                let y = |n: usize| a + (b - a) * n as f32 / steps as f32;
+                let (from, to) = (y(step), y(step + 1));
+                let tone = part((from + to) / 2.0).clamp(0.0, 1.0) * (TONES - 1) as f32;
+                let path = paths[tone.round() as usize]
+                    .get_or_insert_with(|| PathBuilder::stroke(px(width)));
+                let x_at = |n: usize| {
+                    let p = at(x, 0.0);
+                    p.x + px(n as f32 / steps as f32)
+                };
+                path.move_to(point(x_at(step), at(x, from).y));
+                path.line_to(point(x_at(step + 1), at(x, to).y));
+            }
+        }
+        for (i, path) in paths.into_iter().enumerate() {
+            if let Some(path) = path.and_then(|p| p.build().ok()) {
+                let color = blend(colors, i as f32 / (TONES - 1) as f32);
+                self.window.paint_path(path, rgb(color));
+            }
+        }
+    }
+
     /// Fills the space below a curve.
     fn area(&mut self, ys: &[Option<f32>], bottom: f32, color: Hsla) {
         let mut path = PathBuilder::fill();
@@ -1248,7 +1533,7 @@ impl Pen<'_> {
     fn shape(&self, text: &str, color: Hsla) -> gpui::ShapedLine {
         let run = TextRun {
             len: text.len(),
-            font: font(FONT),
+            font: font(theme().font.clone()),
             color,
             background_color: None,
             underline: None,
@@ -1256,11 +1541,11 @@ impl Pen<'_> {
         };
         self.window
             .text_system()
-            .shape_line(text.to_string().into(), px(12.0), &[run], None)
+            .shape_line(text.to_string().into(), px(small()), &[run], None)
     }
 
     fn width(&self, text: &str) -> f32 {
-        f32::from(self.shape(text, rgb(0xffffff).into()).width())
+        f32::from(self.shape(text, rgb(0).into()).width())
     }
 
     /// `y` is the line the letters stand on.
@@ -1302,9 +1587,9 @@ mod tests {
 
     #[test]
     fn palettes_start_black_and_end_bright() {
-        for palette in Palette::ALL {
+        for palette in Palette::ALL.into_iter().skip(1) {
             let table = palette.table();
-            assert_eq!(table[0], [0, 0, 0, 255]);
+            assert_eq!(table[0], [0, 0, 0, 255], "{palette:?}");
             assert!(table[255].iter().take(3).any(|c| *c == 255));
         }
     }
