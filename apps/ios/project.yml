@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MPL-2.0
-# For packaging/ipad.sh: an Xcode project without sources. Xcode only signs the program that cargo has built, because
+# For apps/ios/build.sh: an Xcode project without sources. Xcode only signs the program that cargo has built, because
 # it alone can get the permission of a free Apple account to run an app on an iPad.
 name: PerfectSDR
 options:

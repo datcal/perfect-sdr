@@ -8,6 +8,7 @@
 
 mod folder;
 mod google;
+mod kio;
 mod webdav;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
