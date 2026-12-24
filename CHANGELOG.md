@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.7.0](https://github.com/datcal/perfect-sdr/compare/v0.6.2...v0.7.0) (2026-12-24)
+
+
+### Features
+
+* **desktop:** show the version of the app ([097aeb0](https://github.com/datcal/perfect-sdr/commit/097aeb0378bf35aa2a440686f637cb848de46498))
+* **desktop:** show the version of the app ([e0abd4b](https://github.com/datcal/perfect-sdr/commit/e0abd4b20c0f9d9d3536aba2dc4ce3a3a27ad192))
+
 ## [0.6.2](https://github.com/datcal/perfect-sdr/compare/v0.6.1...v0.6.2) (2026-12-24)
 
 
