@@ -7,9 +7,11 @@ use gpui::{
 };
 
 use crate::orbit::SATELLITES;
+use crate::propagation::PAGES;
 use crate::records::FileWish;
 use crate::station::*;
 use crate::theme::*;
+use perfect_sdr_propagation::reports::BANDS;
 
 pub fn tabs(screen: Screen) -> &'static [&'static str] {
     match screen {
@@ -24,6 +26,7 @@ pub fn tabs(screen: Screen) -> &'static [&'static str] {
             "Windows",
         ],
         Screen::Satellites => &["Home", "Passes", "Recording", "Data files", "Windows"],
+        Screen::Propagation => &["Home", "Web pages", "Windows"],
         Screen::Logbook => &["Home", "QSL cards", "Import and sync", "Windows"],
         Screen::Sstv | Screen::Transmit => &["Home", "Windows"],
     }
@@ -44,6 +47,8 @@ fn explanation(screen: Screen, tab: &str) -> &'static str {
         ("QSL cards", _) => "QSL cards tab",
         ("Import and sync", _) => "Import and sync tab",
         (_, Screen::Receive) => "Receive tab",
+        ("Web pages", _) => "Web pages tab",
+        (_, Screen::Propagation) => "Propagation tab",
         (_, Screen::Satellites) => "Satellites tab",
         (_, Screen::Sstv) => "SSTV tab",
         (_, Screen::Logbook) => "Logbook tab",
@@ -420,6 +425,7 @@ impl Station {
             _ if self.tab() == "Windows" => self.windows_ribbon(cx),
             Screen::Receive => self.receive_ribbon(cx),
             Screen::Satellites => self.satellite_ribbon(cx),
+            Screen::Propagation => self.propagation_ribbon(cx),
             Screen::Logbook => self.logbook_ribbon(cx),
             Screen::Sstv => vec![
                 self.pictures("Receiver", vec![RADIOS], cx),
@@ -919,6 +925,80 @@ impl Station {
                 ]
             }
         }
+    }
+
+    fn propagation_ribbon(&self, cx: &mut Context<Self>) -> Vec<Stateful<Div>> {
+        if self.tab() == "Web pages" {
+            let groups = [
+                ("Conditions", 0..4),
+                ("Who is heard", 4..7),
+                ("Read", 7..PAGES.len()),
+            ];
+            return groups
+                .into_iter()
+                .map(|(name, range)| {
+                    let buttons: Vec<_> = PAGES[range]
+                        .iter()
+                        .map(|page| {
+                            let top = icon("own", 21.0, hue().text).into_any_element();
+                            self.large(page.0, top, page.0, false)
+                                .on_click(Self::act(cx, move |s| s.propagation.open = Some(page.1)))
+                        })
+                        .collect();
+                    self.group(
+                        name,
+                        row().items_stretch().gap(px(2.0)).children(buttons),
+                        cx,
+                    )
+                })
+                .collect();
+        }
+        let chosen = self.option("Map band");
+        let bands: Vec<_> = BANDS
+            .iter()
+            .map(|band| {
+                let name = band.name;
+                let top = div()
+                    .font_weight(MEDIUM)
+                    .text_size(px(15.0))
+                    .line_height(px(21.0))
+                    .child(name.trim_end_matches(" m"))
+                    .into_any_element();
+                self.large(name, top, "m", name == chosen)
+                    .min_w(px(46.0))
+                    .on_click(Self::act(cx, move |s| s.set_option("Map band", name)))
+            })
+            .collect();
+        vec![
+            self.group(
+                "Map band",
+                row().items_stretch().gap(px(2.0)).children(bands),
+                cx,
+            ),
+            self.pictures(
+                "On the map",
+                vec![
+                    ("Heard paths", "win", "Heard paths", Switch("Heard paths")),
+                    ("Beacons", "tx", "Beacons", Switch("Beacons")),
+                    ("Night", "moon", "Night", Switch("Night")),
+                    ("Names", "tag", "Names", Switch("Names")),
+                ],
+                cx,
+            ),
+            self.pictures(
+                "Data",
+                vec![
+                    ("Refresh", "loop", "Refresh", Do(|s| s.update_propagation())),
+                    (
+                        "My location",
+                        "home",
+                        "My location",
+                        Do(|s| s.open_settings("Station")),
+                    ),
+                ],
+                cx,
+            ),
+        ]
     }
 
     fn logbook_ribbon(&self, cx: &mut Context<Self>) -> Vec<Stateful<Div>> {

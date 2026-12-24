@@ -15,6 +15,7 @@ use crate::screen::mhz;
 use crate::station::*;
 use crate::theme::*;
 use crate::themes;
+use perfect_sdr_propagation::reports::BANDS;
 
 enum Item {
     Text(&'static str),
@@ -23,12 +24,13 @@ enum Item {
     Info(&'static str),
 }
 
-pub const PAGES: [&str; 11] = [
+pub const PAGES: [&str; 12] = [
     "Station",
     "Radios",
     "Audio",
     "Display",
     "Satellites",
+    "Propagation",
     "Recording",
     "Transmit",
     "Sync",
@@ -68,6 +70,7 @@ fn items(page: &str, keep_in: &str) -> Vec<(&'static str, Item)> {
             ("Lowest pass", Options),
             ("Remind me before a pass", Options),
         ],
+        "Propagation" => vec![("Propagation data", Options)],
         "Recording" => {
             vec![
                 ("Folder", Text("")),
@@ -394,6 +397,9 @@ impl Station {
                 "The place is used for satellites and distances. The callsign and the place are written into new contacts, and \
                  stay on this computer until you share a logbook."
             }
+            ("Propagation", _) => {
+                "By itself loads from NOAA and wspr.live while the screen is open. Your location is not sent."
+            }
             ("Satellites", _) => "The reminder is a preview.",
             ("Recording", _) => "Passes are not recorded by themselves yet.",
             _ => "Preview. These settings are kept, but not used yet.",
@@ -504,6 +510,8 @@ impl Station {
             "Microphone" => &["System default", "USB microphone"],
             "Delay" => &["Low", "Normal", "Safe"],
             "Orbit data" => &["Daily", "Weekly", "By hand"],
+            "Propagation data" => &["By itself", "By hand"],
+            "Map band" => return BANDS.iter().map(|b| b.name).collect(),
             "Lowest pass" => &["0°", "10°", "20°", "40°"],
             "Audio format" => &["WAV", "FLAC"],
             "Longest transmission" => &["1 min", "3 min", "10 min"],

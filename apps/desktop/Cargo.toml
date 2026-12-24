@@ -17,6 +17,7 @@ perfect-sdr-dsp.workspace = true
 perfect-sdr-engine.workspace = true
 perfect-sdr-logbook.workspace = true
 perfect-sdr-orbit.workspace = true
+perfect-sdr-propagation.workspace = true
 perfect-sdr-source.workspace = true
 resvg.workspace = true
 rmcp.workspace = true

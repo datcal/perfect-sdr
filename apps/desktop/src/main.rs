@@ -18,6 +18,8 @@ mod mcp;
 mod orbit;
 mod orbit_data;
 mod panels;
+mod propagation;
+mod propagation_data;
 mod records;
 mod ribbon;
 mod sample;

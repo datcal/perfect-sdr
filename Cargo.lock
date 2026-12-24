@@ -3995,6 +3995,7 @@ dependencies = [
  "perfect-sdr-engine",
  "perfect-sdr-logbook",
  "perfect-sdr-orbit",
+ "perfect-sdr-propagation",
  "perfect-sdr-source",
  "resvg",
  "rmcp",
@@ -4037,6 +4038,14 @@ name = "perfect-sdr-orbit"
 version = "0.2.0"
 dependencies = [
  "sgp4",
+]
+
+[[package]]
+name = "perfect-sdr-propagation"
+version = "0.2.0"
+dependencies = [
+ "perfect-sdr-orbit",
+ "serde_json",
 ]
 
 [[package]]

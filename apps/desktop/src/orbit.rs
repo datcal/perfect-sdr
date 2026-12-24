@@ -368,7 +368,7 @@ pub fn spot(latitude: f64, longitude: f64) -> (f32, f32) {
     ((longitude + 180.0) as f32, (90.0 - latitude) as f32)
 }
 
-fn cut(points: impl Iterator<Item = (f32, f32)>) -> Vec<Vec<(f32, f32)>> {
+pub fn cut(points: impl Iterator<Item = (f32, f32)>) -> Vec<Vec<(f32, f32)>> {
     let mut parts: Vec<Vec<(f32, f32)>> = vec![Vec::new()];
     let mut last = None;
     for p in points {

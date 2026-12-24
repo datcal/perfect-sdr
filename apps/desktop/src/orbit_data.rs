@@ -66,8 +66,8 @@ impl Download {
     }
 }
 
-/// Loads one satellite after the other and keeps those that arrived, also if a later one fails.
-fn load(source: &str, folder: &Path, numbers: &[u64]) -> Result<(), String> {
+/// What asks other computers for files. It says which program it is and nothing else.
+pub fn agent() -> ureq::Agent {
     // Deprecated because it has no keys that withstand a quantum computer. Orbits are public, and the other choice needs
     // more tools to build.
     #[expect(deprecated)]
@@ -76,12 +76,25 @@ fn load(source: &str, folder: &Path, numbers: &[u64]) -> Result<(), String> {
         .root_certs(RootCerts::PlatformVerifier)
         .unversioned_rustls_crypto_provider(Arc::new(provider))
         .build();
-    let agent: ureq::Agent = ureq::Agent::config_builder()
+    ureq::Agent::config_builder()
         .tls_config(tls)
         .timeout_global(Some(Duration::from_secs(20)))
         .user_agent(concat!("perfect-sdr/", env!("CARGO_PKG_VERSION")))
         .build()
-        .into();
+        .into()
+}
+
+/// Keeps a file. It is written beside its place first, so that a crash leaves the old one.
+pub fn keep(folder: &Path, name: &str, text: &str) -> Result<(), String> {
+    let new = folder.join(format!("{name}.new"));
+    std::fs::write(&new, text)
+        .and_then(|()| std::fs::rename(&new, folder.join(name)))
+        .map_err(|e| e.to_string())
+}
+
+/// Loads one satellite after the other and keeps those that arrived, also if a later one fails.
+fn load(source: &str, folder: &Path, numbers: &[u64]) -> Result<(), String> {
+    let agent = agent();
     std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;
     let mut missing = Vec::new();
     for number in numbers {
@@ -101,11 +114,7 @@ fn load(source: &str, folder: &Path, numbers: &[u64]) -> Result<(), String> {
             missing.push(number.to_string());
             continue;
         }
-        // Written beside it first, so that a crash leaves the old one.
-        let new = folder.join(format!("{number}.new"));
-        std::fs::write(&new, text)
-            .and_then(|()| std::fs::rename(&new, folder.join(format!("{number}.csv"))))
-            .map_err(|e| e.to_string())?;
+        keep(folder, &format!("{number}.csv"), &text)?;
     }
     if missing.is_empty() {
         Ok(())

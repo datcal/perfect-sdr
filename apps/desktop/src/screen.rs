@@ -131,6 +131,7 @@ impl Station {
                     parts.push(self.selected_pass(cx).into_any_element());
                 }
             }
+            Screen::Propagation => parts.push(self.propagation_screen(cx).into_any_element()),
             Screen::Sstv => {
                 parts.push(self.panes(cx).into_any_element());
                 if !self.is_out(Module::Picture) {

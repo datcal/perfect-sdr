@@ -6,6 +6,53 @@
 const TEXTS: &[(&str, &str)] = &[
     ("Home tab", "The tools you need most on this screen."),
     (
+        "Propagation tab",
+        "Whether shortwave is worth listening to right now, or whether the radio is to blame for the silence.",
+    ),
+    (
+        "Web pages tab",
+        "Opens pages about shortwave conditions in the browser.",
+    ),
+    ("Conditions", "Sun, magnetic field and forecasts."),
+    (
+        "Who is heard",
+        "Radios on the internet to compare with, and maps of who hears whom.",
+    ),
+    ("Read", "Explanations of how shortwave travels."),
+    (
+        "Map band",
+        "The band whose connections the map shows. Pressing a band in the table chooses it too.",
+    ),
+    (
+        "Heard paths",
+        "Lines to the places that heard stations around you, or were heard there, in the last hour. Brighter is more reports.",
+    ),
+    (
+        "Beacons",
+        "Eighteen stations around the world that take turns on five frequencies, ten seconds each. They send their callsign and four dashes with 100, 10, 1 and 0.1 watts: the more dashes you hear, the better.",
+    ),
+    ("Data", "Where the values come from."),
+    (
+        "Refresh",
+        "Loads what can be newer by now from NOAA and wspr.live.",
+    ),
+    (
+        "Propagation data",
+        "By itself loads every half hour while the Propagation screen is open. By hand only loads with Refresh.",
+    ),
+    (
+        "Bands",
+        "How open each band is around you, from the reports of automatic WSPR stations in the last hour. It counts how many parts of the world are reached; far ones count more. WSPR gets through when voices do not.",
+    ),
+    (
+        "Shortwave broadcast",
+        "The bands of radio stations. Their state is that of the closest amateur band, because nobody measures them.",
+    ),
+    (
+        "Magnetic field",
+        "The Kp index: up to 2 is quiet, from 5 on a storm weakens shortwave, most of all in the north and south.",
+    ),
+    (
         "Satellites tab",
         "Follow a satellite pass, decode its pictures and record it.",
     ),
