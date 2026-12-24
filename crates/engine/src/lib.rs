@@ -9,6 +9,7 @@
 
 mod audio;
 mod file;
+mod pictures;
 
 use std::collections::VecDeque;
 use std::path::PathBuf;
@@ -24,12 +25,15 @@ use std::time::{Duration, Instant, SystemTime};
 pub use audio::{AudioOutput, AudioReceiver, Ear, Playback, Recording, Side};
 use file::Recorder;
 pub use file::{Format, Recorded};
+pub use perfect_sdr_dsp::sstv::{Mode as PictureMode, Picture};
 use perfect_sdr_dsp::{AUDIO_RATE, Complex32, Demodulator, Spectrum};
 pub use perfect_sdr_dsp::{Agc, Mode, Notch, Processing, Window};
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 pub use perfect_sdr_source::rtl_usb as usb;
 use perfect_sdr_source::{Control, SampleStream};
 pub use perfect_sdr_source::{Gain, ReceiverInfo};
+pub use pictures::ReceivedPicture;
+use pictures::{Order, Television};
 
 /// Sample rates that both the RTL2832U can produce exactly and the filters can divide evenly.
 pub const SAMPLE_RATES: [u32; 3] = [960_000, 1_920_000, 2_400_000];
@@ -187,6 +191,7 @@ enum Command {
     Processing(Processing),
     RecordSound(Option<(PathBuf, Format)>),
     RecordSignal(Option<PathBuf>),
+    PictureMode(Option<PictureMode>),
     Shutdown,
 }
 
@@ -195,6 +200,7 @@ struct Shared {
     status: Mutex<Status>,
     spectra: Mutex<VecDeque<SpectrumFrame>>,
     record_error: Mutex<Option<String>>,
+    pictures: Arc<pictures::Shared>,
 }
 
 /// Handle to a running engine. Dropping it closes the connection and stops the threads.
@@ -227,6 +233,8 @@ impl Engine {
             sound_file: None,
             signal_file: None,
             signal_folder: None,
+            television: Television::start(shared.pictures.clone()),
+            picture_mode: None,
         };
         let thread = std::thread::Builder::new()
             .name("sdr-dsp".into())
@@ -302,6 +310,22 @@ impl Engine {
     /// When the band or its width changes, the recording goes on in another file.
     pub fn record_signal(&self, folder: Option<PathBuf>) {
         self.send(Command::RecordSignal(folder));
+    }
+
+    /// How SSTV pictures are sent whose beginning was missed; `None` finds it out. All others say it themselves.
+    pub fn set_picture_mode(&self, mode: Option<PictureMode>) {
+        self.send(Command::PictureMode(mode));
+    }
+
+    /// The SSTV picture that is being received, or the last one. They are found in the sound by themselves in
+    /// NFM, AM, USB and LSB, no matter how loud it is played.
+    pub fn picture(&self) -> Option<ReceivedPicture> {
+        self.shared.pictures.now()
+    }
+
+    /// The pictures that were finished since the last call, oldest first.
+    pub fn take_pictures(&self) -> Vec<ReceivedPicture> {
+        self.shared.pictures.take_finished()
     }
 
     /// Why a recording could not be made or ended by itself, once.
@@ -470,6 +494,8 @@ struct Worker {
     signal_file: Option<Recorder>,
     /// Where the raw signal is recorded, also between two files.
     signal_folder: Option<PathBuf>,
+    television: Television,
+    picture_mode: Option<PictureMode>,
 }
 
 impl Worker {
@@ -520,6 +546,7 @@ impl Worker {
                 self.open(address);
             }
             Command::Disconnect => {
+                self.television.give(Order::End);
                 self.session = None;
                 self.set_connection(Connection::Disconnected);
             }
@@ -580,6 +607,13 @@ impl Worker {
                 self.finish(file);
                 self.signal_folder = folder;
             }
+            Command::PictureMode(mode) => {
+                // An interface may send it all the time.
+                if self.picture_mode != mode {
+                    self.picture_mode = mode;
+                    self.television.give(Order::Mode(mode));
+                }
+            }
             Command::Shutdown => {}
         }
         self.apply(&before);
@@ -631,6 +665,10 @@ impl Worker {
         let new = &self.settings;
         let rate_changed = new.sample_rate != before.sample_rate;
         let center_changed = new.center != before.center;
+        // A little further is still the same station, for example a satellite that moves.
+        if new.mode != before.mode || (new.frequency - before.frequency).abs() > 3e3 {
+            self.television.give(Order::End);
+        }
         if rate_changed || new.mode != before.mode {
             self.demod = demodulator(new);
         } else {
@@ -708,6 +746,15 @@ impl Worker {
             let _ = self.audio.push((sample * volume).clamp(-1.0, 1.0));
         }
         self.record(samples, settling);
+        let sound = self.demod.plain();
+        if !sound.is_empty() {
+            let sound = match settling {
+                true => vec![0.0; sound.len()],
+                false => sound.to_vec(),
+            };
+            self.television
+                .give(Order::Sound(sound, self.settings.frequency));
+        }
         if !settling {
             let (center, sample_rate) = (self.settings.center, self.settings.sample_rate);
             self.spectrum.process(samples, |levels| {
