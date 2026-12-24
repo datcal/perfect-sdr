@@ -3981,7 +3981,7 @@ checksum = "9b4f627cb1b25917193a259e49bdad08f671f8d9708acfd5fe0a8c1455d87220"
 
 [[package]]
 name = "perfect-sdr"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "base64 0.22.1",
  "embed-resource",
@@ -4008,7 +4008,7 @@ dependencies = [
 
 [[package]]
 name = "perfect-sdr-dsp"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "num-complex",
  "rustfft",
@@ -4016,7 +4016,7 @@ dependencies = [
 
 [[package]]
 name = "perfect-sdr-engine"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "cpal",
  "num-complex",
@@ -4027,7 +4027,7 @@ dependencies = [
 
 [[package]]
 name = "perfect-sdr-logbook"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "serde_json",
  "uuid",
@@ -4035,14 +4035,14 @@ dependencies = [
 
 [[package]]
 name = "perfect-sdr-orbit"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "sgp4",
 ]
 
 [[package]]
 name = "perfect-sdr-propagation"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "perfect-sdr-orbit",
  "serde_json",
@@ -4050,7 +4050,7 @@ dependencies = [
 
 [[package]]
 name = "perfect-sdr-source"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "dns-lookup",
  "num-complex",
