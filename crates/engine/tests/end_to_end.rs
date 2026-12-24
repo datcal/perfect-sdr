@@ -349,6 +349,80 @@ fn am_server() -> String {
     address
 }
 
+/// A stick for shortwave with an AM station on 7.2 MHz, which it only hears in direct sampling on the second input.
+fn shortwave_server() -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap().to_string();
+    std::thread::spawn(move || {
+        let (mut socket, _) = listener.accept().unwrap();
+        socket.write_all(b"RTL0\0\0\0\x05\0\0\0\x1d").unwrap();
+        socket
+            .set_read_timeout(Some(Duration::from_millis(1)))
+            .unwrap();
+        let (mut center, mut input, mut sample) = (0.0, 0, 0u64);
+        let start = Instant::now();
+        loop {
+            let mut packet = [0u8; 5];
+            match socket.read_exact(&mut packet) {
+                Ok(()) => {
+                    let value = u32::from_be_bytes(packet[1..].try_into().unwrap());
+                    match packet[0] {
+                        1 => center = value as f64,
+                        9 => input = value,
+                        _ => {}
+                    }
+                    continue;
+                }
+                Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {}
+                Err(_) => return,
+            }
+            while (sample as f64) < start.elapsed().as_secs_f64() * 960_000.0 {
+                let block: Vec<u8> = (0..4096)
+                    .flat_map(|_| {
+                        sample += 1;
+                        let angle = |hz: f64| TAU * (hz * sample as f64 / 960_000.0).fract();
+                        let heard = if input == 2 { 0.2 } else { 0.0 };
+                        let strength = heard * (1.0 + 0.5 * angle(1_000.0).sin());
+                        let station = angle(7_200_000.0 - center);
+                        [station.cos(), station.sin()]
+                            .map(|x| (x * strength * 127.5 + 127.5).round() as u8)
+                    })
+                    .collect();
+                if socket.write_all(&block).is_err() {
+                    return;
+                }
+            }
+        }
+    });
+    address
+}
+
+#[test]
+fn hears_shortwave_and_goes_back() {
+    let (engine, mut audio) = Engine::start(Settings {
+        mode: Mode::Am,
+        volume: 1.0,
+        ..Default::default()
+    });
+    engine.connect(&shortwave_server());
+    let mut hear = |frequency: f64| {
+        engine.set_frequency(frequency);
+        wait(&engine, "tuned", |s| {
+            s.connection == Connection::Connected && s.settings.frequency == frequency
+        });
+        std::thread::sleep(Duration::from_millis(500));
+        while audio.pop().is_ok() {}
+        std::thread::sleep(Duration::from_millis(700));
+        (periods(&mut audio), engine.status().level_db)
+    };
+    let (heard, strong) = hear(7_200_000.0);
+    assert!((498..=502).contains(&heard), "{heard}");
+    let (_, silence) = hear(100_000_000.0);
+    assert!(silence < strong - 30.0, "{silence} {strong}");
+    let (heard, _) = hear(7_200_000.0);
+    assert!((498..=502).contains(&heard), "{heard}");
+}
+
 #[test]
 fn hears_am_and_records_sound_and_signal() {
     let folder = std::env::temp_dir().join(format!("perfect-sdr-engine-{}", std::process::id()));

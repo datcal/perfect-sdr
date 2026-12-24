@@ -28,6 +28,10 @@ const R82XX_GAINS: [i32; 29] = [
     386, 402, 421, 434, 439, 445, 480, 496,
 ];
 
+/// Below this many Hz the tuner of an RTL-SDR hears nothing. Sticks made for shortwave, such as the RTL-SDR v3, lead the
+/// antenna past the tuner to the second converter of the RTL2832U ("Q branch"), which is used instead: direct sampling.
+pub const DIRECT_BELOW: u64 = 24_000_000;
+
 /// Turns a sample of the RTL2832U into -1 to 1. The middle of its 8-bit range is 127.5.
 fn level(byte: u8) -> f32 {
     (byte as f32 - 127.5) / 127.5
@@ -53,9 +57,17 @@ impl ReceiverInfo {
             gain_count,
             range: match tuner {
                 "FC0012" => (24e6, 948e6),
+                // Nothing tells whether the antenna is connected for shortwave too.
+                "R820T" => (0.5e6, 1766e6),
                 _ => (24e6, 1766e6),
             },
         }
+    }
+
+    /// Whether the tuner is bypassed while the middle of the band is there. The gain steps have no effect then.
+    pub fn is_direct(&self, center: f64) -> bool {
+        let limit = DIRECT_BELOW as f64;
+        self.range.0 < limit && center < limit
     }
 }
 
@@ -74,6 +86,7 @@ pub trait SampleStream: Send {
 pub trait Control: Send {
     fn set_frequency(&mut self, hz: u64) -> io::Result<()>;
     fn set_sample_rate(&mut self, rate: u32) -> io::Result<()>;
+    /// Without a tuner, on shortwave, [`Gain::Auto`] lets the chip amplify weak signals and steps are ignored.
     fn set_gain(&mut self, gain: Gain) -> io::Result<()>;
     /// Ends the connection, which also wakes up a waiting [`SampleStream::read`].
     fn close(&mut self);

@@ -197,7 +197,7 @@ const TEXTS: &[(&str, &str)] = &[
     ),
     (
         "RF gain",
-        "Amplification inside the radio. Raise it until weak signals appear. If false signals show up everywhere, it is too high.",
+        "Amplification inside the radio. Raise it until weak signals appear. If false signals show up everywhere, it is too high. Below 24 MHz an RTL-SDR has no such amplifier: zero lets its chip lift weak signals, anything else leaves them as they are.",
     ),
     (
         "AGC",

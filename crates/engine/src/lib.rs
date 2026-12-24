@@ -31,12 +31,20 @@ pub use perfect_sdr_dsp::{Agc, Mode, Notch, Processing, Window};
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 pub use perfect_sdr_source::rtl_usb as usb;
 use perfect_sdr_source::{Control, SampleStream};
-pub use perfect_sdr_source::{Gain, ReceiverInfo};
+pub use perfect_sdr_source::{DIRECT_BELOW, Gain, ReceiverInfo};
 pub use pictures::ReceivedPicture;
 use pictures::{Order, Television};
 
 /// Sample rates that both the RTL2832U can produce exactly and the filters can divide evenly.
 pub const SAMPLE_RATES: [u32; 3] = [960_000, 1_920_000, 2_400_000];
+
+/// Lowest and highest frequency in Hz of all supported receivers. One of them may reach less, see [`ReceiverInfo`].
+pub const RANGE: (f64, f64) = (0.5e6, 1766e6);
+
+/// Keeps the middle of a band in [`RANGE`] and its lower edge above zero, below which there is only a mirror image.
+pub fn possible_center(hz: f64, sample_rate: f64) -> f64 {
+    hz.round().clamp((sample_rate / 2.0).max(RANGE.0), RANGE.1)
+}
 
 /// Usual number of levels in a [`SpectrumFrame`].
 pub const SPECTRUM_BINS: usize = 4096;
@@ -102,9 +110,13 @@ impl Default for Settings {
 impl Settings {
     /// Changes the frequency and moves the band only if the channel would not fit into it.
     fn tune(&mut self, frequency: f64) {
-        self.frequency = frequency.round().clamp(24e6, 1766e6);
+        self.frequency = frequency.round().clamp(RANGE.0, RANGE.1);
+        let rate = self.sample_rate as f64;
         let reach = self.sample_rate as f64 * 0.46 - self.mode.bandwidth() / 2.0;
-        if (self.frequency - self.center).abs() > reach {
+        // Receivers have another way in for shortwave, so the band should not lie on the other side of the limit.
+        let shortwave = |hz: f64| hz < DIRECT_BELOW as f64;
+        let here = shortwave(self.frequency);
+        if (self.frequency - self.center).abs() > reach || shortwave(self.center) != here {
             // Not in the middle, where the receiver has a spike of its own.
             // On the side that keeps more of the old band.
             let side = if self.frequency > self.center {
@@ -112,8 +124,13 @@ impl Settings {
             } else {
                 0.25
             };
-            self.center = self.frequency + self.sample_rate as f64 * side;
+            self.center = self.frequency + rate * side;
+            if shortwave(self.center) != here {
+                self.center = self.frequency - rate * side;
+            }
         }
+        // Also when the band has become wider.
+        self.center = possible_center(self.center, rate);
     }
 }
 
@@ -552,7 +569,7 @@ impl Worker {
             }
             Command::Frequency(hz) => self.settings.tune(hz),
             Command::Center(hz) => {
-                self.settings.center = hz.round().clamp(24e6, 1766e6);
+                self.settings.center = possible_center(hz, self.settings.sample_rate as f64);
                 let reach =
                     self.settings.sample_rate as f64 * 0.46 - self.settings.mode.bandwidth() / 2.0;
                 let center = self.settings.center;
@@ -861,7 +878,18 @@ mod tests {
         // Downwards the frequency is in the lower half.
         s.tune(100_000_000.0);
         assert_eq!(s.center, 100_240_000.0);
+        // Up to 24 MHz the whole band is received without the tuner, from there on with it.
+        s.tune(24_100_000.0);
+        assert_eq!(s.center, 24_340_000.0);
+        s.tune(23_990_000.0);
+        assert_eq!(s.center, 23_750_000.0);
+        s.tune(24_000_000.0);
+        assert_eq!(s.center, 24_240_000.0);
+        // There is nothing below zero.
         s.tune(5.0);
-        assert_eq!(s.frequency, 24_000_000.0);
+        assert_eq!((s.frequency, s.center), (500_000.0, 740_000.0));
+        s.sample_rate = 2_400_000;
+        s.tune(500_000.0);
+        assert_eq!((s.frequency, s.center), (500_000.0, 1_200_000.0));
     }
 }

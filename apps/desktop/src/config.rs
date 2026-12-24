@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use perfect_sdr_engine::Mode;
+use perfect_sdr_engine::{Mode, RANGE};
 
 use crate::scope::Palette;
 
@@ -372,7 +372,7 @@ fn parse(text: &str) -> Config {
             "main_window" => c.main = Place::parse(value),
             "frequency" => {
                 r.frequency = number(value)
-                    .filter(|hz| (LOWEST..=HIGHEST).contains(hz))
+                    .filter(|hz| (RANGE.0..=RANGE.1).contains(hz))
                     .unwrap_or(r.frequency)
             }
             "mode" => {

@@ -354,7 +354,7 @@ impl Station {
             let range = radio
                 .and_then(Radio::range)
                 .map_or(device.range.to_string(), |(lowest, highest)| {
-                    format!("{:.0} to {:.0} MHz", lowest / 1e6, highest / 1e6)
+                    format!("{} to {} MHz", lowest / 1e6, highest / 1e6)
                 });
             bordered(line(
                 Some(radio.map_or(hue().mark, |r| r.color())),
