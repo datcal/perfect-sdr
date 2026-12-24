@@ -1,0 +1,14 @@
+[package]
+name = "perfect-sdr-engine"
+description = "Connects a receiver to the signal processing and the audio output. No interface."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+cpal.workspace = true
+num-complex.workspace = true
+perfect-sdr-dsp.workspace = true
+perfect-sdr-source.workspace = true
+rtrb.workspace = true

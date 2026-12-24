@@ -1,0 +1,116 @@
+// SPDX-License-Identifier: MPL-2.0
+
+//! Perfect SDR, the desktop app.
+
+mod borders;
+mod commands;
+mod config;
+mod controls;
+mod dialogs;
+mod draw;
+mod help;
+mod icons;
+mod logbook;
+mod mcp;
+mod orbit;
+mod panels;
+mod ribbon;
+mod sample;
+mod satellites;
+mod scope;
+mod screen;
+mod station;
+mod theme;
+
+use std::borrow::Cow;
+
+use gpui::{App, Bounds, TitlebarOptions, WindowBounds, WindowOptions, prelude::*, px, size};
+use perfect_sdr_engine::usb;
+
+const HELP: &str = "Usage: perfect-sdr [options] [usb | host:port ...]
+
+Receives with RTL-SDR sticks on USB and through rtl_tcp servers, up to four at once.
+With addresses it connects right away: usb is the first stick, host:port a server.
+Without one it starts with made-up sample signals.
+
+  --mute         start without sound
+  --mcp[=PORT]   let programs on this computer control the app through MCP
+  --help         show this text";
+
+fn main() {
+    let mut config = config::load();
+    let (mut mute, mut mcp, mut addresses) = (false, None, Vec::new());
+    for argument in std::env::args().skip(1) {
+        match argument.as_str() {
+            "--mute" => mute = true,
+            "--mcp" => mcp = Some(mcp::PORT),
+            a if a
+                .strip_prefix("--mcp=")
+                .is_some_and(|p| p.parse::<u16>().is_ok()) =>
+            {
+                mcp = a[6..].parse().ok()
+            }
+            "--help" | "-h" => return println!("{HELP}"),
+            a if a.starts_with('-') => {
+                eprintln!("unknown option {a}\n\n{HELP}");
+                std::process::exit(2);
+            }
+            // Remembered under its own address, so that every stick keeps its settings.
+            "usb" => match usb::list().into_iter().next() {
+                Some(stick) => addresses.push(stick.address),
+                None => {
+                    eprintln!("no RTL-SDR stick is plugged in");
+                    std::process::exit(1);
+                }
+            },
+            a => addresses.push(a.to_string()),
+        }
+    }
+    let connect = config.place(&addresses);
+
+    gpui_platform::application()
+        .with_assets(icons::Icons)
+        .run(move |cx: &mut App| {
+            let fonts: [&[u8]; 3] = [
+                include_bytes!("../assets/fonts/Roboto-Regular.ttf"),
+                include_bytes!("../assets/fonts/Roboto-Medium.ttf"),
+                include_bytes!("../assets/fonts/Roboto-Bold.ttf"),
+            ];
+            if let Err(e) = cx.text_system().add_fonts(fonts.map(Cow::Borrowed).into()) {
+                eprintln!("cannot load the font: {e}");
+            }
+            let bounds = Bounds::centered(None, size(px(1440.0), px(900.0)), cx);
+            let options = WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(bounds)),
+                window_min_size: Some(size(px(1280.0), px(720.0))),
+                titlebar: Some(TitlebarOptions {
+                    title: Some("Perfect SDR".into()),
+                    ..Default::default()
+                }),
+                app_id: Some("perfect-sdr".into()),
+                ..Default::default()
+            };
+            let opened = cx.open_window(options, move |window, cx| {
+                cx.new(|cx| {
+                    station::Station::new(
+                        station::Start {
+                            config,
+                            connect,
+                            mute,
+                            mcp,
+                        },
+                        window,
+                        cx,
+                    )
+                })
+            });
+            cx.spawn(async move |_| {
+                if let Err(e) = opened.await {
+                    eprintln!("cannot open a window: {e}");
+                    std::process::exit(1);
+                }
+            })
+            .detach();
+            cx.activate(true);
+        });
+}

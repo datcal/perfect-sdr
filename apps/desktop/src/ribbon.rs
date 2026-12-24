@@ -1,0 +1,977 @@
+// SPDX-License-Identifier: MPL-2.0
+
+//! The tabs and buttons below the top bar. Every screen has its own.
+
+use gpui::{
+    AnyElement, Context, Div, SharedString, Stateful, canvas, div, point, prelude::*, px, rgb,
+};
+
+use crate::orbit::SATELLITES;
+use crate::station::*;
+use crate::theme::*;
+
+pub fn tabs(screen: Screen) -> &'static [&'static str] {
+    match screen {
+        Screen::Receive => &[
+            "Home",
+            "View",
+            "Layout",
+            "Receivers",
+            "Recording",
+            "Bands",
+            "Memories",
+        ],
+        Screen::Satellites => &["Home", "Passes", "Recording", "Data files"],
+        Screen::Logbook => &["Home", "QSL cards", "Import and sync"],
+        Screen::Sstv | Screen::Transmit => &["Home"],
+    }
+}
+
+/// Which explanation belongs to the open tab.
+fn explanation(screen: Screen, tab: &str) -> &'static str {
+    match (tab, screen) {
+        ("View", _) => "View tab",
+        ("Layout", _) => "Layout tab",
+        ("Receivers", _) => "Receivers tab",
+        ("Recording", _) => "Recording tab",
+        ("Bands", _) => "Bands tab",
+        ("Memories", _) => "Memories tab",
+        ("Passes", _) => "Passes tab",
+        ("Data files", _) => "Data files tab",
+        ("QSL cards", _) => "QSL cards tab",
+        ("Import and sync", _) => "Import and sync tab",
+        (_, Screen::Receive) => "Receive tab",
+        (_, Screen::Satellites) => "Satellites tab",
+        (_, Screen::Sstv) => "SSTV tab",
+        (_, Screen::Logbook) => "Logbook tab",
+        (_, Screen::Transmit) => "Transmit tab",
+    }
+}
+
+const AMATEUR: [(&str, f64, Mode); 9] = [
+    ("80 m", 3.7, Mode::Lsb),
+    ("40 m", 7.1, Mode::Lsb),
+    ("20 m", 14.2, Mode::Usb),
+    ("15 m", 21.3, Mode::Usb),
+    ("10 m", 28.5, Mode::Usb),
+    ("6 m", 50.15, Mode::Usb),
+    ("2 m", 145.5, Mode::Nfm),
+    ("70 cm", 433.5, Mode::Nfm),
+    ("23 cm", 1296.2, Mode::Usb),
+];
+
+const SERVICES: [(&str, f64, Mode); 7] = [
+    ("FM", 103.4, Mode::Wfm),
+    ("Air", 121.5, Mode::Am),
+    ("Marine", 156.8, Mode::Nfm),
+    ("Weather", 137.9, Mode::Nfm),
+    ("ISS", 145.8, Mode::Nfm),
+    ("ISM", 433.92, Mode::Nfm),
+    ("Time", 10.0, Mode::Am),
+];
+
+/// Name, icon, explanation, and what it does or switches.
+enum Action {
+    Do(fn(&mut Station)),
+    Switch(&'static str),
+    List(&'static str),
+    /// Only drawn so far.
+    Nothing,
+}
+use Action::*;
+
+type Entry = (&'static str, &'static str, &'static str, Action);
+
+const RADIOS: Entry = (
+    "Radios",
+    "radio",
+    "Radios",
+    Do(|s| s.dialog = Some(Dialog::Radios)),
+);
+const AUDIO: Entry = ("Audio", "rec", "Audio", Switch("Record audio"));
+const SPECTRUM: Entry = (
+    "Spectrum",
+    "rec",
+    "Record spectrum",
+    Switch("Record spectrum"),
+);
+const BROWSE: Entry = (
+    "Browse",
+    "folder",
+    "Browse",
+    Do(|s| s.open_settings("Recording")),
+);
+const NEW: Entry = ("New RX", "plus", "New RX", Do(|s| s.copy_receiver(25e3)));
+
+impl Station {
+    /// Adds a receiver like the selected one, this far beside it.
+    fn copy_receiver(&mut self, distance: f64) {
+        let Some((device, hz, mode)) = self.receiver().map(|r| (r.device, r.frequency, r.mode))
+        else {
+            return;
+        };
+        let before = self.receivers.len();
+        self.add_receiver(device, hz + distance);
+        if distance == 0.0 && self.receivers.len() > before {
+            self.set_mode(mode);
+        }
+    }
+
+    fn mute_all(&mut self, muted: impl Fn(usize, usize) -> bool) {
+        let selected = self.selected;
+        self.receivers
+            .iter_mut()
+            .enumerate()
+            .for_each(|(i, rx)| rx.muted = muted(i, selected));
+        self.sync();
+    }
+
+    pub fn arrange(&mut self, layout: Layout) {
+        self.layout = layout;
+        self.maximized = None;
+    }
+
+    /// One of the ready-made arrangements: controls, table, memories, radios.
+    fn ready_made(&mut self, controls: bool, table: bool, memories: bool, layout: Layout) {
+        for (name, on) in [
+            ("Controls", controls),
+            ("Receivers", table),
+            ("Memories", memories),
+        ] {
+            if self.is_on(name) != on {
+                self.toggle(name);
+            }
+        }
+        self.arrange(layout);
+    }
+
+    /// Names of elements must be unique inside the closest parent with an id, or they take each other's clicks.
+    fn group(&self, name: &'static str, content: Div, cx: &mut Context<Self>) -> Stateful<Div> {
+        column()
+            .id(SharedString::from(format!("group {name}")))
+            .flex_none()
+            .justify_between()
+            .pt(px(6.0))
+            .pb(px(4.0))
+            .px(px(8.0))
+            .border_r_1()
+            .border_color(rgb(LINE))
+            .child(content.h(px(58.0)))
+            .child(
+                self.label(name, name, cx)
+                    .justify_center()
+                    .h(px(16.0))
+                    .text_size(px(12.0))
+                    .text_color(rgb(DIM)),
+            )
+    }
+
+    /// A large button with a picture or a short text above its name.
+    fn large(
+        &self,
+        id: impl Into<SharedString>,
+        top: AnyElement,
+        name: impl Into<SharedString>,
+        on: bool,
+    ) -> Stateful<Div> {
+        div()
+            .id(id.into())
+            .flex()
+            .flex_col()
+            .items_center()
+            .justify_center()
+            .gap(px(6.0))
+            .min_w(px(66.0))
+            .h(px(58.0))
+            .px(px(5.0))
+            .rounded(px(2.0))
+            .whitespace_nowrap()
+            .cursor_pointer()
+            .when(on, |d| d.bg(rgb(0x434343)))
+            .when(!on, |d| d.hover(|d| d.bg(rgb(0x303030))))
+            .child(top)
+            .child(name.into())
+    }
+
+    fn picture(&self, (name, picture, help, action): Entry, cx: &mut Context<Self>) -> Div {
+        self.lit((name, picture, help, action), false, cx)
+    }
+
+    fn lit(&self, (name, picture, help, action): Entry, lit: bool, cx: &mut Context<Self>) -> Div {
+        let on = lit || matches!(action, Switch(key) if self.is_on(key));
+        let top = icon(picture, 21.0, TEXT).into_any_element();
+        let label = if matches!(action, List(_)) {
+            format!("{name} \u{25be}")
+        } else {
+            name.to_string()
+        };
+        let button = self.large(help, top, label, on);
+        let button = match action {
+            Do(run) => button.on_click(Self::act(cx, run)),
+            Switch(key) => button.on_click(Self::act(cx, move |s| s.toggle(key))),
+            Nothing => button.on_click(Self::act(cx, move |s| s.not_yet(name))),
+            List(key) => {
+                let places = self.places.clone();
+                let place = canvas(
+                    move |bounds, _, _| {
+                        places.borrow_mut().insert(Place::Opener(key), bounds);
+                    },
+                    |_, (), _, _| {},
+                );
+                button
+                    .relative()
+                    .child(place.absolute().top_0().left_0().size_full())
+                    .on_click(Self::act(cx, move |s| {
+                        let place = s.places.borrow().get(&Place::Opener(key)).copied();
+                        s.popup = place.map(|p| Popup {
+                            name: key,
+                            position: point(p.left(), p.bottom() + px(2.0)),
+                        });
+                    }))
+            }
+        };
+        div()
+            .relative()
+            .child(button)
+            .children(self.info(help, cx).map(|i| i.absolute().top_0().right_0()))
+    }
+
+    fn pictures(
+        &self,
+        name: &'static str,
+        entries: Vec<Entry>,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let buttons: Vec<_> = entries.into_iter().map(|e| self.picture(e, cx)).collect();
+        self.group(
+            name,
+            row().items_stretch().gap(px(2.0)).children(buttons),
+            cx,
+        )
+    }
+
+    /// Small buttons in two rows, filled column by column.
+    fn small(
+        &self,
+        name: &'static str,
+        buttons: Vec<Stateful<Div>>,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let mut columns = Vec::new();
+        let mut buttons = buttons.into_iter().peekable();
+        while buttons.peek().is_some() {
+            columns.push(column().gap(px(4.0)).children(buttons.by_ref().take(2)));
+        }
+        self.group(name, row().items_start().gap(px(4.0)).children(columns), cx)
+    }
+
+    fn choices(
+        &self,
+        name: &'static str,
+        key: &'static str,
+        options: &[&'static str],
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let chosen = self.option(key);
+        let buttons = options
+            .iter()
+            .map(|&o| {
+                button(o, o, chosen == o).on_click(Self::act(cx, move |s| s.set_option(key, o)))
+            })
+            .collect();
+        self.small(name, buttons, cx)
+    }
+
+    fn modes(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+        let mode = self.receiver().map(|r| r.mode);
+        let buttons = Mode::ALL.map(|m| {
+            button(m.label(), m.label(), mode == Some(m))
+                .on_click(Self::act(cx, move |s| s.set_mode(m)))
+        });
+        self.small("Mode", buttons.into(), cx)
+    }
+
+    fn steps(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+        let buttons = [2.5, 12.5, 5.0, 25.0].map(|khz: f64| {
+            let name = SharedString::from(khz.to_string());
+            button(name.clone(), name, self.step == khz * 1e3)
+                .on_click(Self::act(cx, move |s| s.step = khz * 1e3))
+        });
+        self.small("Step, kHz", buttons.into(), cx)
+    }
+
+    /// A button that tunes: the frequency in large letters above a name.
+    fn station_button(
+        &self,
+        id: String,
+        hz: f64,
+        name: &str,
+        mode: Mode,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let on = self
+            .receiver()
+            .is_some_and(|r| (r.frequency - hz).abs() < 500.0);
+        let top = bold(format!("{}", hz / 1e6))
+            .text_size(px(15.0))
+            .line_height(px(21.0))
+            .into_any_element();
+        self.large(id, top, name.to_string(), on)
+            .on_click(Self::act(cx, move |s| s.jump_with(hz, mode)))
+    }
+
+    fn bands(
+        &self,
+        name: &'static str,
+        bands: &[(&'static str, f64, Mode)],
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let buttons: Vec<_> = bands
+            .iter()
+            .map(|b| self.station_button(b.0.into(), (b.1 * 1e6f64).round(), b.0, b.2, cx))
+            .collect();
+        self.group(
+            name,
+            row().items_stretch().gap(px(2.0)).children(buttons),
+            cx,
+        )
+    }
+
+    /// Five saved frequencies; the first free place stores the current one.
+    fn slot_group(
+        &self,
+        name: &'static str,
+        first: usize,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let mut buttons: Vec<AnyElement> = Vec::new();
+        for i in first..first + 5 {
+            match self.slots.get(i) {
+                Some((label, hz, mode)) => buttons.push(
+                    self.station_button(format!("slot {i}"), *hz, label, *mode, cx)
+                        .into_any_element(),
+                ),
+                None => {
+                    let save = self.large(
+                        "save here",
+                        icon("save", 21.0, TEXT).into_any_element(),
+                        "Save here",
+                        false,
+                    );
+                    buttons.push(
+                        save.on_click(Self::act(cx, |s| {
+                            if let Some((hz, mode)) = s.receiver().map(|r| (r.frequency, r.mode)) {
+                                s.slots
+                                    .push((format!("Saved {}", s.slots.len() + 1), hz, mode));
+                            }
+                        }))
+                        .into_any_element(),
+                    );
+                    break;
+                }
+            }
+        }
+        self.group(
+            name,
+            row().items_stretch().gap(px(2.0)).children(buttons),
+            cx,
+        )
+    }
+
+    pub fn ribbon_tabs(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+        let (screen, open) = (self.screen, self.tab());
+        let buttons: Vec<_> = tabs(screen)
+            .iter()
+            .map(|&tab| {
+                let on = tab == open;
+                div()
+                    .id(tab)
+                    .flex()
+                    .items_center()
+                    .h_full()
+                    .px(px(13.0))
+                    .pt(px(3.0))
+                    .border_b_2()
+                    .border_color(rgb(if on { 0xd2d2d2 } else { PANEL }))
+                    .text_color(rgb(if on { 0xffffff } else { 0xb0b0b0 }))
+                    .cursor_pointer()
+                    .child(tab)
+                    .on_click(Self::act(cx, move |s| {
+                        s.tabs.insert(screen, tab);
+                    }))
+            })
+            .collect();
+        row()
+            .id("ribbon tabs")
+            .flex_none()
+            .h(px(28.0))
+            .pl(px(4.0))
+            .bg(rgb(PANEL))
+            .children(buttons)
+            .children(self.info(explanation(screen, open), cx))
+    }
+
+    pub fn ribbon(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+        let groups = match self.screen {
+            Screen::Receive => self.receive_ribbon(cx),
+            Screen::Satellites => self.satellite_ribbon(cx),
+            Screen::Logbook => self.logbook_ribbon(cx),
+            Screen::Sstv => vec![
+                self.pictures("Receiver", vec![RADIOS], cx),
+                self.modes(cx),
+                self.pictures("Record", vec![AUDIO], cx),
+                self.pictures("Pictures", vec![BROWSE], cx),
+            ],
+            Screen::Transmit => vec![
+                self.pictures("Transmit", vec![RADIOS], cx),
+                self.modes(cx),
+                self.steps(cx),
+            ],
+        };
+        // Wider than the window with many receivers.
+        row()
+            .id("ribbon")
+            .items_stretch()
+            .flex_none()
+            .h(px(86.0))
+            .overflow_x_scroll()
+            .bg(rgb(PANEL))
+            .border_b_1()
+            .border_color(rgb(0x000000))
+            .children(groups)
+    }
+
+    fn receive_ribbon(&self, cx: &mut Context<Self>) -> Vec<Stateful<Div>> {
+        match self.tab() {
+            "View" => vec![
+                self.pictures(
+                    "Show",
+                    vec![
+                        ("Controls", "dsp", "Controls", Switch("Controls")),
+                        ("Receivers", "rx", "Receivers", Switch("Receivers")),
+                        ("Memories", "mem", "Memories", Switch("Memories")),
+                    ],
+                    cx,
+                ),
+                self.pictures(
+                    "Spectrum",
+                    vec![
+                        ("Band plan", "plan", "Band plan", Switch("Band plan")),
+                        ("Peak hold", "spec", "Peak hold", Switch("Peak hold")),
+                        (
+                            "Signal names",
+                            "tag",
+                            "Signal names",
+                            Switch("Signal names"),
+                        ),
+                        ("Persistence", "loop", "Persistence", Switch("Persistence")),
+                        ("Style", "spec", "Style", List("Style")),
+                        ("Smoothing", "smooth", "Smoothing", List("Smoothing")),
+                        ("Level range", "range", "Level range", List("Level range")),
+                    ],
+                    cx,
+                ),
+                self.pictures(
+                    "Waterfall",
+                    vec![
+                        ("3D", "stack", "3D view", Switch("3D view")),
+                        ("Colors", "color", "Colors", List("Colors")),
+                        ("Speed", "speed", "Speed", List("Speed")),
+                        ("Resolution", "zoom", "Resolution", List("Resolution")),
+                        ("Window", "win", "Window", List("Window")),
+                    ],
+                    cx,
+                ),
+                self.pictures(
+                    "Edges",
+                    vec![
+                        ("Level scale", "scale", "Level scale", Switch("Level scale")),
+                        ("Navigator", "nav", "Navigator", Switch("Navigator")),
+                    ],
+                    cx,
+                ),
+            ],
+            "Layout" => {
+                let all: [(Entry, Layout); 4] = [
+                    (
+                        (
+                            "Stacked",
+                            "stack",
+                            "Stacked",
+                            Do(|s| s.arrange(Layout::Stacked)),
+                        ),
+                        Layout::Stacked,
+                    ),
+                    (
+                        (
+                            "Side by side",
+                            "side",
+                            "Side by side",
+                            Do(|s| s.arrange(Layout::SideBySide)),
+                        ),
+                        Layout::SideBySide,
+                    ),
+                    (
+                        ("One", "one", "One", Do(|s| s.arrange(Layout::One))),
+                        Layout::One,
+                    ),
+                    (
+                        ("Grid", "grid", "Grid", Do(|s| s.arrange(Layout::Grid))),
+                        Layout::Grid,
+                    ),
+                ];
+                let buttons = all.map(|(entry, layout)| {
+                    self.lit(entry, self.layout == layout && self.maximized.is_none(), cx)
+                });
+                vec![
+                    self.group(
+                        "Arrange",
+                        row().items_stretch().gap(px(2.0)).children(buttons),
+                        cx,
+                    ),
+                    self.pictures(
+                        "Ready-made",
+                        vec![
+                            (
+                                "Standard",
+                                "rx",
+                                "Standard",
+                                Do(|s| s.ready_made(true, true, false, Layout::Stacked)),
+                            ),
+                            (
+                                "Spectrum only",
+                                "spec",
+                                "Spectrum only",
+                                Do(|s| s.ready_made(false, false, false, Layout::Stacked)),
+                            ),
+                            (
+                                "With memories",
+                                "mem",
+                                "With memories",
+                                Do(|s| s.ready_made(true, false, true, Layout::Stacked)),
+                            ),
+                            (
+                                "Compare",
+                                "side",
+                                "Compare",
+                                Do(|s| s.ready_made(false, true, false, Layout::SideBySide)),
+                            ),
+                        ],
+                        cx,
+                    ),
+                    self.pictures(
+                        "My layouts",
+                        vec![("Save layout", "save", "Save layout", Nothing)],
+                        cx,
+                    ),
+                ]
+            }
+            "Receivers" => {
+                let receivers: Vec<_> = self
+                    .receivers
+                    .iter()
+                    .enumerate()
+                    .map(|(i, rx)| {
+                        let top = bold(format!("{:.3}", rx.frequency / 1e6))
+                            .text_size(px(15.0))
+                            .line_height(px(21.0))
+                            .into_any_element();
+                        self.large(
+                            format!("receiver {i}"),
+                            top,
+                            format!("{}, {}", i + 1, rx.mode.label()),
+                            i == self.selected,
+                        )
+                        .on_click(Self::act(cx, move |s| s.select(i)))
+                    })
+                    .collect();
+                vec![
+                    self.pictures(
+                        "Manage",
+                        vec![
+                            NEW,
+                            ("Copy", "copy", "Copy", Do(|s| s.copy_receiver(0.0))),
+                            (
+                                "Close",
+                                "cross",
+                                "Close",
+                                Do(|s| {
+                                    if !s.receivers.is_empty() {
+                                        s.close_receiver(s.selected);
+                                    }
+                                }),
+                            ),
+                            (
+                                "Close others",
+                                "cross",
+                                "Close others",
+                                Do(|s| {
+                                    if s.receivers.len() > 1 {
+                                        let kept = s.receivers.swap_remove(s.selected);
+                                        s.receivers = vec![kept];
+                                        s.select(0);
+                                    }
+                                }),
+                            ),
+                        ],
+                        cx,
+                    ),
+                    self.modes(cx),
+                    self.pictures(
+                        "Sound",
+                        vec![
+                            (
+                                "Mute all",
+                                "mute",
+                                "Mute all",
+                                Do(|s| s.mute_all(|_, _| true)),
+                            ),
+                            (
+                                "Mute others",
+                                "mute",
+                                "Mute others",
+                                Do(|s| s.mute_all(|i, selected| i != selected)),
+                            ),
+                            (
+                                "Unmute all",
+                                "sound",
+                                "Unmute all",
+                                Do(|s| s.mute_all(|_, _| false)),
+                            ),
+                        ],
+                        cx,
+                    ),
+                    self.group(
+                        "Select receiver",
+                        row().items_stretch().gap(px(2.0)).children(receivers),
+                        cx,
+                    ),
+                ]
+            }
+            "Recording" => vec![
+                self.pictures("Record", vec![AUDIO, SPECTRUM, BROWSE], cx),
+                self.pictures(
+                    "Play back",
+                    vec![
+                        ("Open", "folder", "Open", Nothing),
+                        ("Back 10 s", "back", "Back 10 s", Nothing),
+                        ("Play", "play", "Play", Nothing),
+                        ("Forward 10 s", "fwd", "Forward 10 s", Nothing),
+                        ("Repeat", "loop", "Repeat", Switch("Repeat")),
+                    ],
+                    cx,
+                ),
+                self.pictures(
+                    "By itself",
+                    vec![(
+                        "Schedule",
+                        "cal",
+                        "Schedule",
+                        Do(|s| s.open_settings("Recording")),
+                    )],
+                    cx,
+                ),
+            ],
+            "Bands" => vec![
+                self.bands("Amateur, MHz", &AMATEUR, cx),
+                self.bands("Services, MHz", &SERVICES, cx),
+            ],
+            "Memories" => {
+                let mut groups = vec![
+                    self.slot_group("1 to 5", 0, cx),
+                    self.slot_group("6 to 10", 5, cx),
+                ];
+                if self.slots.len() >= 10 {
+                    groups.push(self.slot_group("11 to 15", 10, cx));
+                }
+                groups.push(self.pictures(
+                    "All memories",
+                    vec![("List", "mem", "List", Switch("Memories"))],
+                    cx,
+                ));
+                groups
+            }
+            _ => {
+                let run: Entry = if self.any_running() {
+                    ("Stop all", "stop", "Stop all", Do(Self::toggle_all))
+                } else {
+                    ("Start all", "play", "Start all", Do(Self::toggle_all))
+                };
+                vec![
+                    self.pictures(
+                        "Radio",
+                        vec![
+                            RADIOS,
+                            run,
+                            ("Bandwidth", "spec", "Bandwidth", List("Bandwidth")),
+                            (
+                                "Calibrate",
+                                "dsp",
+                                "Calibrate",
+                                Do(|s| s.open_settings("Radios")),
+                            ),
+                        ],
+                        cx,
+                    ),
+                    self.pictures(
+                        "Frequency",
+                        vec![
+                            (
+                                "Previous",
+                                "prev",
+                                "Previous",
+                                Do(|s| {
+                                    if let Some(hz) = s.history.first().copied() {
+                                        s.jump(hz);
+                                    }
+                                }),
+                            ),
+                            ("History", "hist", "History", List("History")),
+                        ],
+                        cx,
+                    ),
+                    self.pictures("Receiver", vec![NEW], cx),
+                    self.steps(cx),
+                    self.pictures(
+                        "Lock",
+                        vec![
+                            (
+                                "Frequency",
+                                "lock",
+                                "Frequency lock",
+                                Switch("Frequency lock"),
+                            ),
+                            ("Center", "center", "Center", Switch("Center lock")),
+                        ],
+                        cx,
+                    ),
+                    self.pictures("Record", vec![AUDIO, SPECTRUM], cx),
+                    self.pictures(
+                        "Extras",
+                        vec![("Screenshot", "shot", "Screenshot", Nothing)],
+                        cx,
+                    ),
+                ]
+            }
+        }
+    }
+
+    fn satellite_ribbon(&self, cx: &mut Context<Self>) -> Vec<Stateful<Div>> {
+        match self.tab() {
+            "Passes" => vec![
+                self.choices(
+                    "Hours ahead",
+                    "Hours ahead",
+                    &["2 h", "4 h", "3 h", "6 h"],
+                    cx,
+                ),
+                self.choices(
+                    "Lowest pass",
+                    "Lowest pass",
+                    &["0°", "20°", "10°", "40°"],
+                    cx,
+                ),
+                self.choices(
+                    "Satellites shown",
+                    "Satellites shown",
+                    &["All", "Amateur", "Weather"],
+                    cx,
+                ),
+                self.pictures(
+                    "Remind",
+                    vec![(
+                        "Reminder",
+                        "bell",
+                        "Reminder",
+                        List("Remind me before a pass"),
+                    )],
+                    cx,
+                ),
+                self.pictures(
+                    "Station",
+                    vec![(
+                        "My location",
+                        "home",
+                        "My location",
+                        Do(|s| s.open_settings("Station")),
+                    )],
+                    cx,
+                ),
+            ],
+            "Recording" => vec![
+                self.pictures(
+                    "Passes",
+                    vec![("Automatic", "cal", "Automatic", Switch("Automatic"))],
+                    cx,
+                ),
+                self.pictures("Now", vec![AUDIO, SPECTRUM, BROWSE], cx),
+                self.pictures(
+                    "Decode",
+                    vec![("SSTV", "sstv", "SSTV", Do(|s| s.show(Screen::Sstv)))],
+                    cx,
+                ),
+            ],
+            "Data files" => vec![
+                self.pictures(
+                    "Satellite lists",
+                    vec![
+                        (
+                            "Amateur",
+                            "data",
+                            "Amateur",
+                            Switch("List of amateur satellites"),
+                        ),
+                        ("CubeSats", "data", "CubeSats", Switch("List of CubeSats")),
+                        (
+                            "Weather",
+                            "data",
+                            "Weather",
+                            Switch("List of weather satellites"),
+                        ),
+                        (
+                            "Stations",
+                            "data",
+                            "Stations",
+                            Switch("List of space stations"),
+                        ),
+                        ("New", "data", "New", Switch("List of new satellites")),
+                    ],
+                    cx,
+                ),
+                self.pictures(
+                    "Orbit data",
+                    vec![
+                        ("Update", "loop", "Update", Nothing),
+                        (
+                            "Options",
+                            "dsp",
+                            "Options",
+                            Do(|s| s.open_settings("Satellites")),
+                        ),
+                    ],
+                    cx,
+                ),
+            ],
+            _ => {
+                let satellites: Vec<_> = SATELLITES
+                    .iter()
+                    .enumerate()
+                    .map(|(i, satellite)| {
+                        self.large(
+                            satellite.name,
+                            icon("sat", 21.0, TEXT).into_any_element(),
+                            satellite.name,
+                            i == self.tracked,
+                        )
+                        .on_click(Self::act(cx, move |s| s.track(i)))
+                    })
+                    .collect();
+                vec![
+                    self.group(
+                        "Track satellite",
+                        row().items_stretch().gap(px(2.0)).children(satellites),
+                        cx,
+                    ),
+                    self.pictures(
+                        "Radio follows",
+                        vec![
+                            ("Doppler", "spec", "Doppler", Switch("Doppler")),
+                            ("Receive", "in", "Receive", Switch("Follow receive")),
+                            ("Send", "out", "Send", Switch("Follow send")),
+                        ],
+                        cx,
+                    ),
+                    self.pictures(
+                        "On the map",
+                        vec![
+                            ("Footprint", "foot", "Footprint", Switch("Footprint")),
+                            ("Sky plot", "dish", "Sky plot", Switch("Sky plot")),
+                            ("Names", "tag", "Names", Switch("Names")),
+                            ("Night", "moon", "Night", Switch("Night")),
+                        ],
+                        cx,
+                    ),
+                    self.pictures(
+                        "Show",
+                        vec![("Signal", "spec", "Signal", Switch("Signal"))],
+                        cx,
+                    ),
+                ]
+            }
+        }
+    }
+
+    fn logbook_ribbon(&self, cx: &mut Context<Self>) -> Vec<Stateful<Div>> {
+        match self.tab() {
+            "QSL cards" => vec![
+                self.choices(
+                    "Card state",
+                    "Card state",
+                    &["All", "Make card", "Sent", "Received"],
+                    cx,
+                ),
+                self.pictures(
+                    "Waiting cards",
+                    vec![
+                        ("Save all", "save", "Save all", Nothing),
+                        ("Print", "print", "Print", Nothing),
+                    ],
+                    cx,
+                ),
+                self.pictures(
+                    "Station",
+                    vec![(
+                        "My details",
+                        "home",
+                        "My details",
+                        Do(|s| s.open_settings("Station")),
+                    )],
+                    cx,
+                ),
+            ],
+            "Import and sync" => vec![
+                self.pictures(
+                    "ADIF file",
+                    vec![
+                        ("Import", "in", "Import", Nothing),
+                        ("Export", "out", "Export", Nothing),
+                    ],
+                    cx,
+                ),
+                self.pictures(
+                    "Keep in sync",
+                    vec![
+                        ("Sync", "cloud", "Sync", Do(|s| s.open_settings("Sync"))),
+                        ("Backup", "data", "Backup", Nothing),
+                    ],
+                    cx,
+                ),
+            ],
+            _ => vec![
+                self.pictures(
+                    "Contacts",
+                    vec![
+                        ("New contact", "plus", "New contact", Do(|s| s.edit("Call"))),
+                        ("Delete", "trash", "Delete", Nothing),
+                    ],
+                    cx,
+                ),
+                self.choices("Band", "Band", &["All", "2 m", "70 cm"], cx),
+                self.choices(
+                    "Contact mode",
+                    "Contact mode",
+                    &["All", "FM", "SSB", "CW"],
+                    cx,
+                ),
+                self.pictures(
+                    "Show",
+                    vec![
+                        ("Card", "qsl", "Card", Switch("Card")),
+                        ("Contact map", "map", "Contact map", Switch("Contact map")),
+                    ],
+                    cx,
+                ),
+            ],
+        }
+    }
+}

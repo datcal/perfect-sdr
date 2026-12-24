@@ -1,0 +1,691 @@
+// SPDX-License-Identifier: MPL-2.0
+
+//! Runs a receiver: connection, tuning, demodulation, spectrum and audio.
+//!
+//! One [`Engine`] is one radio. Several can run at the same time, each with its own receiver, frequency and settings;
+//! they share nothing but the [`AudioOutput`], which plays them together.
+//!
+//! An interface sends commands through [`Engine`] and reads [`Status`] and the spectrum whenever it draws.
+
+mod audio;
+
+use std::collections::VecDeque;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
+use std::sync::mpsc::{
+    Receiver as MpscReceiver, RecvTimeoutError, Sender, SyncSender, TrySendError, channel,
+    sync_channel,
+};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
+
+pub use audio::{AudioOutput, AudioReceiver, Ear, Playback, Recording, Side};
+pub use perfect_sdr_dsp::Mode;
+pub use perfect_sdr_dsp::Window;
+use perfect_sdr_dsp::{AUDIO_RATE, Complex32, Demodulator, Spectrum};
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+pub use perfect_sdr_source::rtl_usb as usb;
+use perfect_sdr_source::{Control, SampleStream};
+pub use perfect_sdr_source::{Gain, ReceiverInfo};
+
+/// Sample rates that both the RTL2832U can produce exactly and the filters can divide evenly.
+pub const SAMPLE_RATES: [u32; 3] = [960_000, 1_920_000, 2_400_000];
+
+/// Usual number of levels in a [`SpectrumFrame`].
+pub const SPECTRUM_BINS: usize = 4096;
+const SPECTRUM_FPS: f32 = 25.0;
+/// Spectrum frames kept for an interface that is slow to fetch them.
+const SPECTRUM_QUEUE: usize = 50;
+/// After tuning, this much old signal is still on its way from the receiver.
+const SETTLE_TIME: Duration = Duration::from_millis(150);
+
+/// Below this part of the expected samples a connection counts as slow.
+const SLOW: f32 = 0.6;
+/// Some networks carry one connection at full speed and the next one at a fraction of it, for as long as it lasts.
+/// A slow connection is therefore replaced, but only this often in a row.
+const FRESH_STARTS: u32 = 5;
+
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
+pub enum Connection {
+    #[default]
+    Disconnected,
+    Connecting,
+    Connected,
+    /// Lost or refused; the next attempt follows by itself.
+    Retrying(String),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Settings {
+    /// Received frequency in Hz.
+    pub frequency: f64,
+    /// Middle of the received band in Hz.
+    pub center: f64,
+    pub sample_rate: u32,
+    pub mode: Mode,
+    pub gain: Gain,
+    pub squelch_db: Option<f32>,
+    /// 0 to 1.
+    pub volume: f32,
+    /// Levels in a [`SpectrumFrame`], a power of two. More separate close signals better, but follow slower.
+    pub bins: usize,
+    pub window: Window,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        let mut settings = Self {
+            frequency: 0.0,
+            center: 0.0,
+            sample_rate: SAMPLE_RATES[0],
+            mode: Mode::Wfm,
+            gain: Gain::Auto,
+            squelch_db: None,
+            volume: 0.5,
+            bins: SPECTRUM_BINS,
+            window: Window::default(),
+        };
+        settings.tune(100_000_000.0);
+        settings
+    }
+}
+
+impl Settings {
+    /// Changes the frequency and moves the band only if the channel would not fit into it.
+    fn tune(&mut self, frequency: f64) {
+        self.frequency = frequency.round().clamp(24e6, 1766e6);
+        let reach = self.sample_rate as f64 * 0.46 - self.mode.bandwidth() / 2.0;
+        if (self.frequency - self.center).abs() > reach {
+            // Not in the middle, where the receiver has a spike of its own.
+            // On the side that keeps more of the old band.
+            let side = if self.frequency > self.center {
+                -0.25
+            } else {
+                0.25
+            };
+            self.center = self.frequency + self.sample_rate as f64 * side;
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Status {
+    pub connection: Connection,
+    pub receiver: Option<ReceiverInfo>,
+    pub settings: Settings,
+    /// Strength of the received channel in dB relative to full scale.
+    pub level_db: f32,
+    pub squelch_open: bool,
+    /// Blocks of samples thrown away because this computer was too slow.
+    pub dropped: u64,
+    /// Part of the expected samples that arrived lately; 1 is normal. Well below 1 the network is too slow:
+    /// the sound breaks up and the picture lags behind the tuning.
+    pub delivery: f32,
+}
+
+/// One line of the waterfall.
+#[derive(Clone, Debug)]
+pub struct SpectrumFrame {
+    pub center: f64,
+    pub sample_rate: u32,
+    /// Level of each bin in dB, lowest frequency first.
+    pub levels: Vec<f32>,
+}
+
+/// Seconds with missing samples, more than good ones, after which a lower sample rate is tried.
+const SHORT_SECONDS: u32 = 3;
+
+/// Compares the samples that arrive with the sample rate.
+struct Delivery {
+    since: Instant,
+    samples: u64,
+}
+
+impl Delivery {
+    const PERIOD: Duration = Duration::from_secs(1);
+
+    fn new() -> Self {
+        Self {
+            since: Instant::now(),
+            samples: 0,
+        }
+    }
+
+    /// Returns the arrived part once per period.
+    fn update(&mut self, samples: usize, rate: u32) -> Option<f32> {
+        self.samples += samples as u64;
+        let elapsed = self.since.elapsed();
+        if elapsed < Self::PERIOD {
+            return None;
+        }
+        let part = self.samples as f64 / (rate as f64 * elapsed.as_secs_f64());
+        *self = Self::new();
+        Some(part as f32)
+    }
+}
+
+enum Command {
+    Connect(String),
+    Disconnect,
+    Frequency(f64),
+    Center(f64),
+    SampleRate(u32, bool),
+    Mode(Mode),
+    Gain(Gain),
+    Squelch(Option<f32>),
+    Volume(f32),
+    Analysis(usize, Window),
+    Shutdown,
+}
+
+#[derive(Default)]
+struct Shared {
+    status: Mutex<Status>,
+    spectra: Mutex<VecDeque<SpectrumFrame>>,
+}
+
+/// Handle to a running engine. Dropping it closes the connection and stops the threads.
+pub struct Engine {
+    commands: Sender<Command>,
+    shared: Arc<Shared>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl Engine {
+    /// Starts an engine without a connection. Give the audio to an [`AudioOutput`].
+    pub fn start(settings: Settings) -> (Self, AudioReceiver) {
+        let (commands, inbox) = channel();
+        let (audio, audio_receiver) = rtrb::RingBuffer::new(AUDIO_RATE as usize);
+        let shared = Arc::new(Shared::default());
+        lock(&shared.status).settings = settings.clone();
+        let worker = Worker {
+            demod: demodulator(&settings),
+            spectrum: spectrum(&settings),
+            settings,
+            shared: shared.clone(),
+            audio,
+            samples_audio: Vec::new(),
+            session: None,
+            settle_until: Instant::now(),
+            delivery: Delivery::new(),
+            fresh_starts: FRESH_STARTS,
+            wanted: (0, false),
+            short: 0,
+        };
+        let thread = std::thread::Builder::new()
+            .name("sdr-dsp".into())
+            .spawn(move || worker.run(inbox))
+            .expect("thread");
+        (
+            Self {
+                commands,
+                shared,
+                thread: Some(thread),
+            },
+            audio_receiver,
+        )
+    }
+
+    /// Connects to `usb`, `usb:SERIAL` or an `rtl_tcp` server and keeps trying until [`Engine::disconnect`].
+    pub fn connect(&self, address: &str) {
+        self.send(Command::Connect(address.to_string()));
+    }
+
+    pub fn disconnect(&self) {
+        self.send(Command::Disconnect);
+    }
+
+    /// Receives this frequency (Hz) and moves the band if needed.
+    pub fn set_frequency(&self, hz: f64) {
+        self.send(Command::Frequency(hz));
+    }
+
+    /// Moves the band, keeping the received frequency inside it.
+    pub fn set_center(&self, hz: f64) {
+        self.send(Command::Center(hz));
+    }
+
+    /// One of [`SAMPLE_RATES`]; anything else is ignored. With `adapt`, a lower one is used when the network does not
+    /// carry it, until the next connection or another choice.
+    pub fn set_sample_rate(&self, rate: u32, adapt: bool) {
+        self.send(Command::SampleRate(rate, adapt));
+    }
+
+    pub fn set_mode(&self, mode: Mode) {
+        self.send(Command::Mode(mode));
+    }
+
+    pub fn set_gain(&self, gain: Gain) {
+        self.send(Command::Gain(gain));
+    }
+
+    pub fn set_squelch(&self, level_db: Option<f32>) {
+        self.send(Command::Squelch(level_db));
+    }
+
+    pub fn set_volume(&self, volume: f32) {
+        self.send(Command::Volume(volume));
+    }
+
+    /// How the spectrum is computed: number of levels (a power of two from 256 to 65536) and window.
+    pub fn set_analysis(&self, bins: usize, window: Window) {
+        self.send(Command::Analysis(bins, window));
+    }
+
+    pub fn status(&self) -> Status {
+        lock(&self.shared.status).clone()
+    }
+
+    /// The spectra since the last call, oldest first.
+    pub fn take_spectra(&self) -> Vec<SpectrumFrame> {
+        lock(&self.shared.spectra).drain(..).collect()
+    }
+
+    fn send(&self, command: Command) {
+        // Fails only if the worker panicked, and then there is nothing left to control.
+        let _ = self.commands.send(command);
+    }
+}
+
+impl Drop for Engine {
+    fn drop(&mut self) {
+        self.send(Command::Shutdown);
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn spectrum(settings: &Settings) -> Spectrum {
+    Spectrum::new(
+        settings.sample_rate,
+        settings.bins,
+        SPECTRUM_FPS,
+        settings.window,
+    )
+}
+
+fn demodulator(settings: &Settings) -> Demodulator {
+    let mut demod = Demodulator::new(settings.sample_rate, settings.mode);
+    demod.set_offset(settings.frequency - settings.center);
+    demod.set_squelch(settings.squelch_db);
+    demod
+}
+
+enum Event {
+    Connected(ReceiverInfo, Box<dyn Control>),
+    Samples(Vec<Complex32>),
+    Lost(String),
+}
+
+/// A connection with its own thread, which reconnects until `stop` is set.
+struct Session {
+    address: String,
+    events: MpscReceiver<Event>,
+    stop: Arc<AtomicBool>,
+    dropped: Arc<AtomicU64>,
+    control: Option<Box<dyn Control>>,
+}
+
+impl Session {
+    fn open(address: String) -> Self {
+        let server = address.clone();
+        // About a second of samples.
+        let (sender, events) = sync_channel(128);
+        let stop = Arc::new(AtomicBool::new(false));
+        let dropped = Arc::new(AtomicU64::new(0));
+        let (stop2, dropped2) = (stop.clone(), dropped.clone());
+        std::thread::Builder::new()
+            .name("sdr-receive".into())
+            .spawn(move || receive(&server, &sender, &stop2, &dropped2))
+            .expect("thread");
+        Self {
+            address,
+            events,
+            stop,
+            dropped,
+            control: None,
+        }
+    }
+}
+
+impl Drop for Session {
+    fn drop(&mut self) {
+        self.stop.store(true, Relaxed);
+        if let Some(control) = &mut self.control {
+            control.close();
+        }
+    }
+}
+
+fn receive(address: &str, events: &SyncSender<Event>, stop: &AtomicBool, dropped: &AtomicU64) {
+    while !stop.load(Relaxed) {
+        let error = match perfect_sdr_source::connect(address) {
+            Ok(mut receiver) => {
+                if events
+                    .send(Event::Connected(receiver.info, receiver.control))
+                    .is_err()
+                {
+                    return;
+                }
+                read_samples(receiver.stream.as_mut(), events, stop, dropped)
+            }
+            Err(e) => e.to_string(),
+        };
+        if stop.load(Relaxed) || events.send(Event::Lost(error)).is_err() {
+            return;
+        }
+        for _ in 0..20 {
+            std::thread::sleep(Duration::from_millis(100));
+            if stop.load(Relaxed) {
+                return;
+            }
+        }
+    }
+}
+
+fn read_samples(
+    stream: &mut dyn SampleStream,
+    events: &SyncSender<Event>,
+    stop: &AtomicBool,
+    dropped: &AtomicU64,
+) -> String {
+    loop {
+        let mut samples = Vec::new();
+        if let Err(e) = stream.read(&mut samples) {
+            return e.to_string();
+        }
+        if stop.load(Relaxed) {
+            return String::new();
+        }
+        match events.try_send(Event::Samples(samples)) {
+            Ok(()) => {}
+            Err(TrySendError::Full(_)) => {
+                dropped.fetch_add(1, Relaxed);
+            }
+            Err(TrySendError::Disconnected(_)) => return String::new(),
+        }
+    }
+}
+
+struct Worker {
+    settings: Settings,
+    shared: Arc<Shared>,
+    demod: Demodulator,
+    spectrum: Spectrum,
+    audio: rtrb::Producer<f32>,
+    samples_audio: Vec<f32>,
+    session: Option<Session>,
+    settle_until: Instant,
+    delivery: Delivery,
+    /// How often a slow connection may still be replaced.
+    fresh_starts: u32,
+    /// Chosen sample rate, and whether it may be lowered.
+    wanted: (u32, bool),
+    /// Counts seconds in which samples were missing.
+    short: u32,
+}
+
+impl Worker {
+    fn run(mut self, commands: MpscReceiver<Command>) {
+        loop {
+            // Without a session there is nothing to do but wait for a command.
+            let first = if self.session.is_some() {
+                None
+            } else {
+                Some(commands.recv())
+            };
+            let first = match first {
+                Some(Ok(command)) => Some(command),
+                Some(Err(_)) => return,
+                None => None,
+            };
+            let mut changed = false;
+            for command in first.into_iter().chain(commands.try_iter()) {
+                if matches!(command, Command::Shutdown) {
+                    return;
+                }
+                self.command(command);
+                changed = true;
+            }
+            if changed {
+                lock(&self.shared.status).settings = self.settings.clone();
+            }
+            let Some(session) = &self.session else {
+                continue;
+            };
+            match session.events.recv_timeout(Duration::from_millis(20)) {
+                Ok(event) => self.event(event),
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => self.session = None,
+            }
+        }
+    }
+
+    fn command(&mut self, command: Command) {
+        let before = self.settings.clone();
+        match command {
+            Command::Connect(address) => {
+                self.fresh_starts = FRESH_STARTS;
+                if self.wanted.0 != 0 {
+                    self.settings.sample_rate = self.wanted.0;
+                    self.settings.tune(self.settings.frequency);
+                }
+                self.open(address);
+            }
+            Command::Disconnect => {
+                self.session = None;
+                self.set_connection(Connection::Disconnected);
+            }
+            Command::Frequency(hz) => self.settings.tune(hz),
+            Command::Center(hz) => {
+                self.settings.center = hz.round().clamp(24e6, 1766e6);
+                let reach =
+                    self.settings.sample_rate as f64 * 0.46 - self.settings.mode.bandwidth() / 2.0;
+                let center = self.settings.center;
+                self.settings.frequency = self
+                    .settings
+                    .frequency
+                    .clamp(center - reach, center + reach);
+            }
+            Command::SampleRate(rate, adapt) => {
+                if SAMPLE_RATES.contains(&rate) && self.wanted != (rate, adapt) {
+                    self.wanted = (rate, adapt);
+                    self.short = 0;
+                    self.settings.sample_rate = rate;
+                    self.settings.tune(self.settings.frequency);
+                }
+            }
+            Command::Mode(mode) => {
+                self.settings.mode = mode;
+                self.settings.tune(self.settings.frequency);
+            }
+            Command::Gain(gain) => self.settings.gain = gain,
+            Command::Squelch(level) => self.settings.squelch_db = level,
+            Command::Volume(volume) => self.settings.volume = volume.clamp(0.0, 1.0),
+            Command::Analysis(bins, window)
+                if bins.is_power_of_two() && (256..=65536).contains(&bins) =>
+            {
+                (self.settings.bins, self.settings.window) = (bins, window)
+            }
+            Command::Analysis(..) => {}
+            Command::Shutdown => {}
+        }
+        self.apply(&before);
+    }
+
+    fn open(&mut self, address: String) {
+        // Close the old connection first: the server accepts only one.
+        self.session = None;
+        self.session = Some(Session::open(address));
+        self.set_connection(Connection::Connecting);
+    }
+
+    /// Replaces a slow connection by a new one, see [`FRESH_STARTS`].
+    fn check_delivery(&mut self, delivery: f32) {
+        if delivery >= SLOW {
+            self.fresh_starts = FRESH_STARTS;
+        } else if self.fresh_starts > 0
+            && let Some(address) = self.session.as_ref().map(|s| s.address.clone())
+        {
+            self.fresh_starts -= 1;
+            self.open(address);
+            return;
+        }
+        // One bad second can be made up for in the next one.
+        self.short = if delivery < 0.93 {
+            self.short + 1
+        } else {
+            self.short.saturating_sub(1)
+        };
+        let lower = SAMPLE_RATES
+            .into_iter()
+            .rfind(|r| *r < self.settings.sample_rate);
+        if self.short >= SHORT_SECONDS
+            && self.wanted.1
+            && let Some(rate) = lower
+        {
+            self.short = 0;
+            self.fresh_starts = FRESH_STARTS;
+            let before = self.settings.clone();
+            self.settings.sample_rate = rate;
+            self.settings.tune(self.settings.frequency);
+            self.apply(&before);
+            lock(&self.shared.status).settings = self.settings.clone();
+        }
+    }
+
+    /// Passes the differences on to the receiver and the signal processing.
+    fn apply(&mut self, before: &Settings) {
+        let new = &self.settings;
+        let rate_changed = new.sample_rate != before.sample_rate;
+        let center_changed = new.center != before.center;
+        if rate_changed || new.mode != before.mode {
+            self.demod = demodulator(new);
+        } else {
+            self.demod.set_offset(new.frequency - new.center);
+            self.demod.set_squelch(new.squelch_db);
+        }
+        if rate_changed {
+            self.delivery = Delivery::new();
+        }
+        if rate_changed || (new.bins, new.window) != (before.bins, before.window) {
+            self.spectrum = spectrum(new);
+        }
+        if rate_changed || center_changed {
+            self.spectrum.reset();
+            self.settle_until = Instant::now() + SETTLE_TIME;
+        }
+        let Some(control) = self.session.as_mut().and_then(|s| s.control.as_mut()) else {
+            return;
+        };
+        // A failed write also ends the reading thread, which reports the reason and reconnects.
+        if rate_changed {
+            let _ = control.set_sample_rate(new.sample_rate);
+        }
+        if rate_changed || center_changed {
+            let _ = control.set_frequency(new.center as u64);
+        }
+        if new.gain != before.gain {
+            let _ = control.set_gain(new.gain);
+        }
+    }
+
+    fn event(&mut self, event: Event) {
+        match event {
+            Event::Connected(info, mut control) => {
+                let _ = control.set_sample_rate(self.settings.sample_rate);
+                let _ = control.set_frequency(self.settings.center as u64);
+                let _ = control.set_gain(self.settings.gain);
+                self.settle_until = Instant::now() + SETTLE_TIME;
+                if let Some(session) = &mut self.session {
+                    session.control = Some(control);
+                }
+                self.delivery = Delivery::new();
+                let mut status = lock(&self.shared.status);
+                status.receiver = Some(info);
+                status.delivery = 1.0;
+                drop(status);
+                self.set_connection(Connection::Connected);
+            }
+            Event::Lost(reason) => {
+                if let Some(session) = &mut self.session {
+                    session.control = None;
+                }
+                self.set_connection(Connection::Retrying(reason));
+            }
+            Event::Samples(samples) => self.samples(&samples),
+        }
+    }
+
+    fn samples(&mut self, samples: &[Complex32]) {
+        self.samples_audio.clear();
+        self.demod.process(samples, &mut self.samples_audio);
+        let settling = Instant::now() < self.settle_until;
+        // A perceived loudness that follows the slider evenly.
+        let volume = if settling {
+            0.0
+        } else {
+            self.settings.volume * self.settings.volume
+        };
+        for sample in &self.samples_audio {
+            // Full means nobody is listening; then the audio is not needed either.
+            let _ = self.audio.push((sample * volume).clamp(-1.0, 1.0));
+        }
+        if !settling {
+            let (center, sample_rate) = (self.settings.center, self.settings.sample_rate);
+            self.spectrum.process(samples, |levels| {
+                let mut queue = lock(&self.shared.spectra);
+                if queue.len() == SPECTRUM_QUEUE {
+                    queue.pop_front();
+                }
+                queue.push_back(SpectrumFrame {
+                    center,
+                    sample_rate,
+                    levels,
+                });
+            });
+        }
+        let delivery = self
+            .delivery
+            .update(samples.len(), self.settings.sample_rate);
+        let state = self.demod.state();
+        let mut status = lock(&self.shared.status);
+        status.level_db = state.level_db;
+        status.squelch_open = state.open;
+        status.delivery = delivery.unwrap_or(status.delivery);
+        status.dropped = self.session.as_ref().map_or(0, |s| s.dropped.load(Relaxed));
+        drop(status);
+        if let Some(delivery) = delivery {
+            self.check_delivery(delivery);
+        }
+    }
+
+    fn set_connection(&mut self, connection: Connection) {
+        lock(&self.shared.status).connection = connection;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tuning_moves_the_band_only_when_needed() {
+        let mut s = Settings::default();
+        assert_eq!(s.center, 99_760_000.0);
+        s.tune(99_500_000.0);
+        assert_eq!(s.center, 99_760_000.0);
+        s.tune(145_500_000.0);
+        assert_eq!(s.center, 145_260_000.0);
+        // Downwards the frequency is in the lower half.
+        s.tune(100_000_000.0);
+        assert_eq!(s.center, 100_240_000.0);
+        s.tune(5.0);
+        assert_eq!(s.frequency, 24_000_000.0);
+    }
+}

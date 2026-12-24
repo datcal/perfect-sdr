@@ -1,0 +1,25 @@
+[package]
+name = "perfect-sdr"
+description = "Perfect SDR, the desktop app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+gpui.workspace = true
+gpui_platform.workspace = true
+base64.workspace = true
+hyper.workspace = true
+hyper-util.workspace = true
+image.workspace = true
+perfect-sdr-dsp.workspace = true
+perfect-sdr-engine.workspace = true
+perfect-sdr-source.workspace = true
+rmcp.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+gpui_platform = { workspace = true, features = ["wayland", "x11"] }
+gpui_renderer_wgpu.workspace = true

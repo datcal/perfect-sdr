@@ -1,0 +1,16 @@
+[package]
+name = "perfect-sdr-source"
+description = "Receivers for Perfect SDR. RTL-SDR on USB and rtl_tcp over the network."
+version.workspace = true
+edition.workspace = true
+# The files under src/rtl_usb that say so are Apache-2.0.
+license = "MPL-2.0 AND Apache-2.0"
+publish.workspace = true
+
+[dependencies]
+dns-lookup.workspace = true
+num-complex.workspace = true
+
+# iOS gives apps no access to USB devices.
+[target.'cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))'.dependencies]
+nusb.workspace = true

@@ -1,0 +1,11 @@
+[package]
+name = "perfect-sdr-dsp"
+description = "Signal processing for Perfect SDR: filters, demodulators, spectrum. No I/O."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+num-complex.workspace = true
+rustfft.workspace = true

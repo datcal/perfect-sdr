@@ -1,0 +1,568 @@
+// SPDX-License-Identifier: MPL-2.0
+
+//! What lies above the main screen: the Radios and Settings windows, the menu of the spectrum and the explanations.
+
+use gpui::{
+    Context, Div, MouseButton, MouseDownEvent, Pixels, Point, SharedString, Stateful, Window, div,
+    prelude::*, px, rgb, rgba,
+};
+
+use perfect_sdr_engine::usb;
+
+use crate::help;
+use crate::mcp;
+use crate::screen::mhz;
+use crate::station::*;
+use crate::theme::*;
+
+enum Item {
+    Text(&'static str),
+    Check,
+    Options,
+    Info(&'static str),
+}
+
+pub const PAGES: [&str; 11] = [
+    "Station",
+    "Radios",
+    "Audio",
+    "Display",
+    "Satellites",
+    "Recording",
+    "Transmit",
+    "Sync",
+    "Keyboard",
+    "Control",
+    "Help",
+];
+
+fn items(page: &str, keep_in: &str) -> Vec<(&'static str, Item)> {
+    use Item::*;
+    match page {
+        "Station" => vec![
+            ("Callsign", Text("YOURCALL")),
+            ("Grid locator", Text("")),
+            ("Height, m", Text("")),
+        ],
+        "Radios" => vec![
+            ("Reconnect by itself", Check),
+            ("Start with the program", Check),
+            ("Correction, ppm", Text("")),
+        ],
+        "Audio" => vec![
+            ("Speaker", Options),
+            ("Microphone", Options),
+            ("Delay", Options),
+            ("Lower sound while sending", Check),
+        ],
+        "Display" => vec![
+            ("Waterfall colors", Options),
+            ("Peak hold", Check),
+            ("Signal names", Check),
+        ],
+        "Satellites" => vec![
+            ("Orbit data", Options),
+            ("Lowest pass", Options),
+            ("Remind me before a pass", Options),
+        ],
+        "Recording" => {
+            vec![
+                ("Folder", Text("")),
+                ("Audio format", Options),
+                ("Record every pass", Check),
+            ]
+        }
+        "Transmit" => vec![
+            ("Longest transmission", Options),
+            ("Only inside ham bands", Check),
+        ],
+        "Sync" => {
+            let mut items = vec![("Keep data in", Options)];
+            if keep_in == "My server" {
+                items.push(("Server address", Text("")));
+            }
+            if keep_in != "This device" {
+                items.extend([("Sync logbook", Check), ("Sync settings", Check)]);
+            }
+            items
+        }
+        "Keyboard" => vec![
+            ("Tune up or down", Info("Arrow up, arrow down")),
+            ("Next receiver", Info("Tab")),
+            ("Mute", Info("M")),
+            ("Start or stop", Info("Space")),
+            ("Log contact", Info("Ctrl L")),
+        ],
+        "Control" => vec![
+            ("Control through MCP", Check),
+            ("Address for MCP", Info(mcp::ADDRESS)),
+        ],
+        _ => vec![("Show info buttons", Check)],
+    }
+}
+
+const COLORS: [&str; 8] = [
+    "Thermal", "Green", "Gray", "Classic", "Ice", "Plasma", "Viridis", "Rainbow",
+];
+
+impl Station {
+    /// Covers the screen; a click beside the window on top closes it.
+    fn cover(id: &'static str, cx: &mut Context<Self>, dismiss: fn(&mut Self)) -> Stateful<Div> {
+        let press =
+            move |this: &mut Self, _: &MouseDownEvent, _: &mut Window, cx: &mut Context<Self>| {
+                dismiss(this);
+                cx.notify();
+            };
+        div()
+            .id(id)
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+            .occlude()
+            .on_mouse_down(MouseButton::Left, cx.listener(press))
+            .on_mouse_down(MouseButton::Right, cx.listener(press))
+    }
+
+    pub fn dialog_window(&self, dialog: Dialog, cx: &mut Context<Self>) -> Stateful<Div> {
+        let (title, height, content) = match dialog {
+            Dialog::Radios => ("Radios", None, self.radio_list(cx).flex_none()),
+            Dialog::Settings => (
+                "Settings",
+                Some(px(470.0)),
+                self.settings(cx).flex_1().min_h_0(),
+            ),
+        };
+        let window = column()
+            .id("dialog")
+            .occlude()
+            .w(px(700.0))
+            // As high as its rows, unless the content changes while it is open.
+            .when_some(height, |d, h| d.h(h))
+            .bg(rgb(PANEL))
+            .border_1()
+            .border_color(rgb(0x000000))
+            .shadow_lg()
+            .child(
+                row()
+                    .flex_none()
+                    .justify_between()
+                    .h(px(32.0))
+                    .pl(px(14.0))
+                    .pr(px(4.0))
+                    .bg(rgb(HEAD))
+                    .child(self.title(title, title, cx))
+                    .child(close("close dialog").on_click(Self::act(cx, |s| s.dialog = None))),
+            )
+            .child(content)
+            // A click inside must not reach the cover.
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation());
+        Self::cover("dialog cover", cx, |s| {
+            s.dialog = None;
+            s.editing = None;
+        })
+        .flex()
+        .items_center()
+        .justify_center()
+        .bg(rgba(0x0000008c))
+        .child(window)
+    }
+
+    fn radio_list(&self, cx: &mut Context<Self>) -> Div {
+        let line = |color: Option<u32>, cells: [Div; 5]| {
+            let [name, connection, range, can, action] = cells;
+            row()
+                .w_full()
+                .whitespace_nowrap()
+                .child(
+                    row()
+                        .w(px(26.0))
+                        .flex_none()
+                        .children(color.map(|c| square(c, 10.0))),
+                )
+                .child(name.w(px(134.0)))
+                .child(connection.w(px(176.0)))
+                .child(range.w(px(124.0)))
+                .child(can.flex_1())
+                .child(action.w(px(96.0)))
+        };
+        let text = |t: &'static str| div().child(t);
+        let head = line(
+            None,
+            [
+                text("Radio"),
+                text("Connection"),
+                text("Range"),
+                text("Can"),
+                div(),
+            ],
+        );
+        let button = |id: (&'static str, usize), on: bool| {
+            button(id, if on { "Disconnect" } else { "Connect" }, on).w_full()
+        };
+        let bordered = |line: Div| line.h(px(38.0)).border_t_1().border_color(rgb(LINE));
+
+        let is_usb = |i: usize| usb::is_address(self.address(i));
+        let used =
+            |stick: &usb::Stick| (0..ADDRESSES.len()).any(|i| self.address(i) == stick.address);
+        let new_sticks = self.sticks.iter().filter(|s| !used(s)).enumerate();
+        let mut rows: Vec<Div> = new_sticks
+            .map(|(i, stick)| {
+                let address = stick.address.clone();
+                let action = button(("stick", i), false)
+                    .on_click(Self::act(cx, move |s| s.connect_address(&address)));
+                bordered(line(
+                    Some(0x4a4a4a),
+                    [
+                        div()
+                            .truncate()
+                            .child(stick.name.clone())
+                            .font_weight(MEDIUM),
+                        text("USB"),
+                        text(DEVICES[0].range),
+                        text(DEVICES[0].can),
+                        div().child(action),
+                    ],
+                ))
+            })
+            .collect();
+
+        let mut order: Vec<usize> = (0..DEVICES.len())
+            // Of the network radios without an address, only the first is offered.
+            .filter(|i| {
+                let empty = |d: usize| self.radio(d).is_none() && self.address(d).is_empty();
+                *i >= ADDRESSES.len() || !empty(*i) || (0..*i).all(|d| !empty(d))
+            })
+            .collect();
+        order.sort_by_key(|i| !is_usb(*i));
+        rows.extend(order.into_iter().map(|i| {
+            let (device, radio) = (&DEVICES[i], self.radio(i));
+            let stick = self.sticks.iter().find(|s| s.address == self.address(i));
+            let name = match (is_usb(i), radio) {
+                (true, Some(radio)) => radio.name(),
+                (true, None) => stick.map_or("RTL-SDR stick".into(), |s| s.name.clone()),
+                _ => device.name.into(),
+            };
+            let connection = match (device.sample, radio) {
+                (Some(_), _) => text("Sample signals"),
+                _ if is_usb(i) && stick.is_some() => text("USB"),
+                _ if is_usb(i) => text("USB, not plugged in"),
+                (None, Some(_)) => div().truncate().child(self.address(i).to_string()),
+                (None, None) => div()
+                    .pr(px(12.0))
+                    .child(self.field(ADDRESSES[i], "host:port", cx)),
+            };
+            let on = radio.is_some();
+            let action = button(("connect", i), on).on_click(Self::act(cx, move |s| {
+                if on { s.disconnect(i) } else { s.connect(i) }
+            }));
+            let range = radio
+                .and_then(Radio::range)
+                .map_or(device.range.to_string(), |(lowest, highest)| {
+                    format!("{:.0} to {:.0} MHz", lowest / 1e6, highest / 1e6)
+                });
+            bordered(line(
+                Some(radio.map_or(0x4a4a4a, |r| r.color)),
+                [
+                    div().truncate().child(name).font_weight(MEDIUM),
+                    connection,
+                    div().child(range),
+                    text(device.can),
+                    div().child(action),
+                ],
+            ))
+        }));
+        column()
+            .px(px(14.0))
+            .py(px(12.0))
+            .gap(px(12.0))
+            .child(column().child(head.h(px(26.0)).text_color(rgb(DIM))).children(rows))
+            .child(dim(
+                "Connect up to four radios. Each one gets its own spectrum, and any receiver can listen on any of them. \
+                 Radios on USB or with an address are real. The others show made-up signals.",
+            ))
+    }
+
+    fn settings(&self, cx: &mut Context<Self>) -> Div {
+        let pages = PAGES.map(|page| {
+            row()
+                .id(page)
+                .h(px(30.0))
+                .px(px(11.0))
+                .rounded(px(2.0))
+                .cursor_pointer()
+                .when(page == self.page, |d| d.bg(rgb(0x484848)))
+                .when(page != self.page, |d| d.hover(|d| d.bg(rgb(0x303030))))
+                .child(page)
+                .on_click(Self::act(cx, move |s| s.page = page))
+        });
+        let keep_in = self
+            .options
+            .get("Keep data in")
+            .copied()
+            .unwrap_or("This device");
+        let rows: Vec<_> = items(self.page, keep_in)
+            .into_iter()
+            .map(|(name, item)| {
+                let control = match item {
+                    Item::Text(empty) => div().w(px(230.0)).child(self.field(name, empty, cx)),
+                    Item::Check => div().child(
+                        checkbox(name, self.is_on(name))
+                            .on_click(Self::act(cx, move |s| s.toggle(name))),
+                    ),
+                    Item::Info(text) => div().text_color(rgb(VALUE)).child(text),
+                    Item::Options => {
+                        let key = if name == "Waterfall colors" {
+                            "Colors"
+                        } else {
+                            name
+                        };
+                        let chosen = self.option(key);
+                        let buttons: Vec<_> = Self::entries(key)
+                            .iter()
+                            .map(|&option| {
+                                button(option, option, chosen == option)
+                                    .on_click(Self::act(cx, move |s| s.set_option(key, option)))
+                            })
+                            .collect();
+                        row().gap(px(5.0)).children(buttons)
+                    }
+                };
+                row()
+                    .id(SharedString::from(format!("row {name}")))
+                    .min_h(px(40.0))
+                    .py(px(3.0))
+                    .gap(px(12.0))
+                    .border_b_1()
+                    .border_color(rgb(0x2c2c2c))
+                    .child(self.label(name, name, cx).flex_1())
+                    .child(control)
+            })
+            .collect();
+        let note = match (self.page, keep_in) {
+            ("Help", _) => "Info buttons are off by default.",
+            ("Display" | "Keyboard", _) => "",
+            ("Control", _) => {
+                "Lets Claude and other assistants on this computer use everything in the app. \
+                 Only you can allow transmitting."
+            }
+            ("Sync", "This device") => "Everything stays on this device.",
+            ("Sync", "My server") => {
+                "Works offline and catches up later. Preview, nothing is copied yet."
+            }
+            ("Sync", _) => {
+                "Keeps one encrypted file in your own Drive. Preview, nothing is copied yet."
+            }
+            _ => "Preview. These settings are not used or kept yet.",
+        };
+        row()
+            .items_stretch()
+            .child(
+                column()
+                    .flex_none()
+                    .w(px(132.0))
+                    .p(px(8.0))
+                    .gap(px(2.0))
+                    .border_r_1()
+                    .border_color(rgb(LINE))
+                    .children(pages),
+            )
+            .child(
+                column()
+                    .flex_1()
+                    .min_w_0()
+                    .px(px(16.0))
+                    .py(px(8.0))
+                    .children(rows)
+                    .when(!note.is_empty(), |d| d.child(dim(note).pt(px(10.0)))),
+            )
+    }
+
+    /// Keeps something of this size inside the window.
+    fn inside(
+        position: Point<Pixels>,
+        width: f32,
+        height: f32,
+        window: &Window,
+    ) -> (Pixels, Pixels) {
+        let area = window.viewport_size();
+        let fit =
+            |at: Pixels, length: f32, whole: Pixels| at.min(whole - px(length + 8.0)).max(px(8.0));
+        (
+            fit(position.x, width, area.width),
+            fit(position.y, height, area.height),
+        )
+    }
+
+    pub fn context_menu(
+        &self,
+        menu: Menu,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let Menu {
+            device,
+            frequency,
+            position,
+        } = menu;
+        let (x, y) = Self::inside(position, 200.0, 134.0, window);
+        let entry = |name: &'static str| flat(name, name).w_full();
+        let content = column()
+            .occlude()
+            .absolute()
+            .left(x)
+            .top(y)
+            .w(px(200.0))
+            .p(px(3.0))
+            .bg(rgb(BUTTON))
+            .border_1()
+            .border_color(rgb(0x000000))
+            .shadow_lg()
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(
+                row()
+                    .justify_between()
+                    .px(px(7.0))
+                    .py(px(4.0))
+                    .text_color(rgb(0xb8b8b8))
+                    .child(format!("{} MHz", mhz(frequency)))
+                    .children(self.info("Spectrum menu", cx)),
+            )
+            .child(
+                entry("Tune here")
+                    .on_click(Self::act(cx, move |s| s.tune_radio(device, frequency))),
+            )
+            .child(
+                entry("New receiver here")
+                    .on_click(Self::act(cx, move |s| s.add_receiver(device, frequency))),
+            )
+            .child(entry("Save to memories").on_click(Self::act(cx, move |s| {
+                s.tune_radio(device, frequency);
+                s.show(Screen::Receive);
+                s.on.insert("Memories");
+            })))
+            .child(entry("Log contact").on_click(Self::act(cx, move |s| {
+                s.tune_radio(device, frequency);
+                s.show(Screen::Logbook);
+                s.edit("Call");
+            })));
+        Self::cover("menu cover", cx, |s| s.menu = None).child(content)
+    }
+
+    /// The entries of a list, and which one is chosen.
+    /// What can be chosen for an option, everywhere in the app.
+    pub fn entries(name: &str) -> &'static [&'static str] {
+        match name {
+            "Speaker" => &["System default", "Headphones"],
+            "Microphone" => &["System default", "USB microphone"],
+            "Delay" => &["Low", "Normal", "Safe"],
+            "Orbit data" => &["Daily", "Weekly", "By hand"],
+            "Lowest pass" => &["0°", "10°", "20°", "40°"],
+            "Audio format" => &["WAV", "FLAC"],
+            "Longest transmission" => &["1 min", "3 min", "10 min"],
+            "Keep data in" => &["This device", "My server", "Google Drive"],
+            "AGC" => &["Off", "Fast", "Medium", "Slow"],
+            "Hours ahead" => &["2 h", "3 h", "4 h", "6 h"],
+            "Satellites shown" => &["All", "Amateur", "Weather"],
+            "Band" => &["All", "2 m", "70 cm"],
+            "Contact mode" => &["All", "FM", "SSB", "CW"],
+            "Card state" => &["All", "Make card", "Sent", "Received"],
+            "Bandwidth" => &["Automatic", "0.96 MHz", "1.92 MHz", "2.4 MHz"],
+            "Style" => &["Line", "Filled", "Colored"],
+            "Smoothing" => &["Off", "Low", "Medium", "High"],
+            "Level range" => &["60 dB", "90 dB", "120 dB"],
+            "Colors" => &COLORS,
+            "Speed" => &["Slow", "Normal", "Fast"],
+            "Resolution" => &["Low", "Medium", "High"],
+            "Window" => &["Hann", "Blackman-Harris", "Flat top"],
+            "Remind me before a pass" => &["Off", "2 min", "10 min"],
+            _ => &[],
+        }
+    }
+
+    pub fn list(&self, popup: Popup, window: &Window, cx: &mut Context<Self>) -> Stateful<Div> {
+        let name = popup.name;
+        let entry = |id: usize, label: SharedString, on: bool| {
+            flat(("entry", id), label)
+                .w_full()
+                .when(on, |d| d.bg(rgb(0x555555)))
+        };
+        let rows: Vec<_> = if name == "History" {
+            let tune = |(i, hz): (usize, &f64)| {
+                let hz = *hz;
+                entry(i, format!("{} MHz", mhz(hz)).into(), false)
+                    .on_click(Self::act(cx, move |s| s.jump(hz)))
+            };
+            self.history.iter().enumerate().map(tune).collect()
+        } else {
+            let chosen = self.option(name);
+            let choose = |(i, label): (usize, &&'static str)| {
+                let label = *label;
+                entry(i, label.into(), label == chosen)
+                    .on_click(Self::act(cx, move |s| s.set_option(name, label)))
+            };
+            Self::entries(name).iter().enumerate().map(choose).collect()
+        };
+        let rows = if rows.is_empty() {
+            vec![entry(0, "Nothing yet".into(), false).on_click(Self::act(cx, |_| {}))]
+        } else {
+            rows
+        };
+        let (x, y) = Self::inside(
+            popup.position,
+            150.0,
+            rows.len() as f32 * 24.0 + 8.0,
+            window,
+        );
+        let content = column()
+            .occlude()
+            .absolute()
+            .left(x)
+            .top(y)
+            .min_w(px(150.0))
+            .p(px(3.0))
+            .bg(rgb(BUTTON))
+            .border_1()
+            .border_color(rgb(0x000000))
+            .shadow_lg()
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .children(rows);
+        Self::cover("list cover", cx, |s| s.popup = None).child(content)
+    }
+
+    pub fn explanation(
+        &self,
+        (key, position): (&'static str, Point<Pixels>),
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let below = position.y < window.viewport_size().height - px(210.0);
+        let (x, _) = Self::inside(
+            position - gpui::point(px(28.0), px(0.0)),
+            300.0,
+            0.0,
+            window,
+        );
+        let card = column()
+            .absolute()
+            .left(x)
+            .w(px(300.0))
+            .px(px(13.0))
+            .pt(px(11.0))
+            .pb(px(13.0))
+            .gap(px(4.0))
+            .bg(rgb(0x383838))
+            .border_1()
+            .border_color(rgb(0x000000))
+            .shadow_lg()
+            .child(bold(help::title(key)))
+            .child(help::text(key));
+        let card = if below {
+            card.top(position.y + px(12.0))
+        } else {
+            card.bottom(window.viewport_size().height - position.y + px(12.0))
+        };
+        Self::cover("explanation cover", cx, |s| s.hint = None).child(card)
+    }
+}

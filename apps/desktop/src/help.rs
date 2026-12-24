@@ -1,0 +1,672 @@
+// SPDX-License-Identifier: MPL-2.0
+
+//! The texts of the info buttons.
+
+/// Title and explanation of every info button.
+const TEXTS: &[(&str, &str)] = &[
+    ("Home tab", "The tools you need most on this screen."),
+    (
+        "Satellites tab",
+        "Follow a satellite pass, decode its pictures and record it.",
+    ),
+    (
+        "Logbook tab",
+        "Your contacts, your QSL cards and where they are kept.",
+    ),
+    (
+        "Transmit tab",
+        "Everything needed to send. Transmitting stays locked until you allow it.",
+    ),
+    (
+        "View tab",
+        "What is shown on screen and how the spectrum looks.",
+    ),
+    (
+        "Stop all",
+        "Stops every connected radio at once. Receivers and settings are kept.",
+    ),
+    (
+        "Start all",
+        "Starts every connected radio again with the same settings.",
+    ),
+    (
+        "Radios",
+        "Connect or disconnect radios. Every connected radio gets its own spectrum and its own color.",
+    ),
+    (
+        "New RX",
+        "Adds another receiver on the current radio. Several receivers can listen inside the same spectrum at once.",
+    ),
+    (
+        "Receiver",
+        "A receiver picks one signal out of a radio's spectrum and turns it into sound.",
+    ),
+    (
+        "Mode",
+        "How the signal is turned into sound. NFM: ham and satellite voice. WFM: broadcast radio. AM: aircraft and broadcast. USB and LSB: voice on narrow bands. CW: Morse code.",
+    ),
+    (
+        "Step, kHz",
+        "How far the frequency moves per step. 12.5 suits most FM channels. Smaller steps suit SSB and Morse.",
+    ),
+    (
+        "Layout",
+        "How the radios share the screen. One shows only the radio of the selected receiver.",
+    ),
+    (
+        "Panels",
+        "Opens a panel on the right. Press the button again to close it.",
+    ),
+    (
+        "Record",
+        "Saves what you receive. Audio saves the sound. Spectrum saves the raw signal, so you can tune and decode it later.",
+    ),
+    (
+        "Memories",
+        "Your saved frequencies. Select one to tune to it.",
+    ),
+    (
+        "Satellites",
+        "Upcoming passes, where the satellite is now, and its frequencies.",
+    ),
+    (
+        "SSTV",
+        "Turns slow scan TV tones into pictures, line by line.",
+    ),
+    (
+        "Logbook",
+        "Your list of contacts, filled in from the radio when you log one.",
+    ),
+    ("Transmit", "Power, microphone and the transmit button."),
+    ("QSL cards", "Makes a card that confirms a contact."),
+    ("Audio", "Records the sound of the selected receiver."),
+    (
+        "Spectrum",
+        "Settings for the line graph above the waterfall.",
+    ),
+    (
+        "Record spectrum",
+        "Records the raw signal of the radio, so you can tune and decode it later. This takes a lot of disk space.",
+    ),
+    (
+        "Controls",
+        "Shows or hides the receiver controls on the left.",
+    ),
+    ("Receivers", "Shows or hides the table with all receivers."),
+    (
+        "Show",
+        "Parts of the window you can hide to give the spectrum more room.",
+    ),
+    (
+        "Waterfall colors",
+        "The colors used for weak to strong signals. Black is always the noise floor; the brightest color follows the strongest signals.",
+    ),
+    (
+        "Track",
+        "Follows the selected satellite and corrects the frequency while it moves.",
+    ),
+    ("Decode", "Tools that turn signals into pictures or text."),
+    ("Contacts", "Your logbook and the cards made from it."),
+    (
+        "Keep in sync",
+        "Where your logbook and settings are kept, and whether other devices share them.",
+    ),
+    ("Sync", "Choose where your logbook and settings are kept."),
+    (
+        "Frequency",
+        "The frequency of the selected receiver in Hz. Scroll over a digit, or click its upper or lower half, to change only that digit.",
+    ),
+    (
+        "Signal level",
+        "Strength of the selected signal. S9 is a strong signal. SNR is how far it stands above the noise. The white mark is the recent peak.",
+    ),
+    (
+        "Filter",
+        "The part of the spectrum you hear. Too narrow cuts the voice, too wide lets in noise and neighbors. You can also drag the filter edges in the spectrum.",
+    ),
+    (
+        "Volume",
+        "Loudness of this receiver only. Each receiver has its own volume.",
+    ),
+    (
+        "Squelch",
+        "Keeps the receiver silent until a signal is stronger than this level. Turn it to zero to hear everything.",
+    ),
+    (
+        "RF gain",
+        "Amplification inside the radio. Raise it until weak signals appear. If false signals show up everywhere, it is too high.",
+    ),
+    (
+        "AGC",
+        "How quickly the volume adapts when signal strength changes. Short suits Morse, long suits voice.",
+    ),
+    (
+        "Reduction",
+        "Removes steady hiss from the sound. High values can make voices sound hollow.",
+    ),
+    (
+        "Blanker",
+        "Removes short clicks, such as from engines or electric fences.",
+    ),
+    ("Notch", "Finds steady whistles and removes them."),
+    (
+        "Floor",
+        "Signals weaker than this level are drawn black. Raise it for a cleaner picture, lower it to find weak signals.",
+    ),
+    (
+        "Contrast",
+        "The distance between the darkest and the brightest color. A smaller number makes weak signals stand out.",
+    ),
+    (
+        "Spectrum window",
+        "Minus and plus change how much of the band you see. Stop pauses only this radio. Maximize shows only this radio. The cross disconnects it. Click in the spectrum to tune.",
+    ),
+    (
+        "Spectrum menu",
+        "Actions for the exact frequency you pointed at.",
+    ),
+    (
+        "Receivers table",
+        "All receivers of all radios. The color shows the radio. Select a row to control that receiver.",
+    ),
+    (
+        "Out",
+        "Which ear the receiver plays in: left, right or both. Useful for listening to two signals at once.",
+    ),
+    (
+        "Mute",
+        "Silences one receiver without stopping it. The cross closes the receiver.",
+    ),
+    (
+        "Sky plot",
+        "The sky seen from your station. The middle is straight up, the edge is the horizon. The line is the path of the pass, the dot is the satellite now.",
+    ),
+    (
+        "Tune to downlink",
+        "Tunes the selected receiver to the frequency the satellite sends on.",
+    ),
+    (
+        "Tracking",
+        "Corrects the frequency during the pass. A moving satellite sounds a little too high while it approaches and too low once it has passed.",
+    ),
+    ("Passes", "Coming passes over your station."),
+    (
+        "SSTV picture",
+        "The picture appears line by line while it is received. A full PD120 picture takes about two minutes.",
+    ),
+    (
+        "Picture mode",
+        "Auto recognizes the picture type by itself. Choose one by hand if the start of the picture was missed.",
+    ),
+    ("Saved pictures", "Pictures you received and kept."),
+    (
+        "New contact",
+        "Type the callsign and press Log. Time, band and mode are taken from the radio.",
+    ),
+    (
+        "Contact list",
+        "Your contacts, newest first. The last column shows the state of the QSL card.",
+    ),
+    (
+        "ADIF",
+        "The common file format for logbooks. Use it to move contacts to or from other programs.",
+    ),
+    (
+        "Card design",
+        "The background of the card. Your callsign and the contact details are added for you.",
+    ),
+    (
+        "Card details",
+        "What is printed on the card. It comes from the logbook entry.",
+    ),
+    (
+        "Card actions",
+        "Save the card as a picture, or mark it as sent so the logbook stays correct.",
+    ),
+    (
+        "Send through",
+        "The radio that transmits. It can be a different radio from the one you listen with.",
+    ),
+    (
+        "Allow transmitting",
+        "A safety lock. While it is off, nothing can be sent by accident.",
+    ),
+    (
+        "Transmit button",
+        "Starts and stops sending. It works only when transmitting is allowed and the frequency is inside a ham band.",
+    ),
+    (
+        "Power",
+        "Output power as a share of what the radio can give. Use only as much as you need.",
+    ),
+    (
+        "Mic gain",
+        "How strong your voice drives the transmitter. Too much sounds distorted.",
+    ),
+    ("Output", "The power being sent right now."),
+    ("Memory groups", "Shows only one kind of saved frequency."),
+    (
+        "Memory list",
+        "Select a row to tune to it. The mode is set as well.",
+    ),
+    (
+        "Save current frequency",
+        "Stores the frequency and mode of the selected receiver.",
+    ),
+    (
+        "Settings",
+        "Settings for the whole program. They apply to all radios.",
+    ),
+    (
+        "Callsign",
+        "Your ham radio callsign. It is used in the logbook and on QSL cards.",
+    ),
+    (
+        "Grid locator",
+        "Your position as a short code, such as JO62. Satellite passes are calculated for this place.",
+    ),
+    (
+        "Height, m",
+        "Height of your station above sea level. It makes satellite passes a little more exact.",
+    ),
+    ("Speaker", "Where the sound is played."),
+    ("Microphone", "The microphone used when you transmit."),
+    (
+        "Lower sound while sending",
+        "Turns the receivers down while you transmit, so your voice does not echo.",
+    ),
+    (
+        "Delay",
+        "Low reacts faster. Safe avoids gaps in the sound on slower computers.",
+    ),
+    (
+        "Peak hold",
+        "Draws a gray line at the strongest recent level, so short signals are not missed.",
+    ),
+    (
+        "Signal names",
+        "Writes the names of known signals above their peaks.",
+    ),
+    (
+        "Reconnect by itself",
+        "If a network or USB radio drops out, the program keeps trying to reach it.",
+    ),
+    (
+        "Start with the program",
+        "Starts all known radios when the program opens.",
+    ),
+    (
+        "Correction, ppm",
+        "Corrects a radio that is slightly off frequency. Tune to a station you know and adjust until it fits.",
+    ),
+    (
+        "Orbit data",
+        "How often satellite positions are refreshed from the internet. Old data makes pass times wrong.",
+    ),
+    (
+        "Lowest pass",
+        "Hides passes that stay below this height. Low passes are often blocked by houses and hills.",
+    ),
+    (
+        "Remind me before a pass",
+        "Shows a reminder before the satellite rises.",
+    ),
+    ("Folder", "Where recordings and pictures are saved."),
+    (
+        "Audio format",
+        "WAV is the simplest. FLAC is about half the size with the same quality.",
+    ),
+    (
+        "Record every pass",
+        "Records the audio of every tracked pass by itself.",
+    ),
+    (
+        "Longest transmission",
+        "Stops sending after this time, in case the button gets stuck.",
+    ),
+    (
+        "Only inside ham bands",
+        "Blocks transmitting outside ham bands. The rules differ by country and license, so you remain responsible.",
+    ),
+    (
+        "Keep data in",
+        "This device keeps everything here. My server uses a server you run. Google Drive uses your own Drive.",
+    ),
+    ("Server address", "The address of your own sync server."),
+    ("Sync logbook", "Shares your contacts between your devices."),
+    (
+        "Sync settings",
+        "Shares receivers, memories and settings between your devices.",
+    ),
+    ("Shortcuts", "Keys that work anywhere in the main window."),
+    (
+        "Receive tab",
+        "Daily listening: all connected radios, their receivers and controls.",
+    ),
+    ("SSTV tab", "Receives slow scan TV pictures and keeps them."),
+    ("Pass", "Tools for the selected pass."),
+    (
+        "Record pass",
+        "Ticked passes are recorded by themselves, from rise to set.",
+    ),
+    (
+        "Satellites shown",
+        "Shows all satellites, only amateur radio satellites, or only weather satellites.",
+    ),
+    ("Update", "Loads fresh satellite orbits from the internet."),
+    (
+        "Map",
+        "Where the satellite is now. The circle is the area that can hear it. The solid line is the next orbit, the dashed line is where it came from. The cross is your station, the dark part is night.",
+    ),
+    (
+        "Pass timeline",
+        "Each hill is one pass. A higher hill means a higher and better pass. Click a hill to select it.",
+    ),
+    (
+        "Frequencies",
+        "What this satellite sends and receives on. Select a row to tune to it.",
+    ),
+    (
+        "Import",
+        "Reads contacts from an ADIF file, the common format for logbooks.",
+    ),
+    (
+        "Export",
+        "Writes your contacts to an ADIF file, the common format for logbooks.",
+    ),
+    ("Band", "Shows only contacts on one band."),
+    ("Contact mode", "Shows only contacts made in one mode."),
+    (
+        "Card state",
+        "Shows only contacts whose QSL card is in this state.",
+    ),
+    (
+        "Contact map",
+        "Where your contacts were, by their grid locator. The bright line is the selected contact.",
+    ),
+    (
+        "Selected contact",
+        "The contact you selected in the list, with its QSL card.",
+    ),
+    (
+        "Tune up or down",
+        "Moves the selected receiver by one step.",
+    ),
+    ("Next receiver", "Selects the next receiver in the table."),
+    (
+        "Start or stop",
+        "Starts or stops the radio of the selected receiver.",
+    ),
+    (
+        "Log contact",
+        "Opens the logbook with time, band and mode filled in.",
+    ),
+    (
+        "Control through MCP",
+        "Claude and other assistants can then see and use everything in this app. Only programs on this computer can connect.",
+    ),
+    (
+        "Address for MCP",
+        "Enter this in the assistant. In Claude Code: claude mcp add --transport http perfect-sdr and then the address.",
+    ),
+    (
+        "Show info buttons",
+        "Puts a small i next to every menu and setting. Press it to read what it does. Turn this off once you know your way around.",
+    ),
+    (
+        "Tune",
+        "Moves the frequency down or up by one step. Press the step to change its size.",
+    ),
+    (
+        "More controls",
+        "Opens filter, volume, squelch, gain, noise and waterfall settings for the selected receiver.",
+    ),
+    ("More", "All other parts of the program."),
+    (
+        "Layout tab",
+        "How the radios share the screen, and ready-made arrangements.",
+    ),
+    ("Receivers tab", "Add, close, mute and select receivers."),
+    (
+        "Recording tab",
+        "Record sound or raw signal, and play it back.",
+    ),
+    (
+        "Bands tab",
+        "Jump to a ham band or a well-known service with one click.",
+    ),
+    ("Memories tab", "Your saved frequencies as buttons."),
+    (
+        "Passes tab",
+        "Which passes are listed, and when you are reminded.",
+    ),
+    (
+        "Data files tab",
+        "Where the satellites and their orbits come from.",
+    ),
+    (
+        "QSL cards tab",
+        "Find contacts that still need a card and print them.",
+    ),
+    (
+        "Import and sync tab",
+        "Move contacts between programs and devices.",
+    ),
+    ("Radio", "Connects, starts and sets up your radios."),
+    (
+        "Bandwidth",
+        "How much of the band the radio receives at once. More shows more neighbors, but needs a faster network. Automatic takes as much as the network carries.",
+    ),
+    (
+        "Calibrate",
+        "Corrects a radio that is slightly off frequency.",
+    ),
+    ("Previous", "Goes back to the frequency you had before."),
+    ("History", "The last frequencies you tuned to."),
+    (
+        "Frequency lock",
+        "Protects the frequency, so a stray click does not change it.",
+    ),
+    ("Lock", "Protects settings against stray clicks."),
+    (
+        "Center",
+        "Keeps the spectrum where it is when you move along the band.",
+    ),
+    ("Screenshot", "Saves a picture of the window."),
+    ("Extras", "Small helpers."),
+    (
+        "Browse",
+        "Opens the folder with your recordings and pictures.",
+    ),
+    (
+        "Band plan",
+        "Shows above the frequencies what each part of the band is used for.",
+    ),
+    (
+        "Smoothing",
+        "Makes the spectrum line calmer. High values react more slowly.",
+    ),
+    (
+        "Persistence",
+        "Leaves a trace of the last seconds. Places where a signal often is glow brighter.",
+    ),
+    (
+        "Style",
+        "How the spectrum is drawn: a line, a filled area, or in the colors of the waterfall.",
+    ),
+    (
+        "3D view",
+        "Shows the waterfall as a landscape. The newest signals are in front, strong ones are hills.",
+    ),
+    (
+        "Level range",
+        "How many decibels the spectrum shows from bottom to top.",
+    ),
+    (
+        "Colors",
+        "The colors used for weak to strong signals. Black is always the noise floor; the brightest color follows the strongest signals.",
+    ),
+    ("Speed", "How fast the waterfall moves down."),
+    (
+        "Resolution",
+        "How fine the details are. High separates close signals, but short signals get blurred.",
+    ),
+    (
+        "Window",
+        "The math used to draw the spectrum. Blackman-Harris suits most signals.",
+    ),
+    ("Edges", "Bars around the spectrum."),
+    (
+        "Level scale",
+        "The color bar at the right shows which color stands for which level. Drag it up or down to change it.",
+    ),
+    (
+        "Navigator",
+        "The bar below the waterfall shows a wider part of the band. Drag in it to move along the band.",
+    ),
+    (
+        "Waterfall",
+        "Settings for the scrolling picture below the spectrum.",
+    ),
+    ("Arrange", "How several radios share the screen."),
+    ("Stacked", "One radio above the other."),
+    ("Side by side", "Radios next to each other."),
+    ("One", "Only the radio of the selected receiver."),
+    ("Grid", "Two radios per row."),
+    ("Ready-made", "Arrangements that suit a certain job."),
+    (
+        "Standard",
+        "Controls on the left and the receiver table below.",
+    ),
+    ("Spectrum only", "Hides everything except the spectrum."),
+    (
+        "With memories",
+        "Shows your saved frequencies on the right.",
+    ),
+    (
+        "Compare",
+        "Two radios side by side with the receiver table.",
+    ),
+    ("My layouts", "Arrangements you saved yourself."),
+    ("Save layout", "Saves the current arrangement under a name."),
+    ("Manage", "Add and close receivers."),
+    ("Copy", "Adds a receiver with the same frequency and mode."),
+    ("Close", "Closes the selected receiver."),
+    (
+        "Close others",
+        "Closes all receivers except the selected one.",
+    ),
+    ("Sound", "Which receivers you hear."),
+    ("Mute all", "Silences every receiver."),
+    ("Mute others", "You hear only the selected receiver."),
+    ("Unmute all", "You hear every receiver again."),
+    (
+        "Select receiver",
+        "Each button is one receiver with its frequency and mode.",
+    ),
+    (
+        "Play back",
+        "Plays recordings of the raw signal, as if they were live.",
+    ),
+    ("Open", "Opens a recording."),
+    ("Back 10 s", "Jumps back ten seconds."),
+    ("Play", "Starts playing the recording."),
+    ("Forward 10 s", "Jumps ahead ten seconds."),
+    ("Repeat", "Starts the recording again when it ends."),
+    ("By itself", "Recordings that start without you."),
+    ("Schedule", "Records at times you choose."),
+    (
+        "Amateur, MHz",
+        "Ham bands. The button tunes to a common calling frequency.",
+    ),
+    (
+        "Services, MHz",
+        "Well-known services outside the ham bands.",
+    ),
+    ("1 to 5", "Saved frequencies. Click one to tune to it."),
+    ("6 to 10", "Saved frequencies. Click one to tune to it."),
+    (
+        "11 to 15",
+        "Saved frequencies. Save here stores the current one.",
+    ),
+    ("All memories", "The full list of saved frequencies."),
+    ("List", "Shows the full list on the right."),
+    (
+        "Audio spectrum",
+        "What you hear, from low tones on the left to high tones on the right.",
+    ),
+    (
+        "Track satellite",
+        "The satellite that the map and the radio follow.",
+    ),
+    (
+        "Radio follows",
+        "What the radio does by itself during a pass.",
+    ),
+    (
+        "Doppler",
+        "Corrects the frequency while the satellite moves.",
+    ),
+    (
+        "Receive",
+        "Tunes the receiver to the satellite when a pass begins.",
+    ),
+    (
+        "Send",
+        "Sets the matching send frequency. It does not transmit.",
+    ),
+    ("On the map", "What the large map shows."),
+    ("Footprint", "The area that can hear the satellite now."),
+    ("Names", "Names of the other satellites."),
+    ("Night", "Darkens the part of the earth where it is night."),
+    (
+        "Signal",
+        "Shows the frequencies and the live signal below the map.",
+    ),
+    (
+        "Selected pass",
+        "The pass you selected in the table. Move the slider to see where the satellite will be.",
+    ),
+    ("Hours ahead", "How far ahead passes are listed."),
+    ("Remind", "Warns you before a pass begins."),
+    ("Reminder", "How long before a pass you are reminded."),
+    ("Station", "Your own details."),
+    ("My location", "Passes are calculated for this place."),
+    (
+        "My details",
+        "Your callsign and location, as printed on cards.",
+    ),
+    (
+        "Automatic",
+        "Records the ticked passes by itself, from rise to set.",
+    ),
+    ("Now", "Starts a recording right away."),
+    ("Satellite lists", "Which groups of satellites are loaded."),
+    ("Options", "How often orbits are updated, and more."),
+    ("Amateur", "Satellites for radio amateurs."),
+    ("CubeSats", "Small satellites, often from universities."),
+    ("Weather", "Satellites that send weather pictures."),
+    ("Stations", "Space stations."),
+    ("New", "Satellites launched recently."),
+    ("Pictures", "Pictures you received."),
+    ("Delete", "Deletes the selected contact after asking you."),
+    ("Card", "Shows the card of the selected contact."),
+    ("Waiting cards", "Contacts that still need a card."),
+    ("Save all", "Saves all waiting cards as pictures."),
+    ("Print", "Prints all waiting cards."),
+    ("ADIF file", "The common file format for logbooks."),
+    ("Backup", "Saves a copy of the whole logbook."),
+];
+
+pub fn text(key: &str) -> &'static str {
+    TEXTS.iter().find(|t| t.0 == key).map_or("", |t| t.1)
+}
+
+/// What stands above the text; a few keys are longer only to tell them apart.
+pub fn title(key: &str) -> &str {
+    match key {
+        "Record spectrum" => "Spectrum",
+        "Record audio" => "Audio",
+        _ => key.strip_suffix(" tab").unwrap_or(key),
+    }
+}

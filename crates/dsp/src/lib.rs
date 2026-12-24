@@ -1,0 +1,25 @@
+// SPDX-License-Identifier: MPL-2.0
+
+//! Signal processing for Perfect SDR.
+//!
+//! Pure computation: no threads, no I/O and no interface code, so it runs the same on every platform.
+
+mod demod;
+mod fir;
+mod spectrum;
+
+pub use demod::{Demodulator, Mode, SquelchState};
+pub use fir::{DecimatingFir, lowpass_taps};
+pub use num_complex::Complex32;
+pub use spectrum::{Spectrum, Window};
+
+/// Sample rate of the demodulated audio.
+pub const AUDIO_RATE: u32 = 48_000;
+
+/// Receiver rates must be a multiple of this, so that every filter stage decimates by a whole number.
+pub const CHANNEL_RATE: u32 = 240_000;
+
+/// Power ratio to decibels, with a floor instead of minus infinity.
+pub fn power_db(power: f32) -> f32 {
+    10.0 * power.max(1e-15).log10()
+}

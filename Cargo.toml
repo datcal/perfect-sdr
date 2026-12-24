@@ -1,0 +1,44 @@
+[workspace]
+resolver = "3"
+members = ["crates/*", "apps/desktop"]
+exclude = ["vendor"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MPL-2.0"
+publish = false
+
+[workspace.dependencies]
+perfect-sdr-dsp = { path = "crates/dsp" }
+perfect-sdr-source = { path = "crates/source" }
+perfect-sdr-engine = { path = "crates/engine" }
+num-complex = "0.4"
+rustfft = "6"
+rtrb = "0.3"
+cpal = "0.18"
+dns-lookup = "3"
+nusb = "0.2"
+gpui = { version = "0.3", default-features = false, features = ["font-kit"] }
+gpui_platform = { version = "0.3", features = ["font-kit"] }
+image = { version = "0.25", default-features = false, features = ["png"] }
+gpui_renderer_wgpu = "0.3"
+rmcp = { version = "3.17", default-features = false, features = ["server", "transport-streamable-http-server"] }
+hyper = { version = "1", features = ["http1", "server"] }
+hyper-util = { version = "0.1", features = ["service", "tokio"] }
+tokio = { version = "1", features = ["net", "rt", "sync", "time"] }
+serde_json = "1"
+base64 = "0.22"
+
+# GPUI cannot take pictures of a window on Linux; see vendor/gpui_renderer_wgpu/CHANGES.md.
+[patch.crates-io]
+gpui_renderer_wgpu = { path = "vendor/gpui_renderer_wgpu" }
+
+# Signal processing is unusable without optimisation, also in debug builds.
+[profile.dev]
+opt-level = 1
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+opt-level = 3
+debug = false

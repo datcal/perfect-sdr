@@ -1,0 +1,1068 @@
+// SPDX-License-Identifier: MPL-2.0
+
+//! What other programs can ask the app to do, see [`crate::mcp`].
+//!
+//! The tools call the same methods of [`Station`] as the buttons. What has no tool of its own can be done with
+//! `input`, which clicks and types in the window like a hand, so nothing in the app is out of reach.
+
+use gpui::{
+    App, Keystroke, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels,
+    PlatformInput, Point, ScrollDelta, ScrollEvent, WeakEntity, Window, point, px,
+};
+use perfect_sdr_engine::{Recording, usb};
+use serde_json::{Map, Value, json};
+
+use crate::dialogs::PAGES;
+use crate::orbit::{self, SATELLITES};
+use crate::ribbon;
+use crate::station::*;
+
+pub type Arguments = Map<String, Value>;
+
+/// What a tool gives back. Sound and pictures take a while; whoever asked waits for them, not the window.
+pub enum Outcome {
+    Done(Value),
+    Sound {
+        recording: Recording,
+        seconds: f32,
+        save: bool,
+    },
+    #[cfg(target_os = "linux")]
+    Picture {
+        picture: std::sync::mpsc::Receiver<Result<gpui_renderer_wgpu::Picture, String>>,
+        /// Size of the window in the units of `input`.
+        size: (u32, u32),
+    },
+}
+
+pub struct Tool {
+    pub name: &'static str,
+    pub about: &'static str,
+    /// Names, types and explanations of the arguments.
+    pub arguments: &'static [(&'static str, &'static str, &'static str)],
+    pub reads_only: bool,
+}
+
+const fn tool(
+    name: &'static str,
+    reads_only: bool,
+    about: &'static str,
+    arguments: &'static [(&'static str, &'static str, &'static str)],
+) -> Tool {
+    Tool {
+        name,
+        about,
+        arguments,
+        reads_only,
+    }
+}
+
+pub const TOOLS: [Tool; 11] = [
+    tool(
+        "state",
+        true,
+        "Everything the app shows: radios, receivers with frequency, mode, volume, output and level, the open \
+         screen, and with all=true also every switch, option (with its choices), slider, text field, memory, \
+         contact and satellite pass. Radios with sample=true make up their signals. Satellites, contacts and \
+         memories are sample data so far.",
+        &[("all", "boolean", "Also list switches, options and so on")],
+    ),
+    tool(
+        "radio",
+        false,
+        "Connects, disconnects, starts or stops a radio, or changes its RF gain or the part of the band it shows.",
+        &[
+            (
+                "radio",
+                "string",
+                "Its id from state, 'usb' for the first stick, usb:SERIAL, or host:port of an rtl_tcp server. \
+                 Default: the radio of the selected receiver",
+            ),
+            ("action", "string", "connect, disconnect, start or stop"),
+            ("gain", "number", "0 to 100, 0 is automatic"),
+            (
+                "center_hz",
+                "number",
+                "Middle of the shown part of the band",
+            ),
+            ("span_hz", "number", "Width of the shown part of the band"),
+        ],
+    ),
+    tool(
+        "receiver",
+        false,
+        "Adds, closes, selects or changes a receiver. The values given are set; it becomes the selected one. Of \
+         several receivers on one radio only the selected one is heard.",
+        &[
+            (
+                "receiver",
+                "integer",
+                "Its number from state. Default: the selected one",
+            ),
+            ("action", "string", "add, close or set (default)"),
+            ("radio", "string", "For add: id of the radio"),
+            ("frequency_hz", "number", "In Hz"),
+            ("mode", "string", "AM, NFM, WFM, USB, LSB or CW"),
+            ("width_khz", "number", "Filter width in kHz"),
+            ("volume", "number", "0 to 100"),
+            ("squelch", "number", "0 to 100, 0 is off"),
+            ("output", "string", "both, left or right"),
+            ("muted", "boolean", "Silences only this receiver"),
+        ],
+    ),
+    tool(
+        "set",
+        false,
+        "Sets switches (true or false), options (one of their choices), sliders (0 to 100) and text fields by the \
+         names that state with all=true lists. Transmitting can only be allowed by hand.",
+        &[(
+            "values",
+            "object",
+            "For example {\"3D view\": true, \"Colors\": \"Plasma\"}",
+        )],
+    ),
+    tool(
+        "show",
+        false,
+        "Opens a screen, a tab of the ribbon or a window, or arranges the radios.",
+        &[
+            (
+                "screen",
+                "string",
+                "Receive, Satellites, SSTV, Logbook or Transmit",
+            ),
+            (
+                "tab",
+                "string",
+                "Tab of the ribbon, for example Home or View",
+            ),
+            ("window", "string", "radios, settings or none"),
+            ("page", "string", "Page of the settings"),
+            ("layout", "string", "stacked, side by side, one or grid"),
+            (
+                "maximize",
+                "string",
+                "Id of the radio that fills the space, or none",
+            ),
+        ],
+    ),
+    tool(
+        "signals",
+        true,
+        "The strongest signals a radio receives right now: frequency, level and distance to the noise in dB.",
+        &[
+            (
+                "radio",
+                "string",
+                "Id of the radio. Default: the current one",
+            ),
+            ("count", "integer", "How many at most, default 10"),
+        ],
+    ),
+    tool(
+        "sound",
+        true,
+        "Records what goes to the speakers and measures left and right separately: level, peak, whether a side is \
+         completely silent, and how alike they are (1 is the same). With save=true it also keeps a WAV file.",
+        &[
+            ("seconds", "number", "0.1 to 120, default 3"),
+            ("save", "boolean", "Keep a WAV file in the music folder"),
+        ],
+    ),
+    tool(
+        "screenshot",
+        true,
+        "A picture of the window. Positions in it are those that input takes. The window must be visible.",
+        &[],
+    ),
+    tool(
+        "input",
+        false,
+        "Uses the window like a hand, for everything without a tool of its own. Take a screenshot first.",
+        &[
+            (
+                "action",
+                "string",
+                "click, double_click, right_click, drag, scroll, move, key or type",
+            ),
+            ("x", "number", "Position from the left"),
+            ("y", "number", "Position from the top"),
+            ("to_x", "number", "End of a drag"),
+            ("to_y", "number", "End of a drag"),
+            ("steps", "number", "For scroll: up is positive"),
+            (
+                "text",
+                "string",
+                "For type: the text. For key: such as enter, escape, up or ctrl-l",
+            ),
+        ],
+    ),
+    tool(
+        "satellite",
+        false,
+        "Follows a satellite, selects a pass or marks it for recording. The passes are made up so far.",
+        &[
+            ("satellite", "string", "Name of the satellite"),
+            ("pass", "integer", "Number of the pass from state"),
+            ("record", "boolean", "Whether to record this pass"),
+        ],
+    ),
+    tool(
+        "log_contact",
+        false,
+        "Adds a contact on the frequency and mode of the selected receiver. The logbook is not kept on disk yet.",
+        &[
+            ("call", "string", "Callsign"),
+            ("name", "string", "Name of the operator"),
+            ("sent", "string", "Report sent, default 59"),
+            ("received", "string", "Report received, default 59"),
+            ("grid", "string", "Grid locator"),
+        ],
+    ),
+];
+
+/// The switches that are off at the start; [`ON`] has the others.
+const OFF: [&str; 20] = [
+    "Peak hold",
+    "Signal names",
+    "Show info buttons",
+    "Control through MCP",
+    "Allow transmitting",
+    "Memories",
+    "Persistence",
+    "3D view",
+    "Frequency lock",
+    "Center lock",
+    "Record audio",
+    "Record spectrum",
+    "Repeat",
+    "Follow send",
+    "Blanker",
+    "Notch",
+    "Start with the program",
+    "Record every pass",
+    "Lower sound while sending",
+    "Picture saved",
+];
+
+const SLIDERS: [(&str, Slider); 8] = [
+    ("Noise reduction", Slider::Reduction),
+    ("Noise blanker", Slider::Blanker),
+    ("Notch frequency", Slider::Notch),
+    ("Waterfall floor", Slider::Floor),
+    ("Waterfall contrast", Slider::Contrast),
+    ("Power", Slider::Power),
+    ("Microphone level", Slider::Microphone),
+    ("Moment in the pass", Slider::PassTime),
+];
+
+const OUTPUTS: [&str; 3] = ["both", "left", "right"];
+
+fn switches() -> impl Iterator<Item = &'static str> {
+    let more = OFF.into_iter().filter(|s| !ON.contains(s));
+    ON.into_iter().chain(more)
+}
+
+/// Finds something by its name, no matter how it is capitalised, and says what there is if it is unknown.
+fn find<T>(
+    what: &str,
+    wanted: &str,
+    all: impl IntoIterator<Item = T>,
+    name: impl Fn(&T) -> &str,
+) -> Result<T, String> {
+    let mut names = Vec::new();
+    for item in all {
+        if name(&item).eq_ignore_ascii_case(wanted.trim()) {
+            return Ok(item);
+        }
+        names.push(name(&item).to_string());
+    }
+    Err(format!(
+        "There is no {what} \"{wanted}\". Possible: {}",
+        names.join(", ")
+    ))
+}
+
+/// The arguments of a call, with an error for those of a wrong kind.
+struct Given<'a>(&'a Arguments);
+
+impl Given<'_> {
+    fn get<T>(
+        &self,
+        name: &str,
+        kind: &str,
+        read: impl Fn(&Value) -> Option<T>,
+    ) -> Result<Option<T>, String> {
+        match self.0.get(name) {
+            None | Some(Value::Null) => Ok(None),
+            Some(value) => read(value)
+                .map(Some)
+                .ok_or_else(|| format!("{name} must be {kind}")),
+        }
+    }
+
+    fn number(&self, name: &str) -> Result<Option<f64>, String> {
+        self.get(name, "a number", |v| v.as_f64().filter(|n| n.is_finite()))
+    }
+
+    fn percent(&self, name: &str) -> Result<Option<f32>, String> {
+        self.get(name, "a number from 0 to 100", |v| {
+            v.as_f64()
+                .filter(|n| (0.0..=100.0).contains(n))
+                .map(|n| n as f32)
+        })
+    }
+
+    fn whole(&self, name: &str) -> Result<Option<usize>, String> {
+        self.get(name, "a whole number", |v| v.as_u64().map(|n| n as usize))
+    }
+
+    fn truth(&self, name: &str) -> Result<Option<bool>, String> {
+        self.get(name, "true or false", Value::as_bool)
+    }
+
+    /// Numbers are taken too, because ids are numbers.
+    fn text(&self, name: &str) -> Result<Option<String>, String> {
+        self.get(name, "text", |v| match v {
+            Value::String(s) => Some(s.clone()),
+            Value::Number(n) => Some(n.to_string()),
+            _ => None,
+        })
+    }
+}
+
+/// Does what was asked for. Runs in the thread of the window.
+pub fn run(
+    station: &WeakEntity<Station>,
+    tool: &str,
+    arguments: &Arguments,
+    window: &mut Window,
+    cx: &mut App,
+) -> Result<Outcome, String> {
+    let known = TOOLS
+        .iter()
+        .find(|t| t.name == tool)
+        .ok_or_else(|| format!("There is no tool \"{tool}\""))?;
+    if let Some(name) = arguments
+        .keys()
+        .find(|k| known.arguments.iter().all(|a| a.0 != k.as_str()))
+    {
+        return Err(format!("{tool} has no argument \"{name}\""));
+    }
+    let given = Given(arguments);
+    let gone = |_| "The window is closed".to_string();
+
+    #[cfg(target_os = "linux")]
+    if tool == "screenshot" {
+        let size = window.viewport_size();
+        let picture = gpui_renderer_wgpu::capture_next_frame();
+        window.refresh();
+        return Ok(Outcome::Picture {
+            picture,
+            size: (f32::from(size.width) as u32, f32::from(size.height) as u32),
+        });
+    }
+
+    station
+        .update(cx, |s, _| {
+            s.remote = true;
+            s.notice = None;
+        })
+        .map_err(gone)?;
+    // Clicks reach the station through the window, so it must not be in use here.
+    let result = if tool == "input" {
+        input(&given, window, cx).map(|()| Value::Null)
+    } else {
+        station
+            .update(cx, |s, cx| {
+                cx.notify();
+                s.command(tool, &given)
+            })
+            .map_err(gone)?
+    };
+    station
+        .update(cx, |s, _| {
+            s.remote = false;
+            if tool == "sound" {
+                let seconds = given.percent("seconds")?.unwrap_or(3.0);
+                let audio = s
+                    .audio
+                    .as_ref()
+                    .ok_or_else(|| s.audio_error.clone().unwrap_or_default())?;
+                return Ok(Outcome::Sound {
+                    recording: audio.record(seconds),
+                    seconds,
+                    save: given.truth("save")?.unwrap_or(false),
+                });
+            }
+            result.map(|value| Outcome::Done(if value.is_null() { s.summary() } else { value }))
+        })
+        .map_err(gone)?
+}
+
+/// A click, a drag, a turn of the wheel or a key.
+fn input(given: &Given, window: &mut Window, cx: &mut App) -> Result<(), String> {
+    let action = given.text("action")?.unwrap_or_default();
+    let size = window.viewport_size();
+    let place = |x: &str, y: &str| -> Result<Point<Pixels>, String> {
+        let (Some(x), Some(y)) = (given.number(x)?, given.number(y)?) else {
+            return Err(format!("{action} needs {x} and {y}"));
+        };
+        let place = point(px(x as f32), px(y as f32));
+        if x < 0.0 || y < 0.0 || place.x >= size.width || place.y >= size.height {
+            return Err(format!(
+                "{x}, {y} is outside the window, which is {} by {}",
+                f32::from(size.width),
+                f32::from(size.height)
+            ));
+        }
+        Ok(place)
+    };
+    let modifiers = Modifiers::default();
+    let go = |position, pressed_button| {
+        PlatformInput::MouseMove(MouseMoveEvent {
+            position,
+            pressed_button,
+            modifiers,
+        })
+    };
+    let press = |button, position, click_count| {
+        PlatformInput::MouseDown(MouseDownEvent {
+            button,
+            position,
+            modifiers,
+            click_count,
+            first_mouse: false,
+        })
+    };
+    let release = |button, position, click_count| {
+        PlatformInput::MouseUp(MouseUpEvent {
+            button,
+            position,
+            modifiers,
+            click_count,
+        })
+    };
+    let events = match action.as_str() {
+        "move" => vec![go(place("x", "y")?, None)],
+        "click" | "double_click" | "right_click" => {
+            let at = place("x", "y")?;
+            let button = match action.as_str() {
+                "right_click" => MouseButton::Right,
+                _ => MouseButton::Left,
+            };
+            let clicks = if action == "double_click" { 2 } else { 1 };
+            let mut events = vec![go(at, None)];
+            for click in 1..=clicks {
+                events.extend([press(button, at, click), release(button, at, click)]);
+            }
+            events
+        }
+        "drag" => {
+            let (from, to) = (place("x", "y")?, place("to_x", "to_y")?);
+            let mut events = vec![go(from, None), press(MouseButton::Left, from, 1)];
+            events.extend((1..=10).map(|i| {
+                let part = i as f32 / 10.0;
+                let between = point(
+                    from.x + (to.x - from.x) * part,
+                    from.y + (to.y - from.y) * part,
+                );
+                go(between, Some(MouseButton::Left))
+            }));
+            events.push(release(MouseButton::Left, to, 1));
+            events
+        }
+        "scroll" => {
+            let at = place("x", "y")?;
+            let steps = given.number("steps")?.unwrap_or(1.0).clamp(-100.0, 100.0);
+            vec![
+                go(at, None),
+                PlatformInput::Scroll(ScrollEvent {
+                    position: at,
+                    delta: ScrollDelta::Lines(point(0.0, steps as f32)),
+                    modifiers,
+                    touch_phase: Default::default(),
+                    source: Default::default(),
+                }),
+            ]
+        }
+        "key" => {
+            let name = given.text("text")?.ok_or("key needs text")?;
+            let key = Keystroke::parse(&name).map_err(|_| "There is no such key")?;
+            window.dispatch_keystroke(key, cx);
+            return Ok(());
+        }
+        "type" => {
+            for c in given.text("text")?.ok_or("type needs text")?.chars() {
+                let key = Keystroke {
+                    modifiers,
+                    key: c.to_lowercase().to_string(),
+                    key_char: Some(c.to_string()),
+                };
+                window.dispatch_keystroke(key, cx);
+            }
+            return Ok(());
+        }
+        _ => {
+            return Err(
+                "action must be click, double_click, right_click, drag, scroll, move, key or type"
+                    .into(),
+            );
+        }
+    };
+    for event in events {
+        window.dispatch_event(event, cx);
+    }
+    Ok(())
+}
+
+impl Station {
+    fn command(&mut self, tool: &str, given: &Given) -> Result<Value, String> {
+        match tool {
+            "state" => {
+                let mut state = self.summary();
+                if given.truth("all")?.unwrap_or(false)
+                    && let (Some(state), Value::Object(more)) =
+                        (state.as_object_mut(), self.details())
+                {
+                    state.extend(more);
+                }
+                return Ok(state);
+            }
+            "signals" => return self.signals(given),
+            "radio" => self.radio_command(given)?,
+            "receiver" => self.receiver_command(given)?,
+            "set" => {
+                let values = given
+                    .get("values", "an object", |v| v.as_object().cloned())?
+                    .ok_or("set needs values")?;
+                for (name, value) in &values {
+                    self.set_by_name(name, value)?;
+                }
+            }
+            "show" => self.show_command(given)?,
+            "satellite" => {
+                if let Some(name) = given.text("satellite")? {
+                    let all = SATELLITES.iter().enumerate();
+                    let found = find("satellite", &name, all, |s| s.1.name)?;
+                    self.track(found.0);
+                }
+                if let Some(pass) = given.whole("pass")? {
+                    if pass >= orbit::passes().len() {
+                        return Err(format!("There is no pass {pass}"));
+                    }
+                    self.pass = pass;
+                }
+                match given.truth("record")? {
+                    Some(true) => _ = self.recorded.insert(self.pass),
+                    Some(false) => _ = self.recorded.remove(&self.pass),
+                    None => {}
+                }
+            }
+            "log_contact" => {
+                let call = given
+                    .text("call")?
+                    .filter(|c| !c.trim().is_empty())
+                    .ok_or("log_contact needs a call")?;
+                if self.receiver().is_none() {
+                    return Err("There is no receiver to take the frequency from".into());
+                }
+                self.texts.insert("Call", call.to_uppercase());
+                for (argument, field) in [
+                    ("name", "Name"),
+                    ("sent", "Sent"),
+                    ("received", "Received"),
+                    ("grid", "Grid"),
+                ] {
+                    if let Some(text) = given.text(argument)? {
+                        self.texts.insert(field, text);
+                    }
+                }
+                self.log_contact();
+            }
+            _ => {}
+        }
+        Ok(Value::Null)
+    }
+
+    /// Finds a connected radio by its id or address.
+    fn connected(&self, wanted: Option<String>) -> Result<usize, String> {
+        match wanted {
+            None => self
+                .current()
+                .map(|r| r.device)
+                .ok_or("No radio is connected".into()),
+            Some(wanted) => self
+                .radios
+                .iter()
+                .map(|r| r.device)
+                .find(|d| {
+                    d.to_string() == wanted
+                        || self.address(*d) == wanted
+                        || (wanted == "usb" && usb::is_address(self.address(*d)))
+                })
+                .ok_or(format!("The radio \"{wanted}\" is not connected")),
+        }
+    }
+
+    fn radio_command(&mut self, given: &Given) -> Result<(), String> {
+        let wanted = given.text("radio")?;
+        let action = given.text("action")?;
+        if action.as_deref() == Some("connect") {
+            let wanted = wanted.ok_or("connect needs a radio")?;
+            let before = self.radios.len();
+            if self.connected(Some(wanted.clone())).is_ok() {
+                // Nothing to do.
+            } else if let Some(device) = wanted.parse::<usize>().ok().filter(|d| *d < DEVICES.len())
+            {
+                if DEVICES[device].sample.is_none() && self.address(device).is_empty() {
+                    return Err(format!("Radio {device} has no address yet"));
+                }
+                self.connect(device);
+            } else if wanted == "usb" || usb::is_address(&wanted) || wanted.contains(':') {
+                self.look_for_sticks();
+                let address = if wanted == "usb" {
+                    let first = self.sticks.first().ok_or("No stick is plugged in")?;
+                    first.address.clone()
+                } else {
+                    wanted
+                };
+                self.connect_address(&address);
+            } else {
+                return Err(format!(
+                    "\"{wanted}\" is no id from state, no usb address and no host:port"
+                ));
+            }
+            // Connecting the first real radio removes the sample radios, so there may even be fewer than before.
+            if self.radios.len() == before && self.notice.is_none() && before >= 4 {
+                return Err("Four radios are connected already".into());
+            }
+            return Ok(());
+        }
+        let device = self.connected(wanted)?;
+        match action.as_deref() {
+            None => {}
+            Some("disconnect") => {
+                self.disconnect(device);
+                return Ok(());
+            }
+            Some("start") => self.set_running(device, true),
+            Some("stop") => self.set_running(device, false),
+            Some(_) => return Err("action must be connect, disconnect, start or stop".into()),
+        }
+        let (gain, center, span) = (
+            given.percent("gain")?,
+            given.number("center_hz")?,
+            given.number("span_hz")?,
+        );
+        if let Some(radio) = self.radio_mut(device) {
+            radio.gain = gain.unwrap_or(radio.gain);
+            if let Some(span) = span {
+                radio.span = span.clamp(SPANS[0], radio.rate());
+            }
+            if let Some(center) = center {
+                radio.center = center;
+            }
+            radio.fit();
+        }
+        self.sync();
+        Ok(())
+    }
+
+    fn receiver_command(&mut self, given: &Given) -> Result<(), String> {
+        let action = given.text("action")?;
+        let frequency = given.number("frequency_hz")?;
+        let mode = match given.text("mode")? {
+            Some(name) => Some(find("mode", &name, Mode::ALL, |m| m.label())?),
+            None => None,
+        };
+        let output = match given.text("output")? {
+            Some(name) => Some(find("output", &name, OUTPUTS.into_iter().enumerate(), |o| o.1)?.0),
+            None => None,
+        };
+        let (width, volume, squelch, muted) = (
+            given.number("width_khz")?,
+            given.percent("volume")?,
+            given.percent("squelch")?,
+            given.truth("muted")?,
+        );
+        match action.as_deref() {
+            None | Some("set" | "close") => {
+                let index = match given.whole("receiver")? {
+                    Some(number) => number.wrapping_sub(1),
+                    None => self.selected,
+                };
+                if index >= self.receivers.len() {
+                    return Err(format!("There are {} receivers", self.receivers.len()));
+                }
+                if action.as_deref() == Some("close") {
+                    self.close_receiver(index);
+                    return Ok(());
+                }
+                self.select(index);
+            }
+            Some("add") => {
+                let device = self.connected(given.text("radio")?)?;
+                if self.receivers.len() >= MAX_RECEIVERS {
+                    return Err(format!("There are {MAX_RECEIVERS} receivers already"));
+                }
+                let frequency = frequency
+                    .or(self.radio(device).map(|r| r.center))
+                    .unwrap_or_default();
+                self.add_receiver(device, frequency);
+            }
+            Some(_) => return Err("action must be add, close or set".into()),
+        }
+        if let Some(mode) = mode {
+            self.set_mode(mode);
+        }
+        if let Some(rx) = self.receivers.get_mut(self.selected) {
+            if let Some(width) = width {
+                rx.width = width.clamp(0.2, rx.mode.widest());
+            }
+            rx.volume = volume.unwrap_or(rx.volume);
+            rx.squelch = squelch.unwrap_or(rx.squelch);
+            rx.muted = muted.unwrap_or(rx.muted);
+        }
+        if let Some(output) = output {
+            self.set_output(self.selected, output);
+        }
+        if let Some(frequency) = frequency {
+            self.tune(frequency);
+            if self
+                .receiver()
+                .is_some_and(|r| r.frequency != frequency.round())
+            {
+                let reason = self.notice.as_ref().map(|n| n.0.clone());
+                return Err(reason.unwrap_or("The frequency was not set".into()));
+            }
+        }
+        self.sync();
+        Ok(())
+    }
+
+    fn set_by_name(&mut self, name: &str, value: &Value) -> Result<(), String> {
+        let same = |known: &&'static str| known.eq_ignore_ascii_case(name);
+        let options: Vec<&'static str> = self.options.keys().copied().collect();
+        if let Some(switch) = switches().find(same) {
+            let on = value
+                .as_bool()
+                .ok_or_else(|| format!("{switch} must be true or false"))?;
+            if self.is_on(switch) != on {
+                self.toggle(switch);
+            }
+            if self.is_on(switch) != on {
+                let reason = self.notice.as_ref().map(|n| n.0.clone());
+                return Err(reason.unwrap_or(format!("{switch} did not change")));
+            }
+        } else if let Some(option) = options.into_iter().chain(["Colors"]).find(same) {
+            let wanted = value
+                .as_str()
+                .ok_or_else(|| format!("{option} must be text"))?;
+            let choices = Self::entries(option).iter().copied();
+            let chosen = find(&format!("choice of {option}"), wanted, choices, |c| c)?;
+            self.set_option(option, chosen);
+        } else if let Some((name, slider)) =
+            SLIDERS.into_iter().find(|s| s.0.eq_ignore_ascii_case(name))
+        {
+            let value = value
+                .as_f64()
+                .filter(|v| (0.0..=100.0).contains(v))
+                .ok_or_else(|| format!("{name} must be a number from 0 to 100"))?;
+            self.set_value(slider, value as f32);
+        } else if name.eq_ignore_ascii_case("Step, kHz") {
+            self.step = value
+                .as_f64()
+                .filter(|v| (0.01..=1000.0).contains(v))
+                .ok_or("The step must be 0.01 to 1000 kHz")?
+                * 1e3;
+        } else if let Some(field) = self.texts.keys().copied().find(same) {
+            if ADDRESSES.contains(&field) {
+                return Err("Use radio with action=connect for addresses".into());
+            }
+            let text = value
+                .as_str()
+                .ok_or_else(|| format!("{field} must be text"))?;
+            self.texts.insert(field, text.to_string());
+        } else {
+            return Err(format!(
+                "There is nothing named \"{name}\"; state with all=true lists the names"
+            ));
+        }
+        Ok(())
+    }
+
+    fn show_command(&mut self, given: &Given) -> Result<(), String> {
+        if let Some(name) = given.text("screen")? {
+            self.show(find("screen", &name, Screen::ALL, |s| s.label())?);
+        }
+        if let Some(name) = given.text("tab")? {
+            let all = ribbon::tabs(self.screen).iter().copied();
+            self.tabs
+                .insert(self.screen, find("tab", &name, all, |t| t)?);
+        }
+        if let Some(name) = given.text("page")? {
+            self.open_settings(find("page", &name, PAGES, |p| p)?);
+        }
+        if let Some(name) = given.text("window")? {
+            let all = [
+                ("radios", Some(Dialog::Radios)),
+                ("settings", Some(Dialog::Settings)),
+                ("none", None),
+            ];
+            self.dialog = find("window", &name, all, |w| w.0)?.1;
+            self.menu = None;
+            self.popup = None;
+        }
+        if let Some(name) = given.text("layout")? {
+            let layout = find("layout", &name, LAYOUTS, |l| l.0)?.1;
+            self.arrange(layout);
+        }
+        if let Some(wanted) = given.text("maximize")? {
+            self.maximized = match wanted.as_str() {
+                "none" => None,
+                _ => Some(self.connected(Some(wanted))?),
+            };
+        }
+        Ok(())
+    }
+
+    /// What changes most: radios, receivers and what is on the screen.
+    fn summary(&self) -> Value {
+        let radios: Vec<Value> = self
+            .radios
+            .iter()
+            .map(|r| {
+                json!({
+                    "id": r.device,
+                    "name": r.name(),
+                    "address": self.address(r.device),
+                    "sample": r.is_sample(),
+                    "running": r.running,
+                    "status": r.info(),
+                    "center_hz": r.center,
+                    "span_hz": r.span,
+                    "gain": r.gain,
+                    "range_hz": r.range().map(|(low, high)| [low, high]),
+                })
+            })
+            .collect();
+        let receivers: Vec<Value> = self
+            .receivers
+            .iter()
+            .enumerate()
+            .map(|(i, r)| {
+                let level = self.level(r);
+                json!({
+                    "receiver": i + 1,
+                    "selected": i == self.selected,
+                    "radio": r.device,
+                    "frequency_hz": r.frequency,
+                    "mode": r.mode.label(),
+                    "width_khz": r.width,
+                    "volume": r.volume,
+                    "squelch": r.squelch,
+                    "output": OUTPUTS[r.output],
+                    "muted": r.muted,
+                    "level_db": level.map(|l| tenth(l.0)),
+                    "above_noise_db": level.map(|l| tenth(l.1)),
+                })
+            })
+            .collect();
+        let layout = LAYOUTS.iter().find(|l| l.1 == self.layout).map(|l| l.0);
+        json!({
+            "radios": radios,
+            "receivers": receivers,
+            "screen": self.screen.label(),
+            "tab": self.tab(),
+            "window": self.dialog.map(|d| match d {
+                Dialog::Radios => "radios",
+                Dialog::Settings => "settings",
+            }),
+            "layout": layout,
+            "maximized": self.maximized,
+            "transmitting": self.transmitting,
+            "message": self.notice.as_ref().map(|n| n.0.as_str()),
+            "sound": self.audio_error.as_deref().unwrap_or("ok"),
+        })
+    }
+
+    fn details(&self) -> Value {
+        let switches: Map<String, Value> = switches()
+            .map(|name| (name.into(), self.is_on(name).into()))
+            .collect();
+        let options: Map<String, Value> = self
+            .options
+            .keys()
+            .copied()
+            .chain(["Colors"])
+            .map(|name| {
+                let choices = Self::entries(name);
+                (
+                    name.to_string(),
+                    json!({"value": self.option(name), "choices": choices}),
+                )
+            })
+            .collect();
+        let sliders: Map<String, Value> = SLIDERS
+            .into_iter()
+            .map(|(name, slider)| (name.into(), self.value(slider).into()))
+            .collect();
+        let known: Vec<Value> = DEVICES
+            .iter()
+            .enumerate()
+            .filter(|(i, d)| d.sample.is_some() || !self.address(*i).is_empty())
+            .map(|(i, d)| json!({"id": i, "name": d.name, "address": self.address(i), "sample": d.sample.is_some()}))
+            .collect();
+        let sticks: Vec<Value> = usb::list()
+            .into_iter()
+            .map(|s| json!({"name": s.name, "address": s.address}))
+            .collect();
+        let memories: Vec<Value> = self
+            .memories
+            .iter()
+            .map(|m| json!({"name": m.0, "frequency_hz": m.1, "mode": m.2.label(), "group": m.3}))
+            .collect();
+        let contacts: Vec<Value> = self
+            .contacts
+            .iter()
+            .map(|c| {
+                json!({
+                    "date": c.date, "time": c.time, "call": c.call, "name": c.name, "band": c.band,
+                    "mhz": c.mhz, "mode": c.mode, "sent": c.sent, "received": c.received, "grid": c.grid,
+                    "satellite": c.satellite, "card": c.card,
+                })
+            })
+            .collect();
+        let now = self.seconds();
+        let passes: Vec<Value> = orbit::passes()
+            .iter()
+            .enumerate()
+            .filter(|(_, p)| p.set > now)
+            .map(|(i, p)| {
+                json!({
+                    "pass": i, "satellite": p.satellite().name, "starts_in_s": (p.rise - now).round(),
+                    "ends_in_s": (p.set - now).round(), "highest_degrees": p.highest.round(),
+                    "record": self.recorded.contains(&i),
+                })
+            })
+            .collect();
+        json!({
+            "switches": switches,
+            "options": options,
+            "sliders": sliders,
+            "step_khz": self.step / 1e3,
+            "texts": self.texts,
+            "known_radios": known,
+            "plugged_in": sticks,
+            "tabs": ribbon::tabs(self.screen),
+            "settings_pages": PAGES,
+            "history_hz": self.history,
+            "memories_are_samples": memories,
+            "contacts_are_samples": contacts,
+            "passes_are_samples": passes,
+            "followed_satellite": SATELLITES[self.tracked].name,
+        })
+    }
+
+    fn signals(&self, given: &Given) -> Result<Value, String> {
+        let device = self.connected(given.text("radio")?)?;
+        let count = given.whole("count")?.unwrap_or(10).clamp(1, 100);
+        let radio = self.radio(device).ok_or("The radio is gone")?;
+        let peaks: Vec<Value> = radio
+            .scope
+            .borrow()
+            .peaks(count)
+            .into_iter()
+            .map(|(hz, level, above)| {
+                json!({"frequency_hz": hz.round(), "level_db": tenth(level), "above_noise_db": tenth(above)})
+            })
+            .collect();
+        Ok(
+            json!({"radio": device, "status": radio.info(), "sample": radio.is_sample(), "signals": peaks}),
+        )
+    }
+}
+
+const LAYOUTS: [(&str, Layout); 4] = [
+    ("stacked", Layout::Stacked),
+    ("side by side", Layout::SideBySide),
+    ("one", Layout::One),
+    ("grid", Layout::Grid),
+];
+
+fn tenth(x: f32) -> f64 {
+    (x as f64 * 10.0).round() / 10.0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every switch and option on the screen must be known here, so that a new one is not forgotten.
+    #[test]
+    fn knows_every_switch_and_option() {
+        let sources = [
+            include_str!("ribbon.rs"),
+            include_str!("dialogs.rs"),
+            include_str!("controls.rs"),
+            include_str!("panels.rs"),
+        ]
+        .concat();
+        let quoted = |before: &'static str| {
+            sources
+                .split(before)
+                .skip(1)
+                .filter_map(|rest| rest.split('"').next())
+        };
+        let mut switches_found: Vec<&str> = ["Switch(\"", "toggle(\"", "switched(\""]
+            .into_iter()
+            .flat_map(quoted)
+            .collect();
+        let checks = sources.split("\", Check)").collect::<Vec<_>>();
+        switches_found.extend(
+            checks[..checks.len() - 1]
+                .iter()
+                .filter_map(|text| text.rsplit('"').next()),
+        );
+        assert!(switches_found.len() > 40, "{switches_found:?}");
+        for name in switches_found {
+            assert!(
+                switches().any(|s| s == name),
+                "the switch {name} is missing"
+            );
+        }
+        let options = sources.split("\", Options)").collect::<Vec<_>>();
+        let settings = options[..options.len() - 1]
+            .iter()
+            .filter_map(|text| text.rsplit('"').next())
+            .map(|name| match name {
+                "Waterfall colors" => "Colors",
+                _ => name,
+            });
+        for name in settings
+            .chain(quoted("List(\""))
+            .filter(|n| *n != "History")
+        {
+            assert!(!Station::entries(name).is_empty(), "no choices for {name}");
+        }
+    }
+
+    #[test]
+    fn finds_names_and_explains() {
+        let all = ["Hann", "Flat top"];
+        assert_eq!(find("window", " flat TOP", all, |n| n), Ok("Flat top"));
+        let error = find("window", "Round", all, |n| n).unwrap_err();
+        assert!(error.contains("Hann, Flat top"), "{error}");
+    }
+
+    #[test]
+    fn refuses_wrong_arguments() {
+        let arguments = json!({"volume": 120, "frequency_hz": "high", "radio": 3, "muted": null});
+        let given = Given(arguments.as_object().unwrap());
+        assert!(given.percent("volume").is_err());
+        assert!(given.number("frequency_hz").is_err());
+        assert_eq!(given.text("radio"), Ok(Some("3".into())));
+        assert_eq!(given.truth("muted"), Ok(None));
+    }
+}

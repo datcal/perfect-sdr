@@ -1,0 +1,1902 @@
+// SPDX-License-Identifier: MPL-2.0
+
+//! The main window: what is in it and what the controls do. The other files draw it.
+//!
+//! A radio is either connected over the network or a sample that makes up its signals. Each connected radio has one
+//! engine and therefore one receiver with sound: the one selected last. Other receivers are only drawn so far.
+
+use std::cell::{Cell, RefCell};
+use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use gpui::{
+    App, Bounds, ClickEvent, Context, FocusHandle, KeyDownEvent, MouseButton, MouseMoveEvent,
+    Pixels, Point, ScrollDelta, Window, px,
+};
+use perfect_sdr_engine::{
+    AudioOutput, Connection, Ear, Engine, Gain, Mode as Demodulation, Settings, Side, Status,
+    Window as Shape, usb,
+};
+
+use crate::borders::{Border, Pull};
+use crate::config::{self, Config};
+use crate::mcp;
+use crate::orbit;
+use crate::sample;
+use crate::scope::{Mark, Palette, ROW_TIME, Scope};
+use crate::theme::RADIOS;
+
+pub const MAX_RECEIVERS: usize = 8;
+/// The navigator shows this many times the part of the band that is above it.
+pub const AROUND: f64 = 7.0;
+pub const SPANS: [f64; 6] = [60e3, 120e3, 240e3, 480e3, 960e3, 2.4e6];
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Mode {
+    Am,
+    Usb,
+    Nfm,
+    Lsb,
+    Wfm,
+    Cw,
+}
+
+impl Mode {
+    pub const ALL: [Mode; 6] = [
+        Mode::Am,
+        Mode::Usb,
+        Mode::Nfm,
+        Mode::Lsb,
+        Mode::Wfm,
+        Mode::Cw,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Mode::Am => "AM",
+            Mode::Usb => "USB",
+            Mode::Nfm => "NFM",
+            Mode::Lsb => "LSB",
+            Mode::Wfm => "WFM",
+            Mode::Cw => "CW",
+        }
+    }
+
+    /// Usual width in kHz.
+    fn width(self) -> f64 {
+        match self {
+            Mode::Wfm => 180.0,
+            Mode::Nfm => 15.0,
+            Mode::Am => 10.0,
+            Mode::Usb | Mode::Lsb => 2.7,
+            Mode::Cw => 0.5,
+        }
+    }
+
+    /// Largest width in kHz.
+    pub fn widest(self) -> f64 {
+        match self {
+            Mode::Wfm => 250.0,
+            Mode::Nfm => 30.0,
+            Mode::Am => 20.0,
+            Mode::Usb | Mode::Lsb => 6.0,
+            Mode::Cw => 2.0,
+        }
+    }
+
+    /// What the engine can turn into sound so far.
+    fn demodulation(self) -> Option<Demodulation> {
+        match self {
+            Mode::Wfm => Some(Demodulation::Wfm),
+            Mode::Nfm => Some(Demodulation::Nfm),
+            _ => None,
+        }
+    }
+}
+
+/// A radio that can be connected.
+pub struct Device {
+    pub name: &'static str,
+    pub range: &'static str,
+    pub can: &'static str,
+    /// `None` is the radio on the network.
+    pub sample: Option<f64>,
+    span: f64,
+}
+
+const fn network(name: &'static str) -> Device {
+    Device {
+        name,
+        range: "24 to 1766 MHz",
+        can: "Receive",
+        sample: None,
+        span: 2.4e6,
+    }
+}
+
+/// The text fields with the addresses of the network radios, which are the first of [`DEVICES`].
+pub const ADDRESSES: [&str; config::RADIOS] = ["Address", "Address 2", "Address 3", "Address 4"];
+
+/// The first of the sample radios in [`DEVICES`].
+const SAMPLES: usize = ADDRESSES.len();
+
+pub const DEVICES: [Device; SAMPLES + 4] = [
+    network("Network radio"),
+    network("Network radio 2"),
+    network("Network radio 3"),
+    network("Network radio 4"),
+    Device {
+        name: "RTL-SDR v3",
+        range: "0.5 to 1766 MHz",
+        can: "Receive",
+        sample: Some(145.8e6),
+        span: 480e3,
+    },
+    Device {
+        name: "RTL-SDR",
+        range: "24 to 1766 MHz",
+        can: "Receive",
+        sample: Some(437.8e6),
+        span: 480e3,
+    },
+    Device {
+        name: "ADS-B FlightStick",
+        range: "24 to 1766 MHz",
+        can: "Receive",
+        sample: Some(1090e6),
+        span: 2.4e6,
+    },
+    Device {
+        name: "Pluto+",
+        range: "325 to 3800 MHz",
+        can: "Receive, transmit",
+        sample: Some(436.795e6),
+        span: 480e3,
+    },
+];
+
+// There are at most four of them.
+#[allow(clippy::large_enum_variant)]
+pub enum Source {
+    Live {
+        engine: Engine,
+        status: Status,
+        /// Which ear hears it; `None` without a sound card.
+        side: Option<Side>,
+    },
+    Sample {
+        step: u64,
+    },
+}
+
+pub struct Radio {
+    /// Position in [`DEVICES`].
+    pub device: usize,
+    /// Name until the receiver itself is known.
+    label: &'static str,
+    pub color: u32,
+    pub source: Source,
+    /// The part of the band that is shown.
+    pub center: f64,
+    pub span: f64,
+    /// Middle of the wider part of the band in the navigator below.
+    pub around: Cell<f64>,
+    pub running: bool,
+    /// 0 to 100, 0 is automatic.
+    pub gain: f32,
+    pub scope: Rc<RefCell<Scope>>,
+}
+
+impl Radio {
+    pub fn name(&self) -> String {
+        match &self.source {
+            Source::Live { status, .. } => status
+                .receiver
+                .as_ref()
+                .map_or(self.label.into(), |r| r.name.clone()),
+            Source::Sample { .. } => DEVICES[self.device].name.into(),
+        }
+    }
+
+    /// Lowest and highest frequency in Hz, once a real receiver has told what it is.
+    pub fn range(&self) -> Option<(f64, f64)> {
+        match &self.source {
+            Source::Live { status, .. } => status.receiver.as_ref().map(|r| r.range),
+            Source::Sample { .. } => None,
+        }
+    }
+
+    pub fn is_sample(&self) -> bool {
+        matches!(self.source, Source::Sample { .. })
+    }
+
+    /// Width of the band that is received at once.
+    pub fn rate(&self) -> f64 {
+        match &self.source {
+            Source::Live { status, .. } => status.settings.sample_rate as f64,
+            Source::Sample { .. } => 2.4e6,
+        }
+    }
+
+    /// Keeps the picture of a real radio inside the band it receives, where there is something to see.
+    pub fn fit(&mut self) {
+        if let Source::Live { status, .. } = &self.source {
+            let (band, rate) = (status.settings.center, status.settings.sample_rate as f64);
+            let room = ((rate - self.span) / 2.0).max(0.0);
+            self.center = self.center.clamp(band - room, band + room);
+        }
+    }
+
+    /// Takes over the state of a real radio and follows it when its band has changed.
+    fn follow(&mut self) {
+        let Source::Live { engine, status, .. } = &mut self.source else {
+            return;
+        };
+        let old = (status.settings.center, status.settings.sample_rate);
+        *status = engine.status();
+        let new = (status.settings.center, status.settings.sample_rate);
+        if old == new {
+            return;
+        }
+        if self.span >= old.1 as f64 || self.span > new.1 as f64 {
+            self.span = new.1 as f64;
+        }
+        let frequency = status.settings.frequency;
+        if (frequency - self.center).abs() > self.span * 0.48 {
+            self.center = frequency;
+        }
+        self.fit();
+    }
+
+    /// Sample rate and, if something is wrong, what.
+    pub fn info(&self) -> String {
+        match &self.source {
+            _ if !self.running => "Stopped".into(),
+            Source::Sample { .. } => "2.4 MS/s, sample signals".into(),
+            Source::Live { status, .. } => match &status.connection {
+                Connection::Connected if status.delivery < 0.9 => {
+                    format!(
+                        "Network too slow, {:.0} % of the signal arrives",
+                        status.delivery * 100.0
+                    )
+                }
+                Connection::Connected => {
+                    format!(
+                        "{} MS/s, {} lost",
+                        status.settings.sample_rate as f64 / 1e6,
+                        status.dropped
+                    )
+                }
+                Connection::Connecting => "Connecting".into(),
+                Connection::Disconnected => "Stopped".into(),
+                Connection::Retrying(reason) => format!("Trying again: {reason}"),
+            },
+        }
+    }
+}
+
+pub struct Receiver {
+    /// Device of the radio it listens on.
+    pub device: usize,
+    pub frequency: f64,
+    pub mode: Mode,
+    /// In kHz.
+    pub width: f64,
+    pub volume: f32,
+    /// 0 to 100, 0 is off.
+    pub squelch: f32,
+    /// 0 both ears, 1 left, 2 right.
+    pub output: usize,
+    pub muted: bool,
+    /// Highest recent length of the level bar, 0 to 1.
+    pub peak: f32,
+}
+
+impl Receiver {
+    fn new(device: usize, frequency: f64, mode: Mode, volume: f32) -> Self {
+        Self {
+            device,
+            frequency,
+            mode,
+            width: mode.width(),
+            volume,
+            // Without it the made-up level of a sample radio would look odd.
+            squelch: DEVICES[device].sample.map_or(0.0, |_| 18.0),
+            output: 0,
+            muted: false,
+            peak: 0.0,
+        }
+    }
+
+    /// Edges of the channel relative to the frequency, in Hz.
+    pub fn edges(&self) -> (f64, f64) {
+        let width = self.width * 1e3;
+        match self.mode {
+            Mode::Usb => (0.0, width),
+            Mode::Lsb => (-width, 0.0),
+            _ => (-width / 2.0, width / 2.0),
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Slider {
+    Width,
+    Volume,
+    Squelch,
+    Gain,
+    Reduction,
+    Blanker,
+    Notch,
+    Floor,
+    Contrast,
+    /// Volume in the table of receivers.
+    RowVolume(usize),
+    Power,
+    Microphone,
+    /// Moment in the selected pass.
+    PassTime,
+}
+
+/// The tabs at the top. Each one is a whole screen for one job; the radios keep running when it changes.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Screen {
+    Receive,
+    Satellites,
+    Sstv,
+    Logbook,
+    Transmit,
+}
+
+impl Screen {
+    pub const ALL: [Screen; 5] = [
+        Screen::Receive,
+        Screen::Satellites,
+        Screen::Sstv,
+        Screen::Logbook,
+        Screen::Transmit,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Screen::Receive => "Receive",
+            Screen::Satellites => "Satellites",
+            Screen::Sstv => "SSTV",
+            Screen::Logbook => "Logbook",
+            Screen::Transmit => "Transmit",
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Layout {
+    Stacked,
+    SideBySide,
+    One,
+    Grid,
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Dialog {
+    Radios,
+    Settings,
+}
+
+/// The menu of the right mouse button in a spectrum.
+#[derive(Clone, Copy)]
+pub struct Menu {
+    pub device: usize,
+    pub frequency: f64,
+    pub position: Point<Pixels>,
+}
+
+/// The list below a button of the ribbon.
+#[derive(Clone, Copy)]
+pub struct Popup {
+    pub name: &'static str,
+    pub position: Point<Pixels>,
+}
+
+#[derive(Clone, Default)]
+pub struct Contact {
+    /// Year, month and day.
+    pub date: String,
+    pub time: String,
+    pub call: String,
+    pub name: String,
+    pub band: String,
+    pub mhz: String,
+    pub mode: String,
+    pub sent: String,
+    pub received: String,
+    pub grid: String,
+    pub satellite: String,
+    /// State of the card: "Make card", "Sent", "Received" or "No card".
+    pub card: String,
+}
+
+/// Switches that are on at the start.
+pub const ON: [&str; 26] = [
+    "Controls",
+    "Receivers",
+    "Reduction",
+    "Band plan",
+    "Level scale",
+    "Navigator",
+    "Doppler",
+    "Follow receive",
+    "Footprint",
+    "Sky plot",
+    "Names",
+    "Night",
+    "Signal",
+    "Automatic",
+    "Card",
+    "Contact map",
+    "Lower sound while sending",
+    "Reconnect by itself",
+    "Only inside ham bands",
+    "Sync logbook",
+    "Sync settings",
+    "List of amateur satellites",
+    "List of CubeSats",
+    "List of weather satellites",
+    "List of space stations",
+    "List of new satellites",
+];
+
+/// Switches that do nothing yet but look as if they did.
+const EMPTY: [&str; 6] = [
+    "Record audio",
+    "Record spectrum",
+    "Repeat",
+    "Follow receive",
+    "Follow send",
+    "Automatic",
+];
+
+/// What is remembered of the look of spectrum and waterfall.
+const VIEW_OPTIONS: [&str; 7] = [
+    "Bandwidth",
+    "Style",
+    "Smoothing",
+    "Level range",
+    "Speed",
+    "Resolution",
+    "Window",
+];
+const VIEW_SWITCHES: [&str; 2] = ["Persistence", "3D view"];
+
+pub struct Start {
+    pub config: Config,
+    /// Network radios to connect right away.
+    pub connect: Vec<usize>,
+    pub mute: bool,
+    /// Port of the MCP server, if it runs even when it is off in the settings.
+    pub mcp: Option<u16>,
+}
+
+pub struct Station {
+    pub config: Config,
+    pub radios: Vec<Radio>,
+    pub receivers: Vec<Receiver>,
+    pub selected: usize,
+    pub audio: Option<AudioOutput>,
+    pub audio_error: Option<String>,
+    /// Sound switched off for the whole program by `--mute`.
+    silent: bool,
+
+    pub screen: Screen,
+    /// Last ribbon tab of each screen, "Home" if there is none.
+    pub tabs: HashMap<Screen, &'static str>,
+    pub layout: Layout,
+    /// Device of the radio that fills the space.
+    pub maximized: Option<usize>,
+    pub step: f64,
+    pub dialog: Option<Dialog>,
+    pub page: &'static str,
+    pub menu: Option<Menu>,
+    pub popup: Option<Popup>,
+    /// Info button whose explanation is open.
+    pub hint: Option<(&'static str, Point<Pixels>)>,
+    /// Names of everything that is switched on.
+    pub on: HashSet<&'static str>,
+    /// Sections of the receiver controls that are unfolded.
+    pub unfolded: HashSet<&'static str>,
+    /// What the last click could not do, and when it was.
+    pub notice: Option<(String, u64)>,
+    /// What is plugged in, looked up while the list of radios is open.
+    pub sticks: Vec<usb::Stick>,
+    /// The preview of the transmit button. Nothing is ever sent.
+    pub transmitting: bool,
+
+    values: HashMap<Slider, f32>,
+    pub texts: HashMap<&'static str, String>,
+    pub editing: Option<&'static str>,
+    pub options: HashMap<&'static str, &'static str>,
+    pub choices: HashMap<&'static str, usize>,
+    pub contacts: Vec<Contact>,
+    /// Position of the selected contact.
+    pub contact: usize,
+    pub memories: Vec<(String, f64, Mode, &'static str)>,
+    /// The memories on the buttons of the ribbon.
+    pub slots: Vec<(String, f64, Mode)>,
+    /// Frequencies tuned before, the newest first.
+    pub history: Vec<f64>,
+
+    /// The sample passes count from here.
+    pub started: SystemTime,
+    /// Position of the followed satellite and of the selected pass.
+    pub tracked: usize,
+    pub pass: usize,
+    /// Passes with a tick for recording.
+    pub recorded: HashSet<usize>,
+
+    /// Frequency being typed, in MHz.
+    pub entry: String,
+    /// Where things are on the screen, noted while drawing.
+    pub places: Rc<RefCell<HashMap<Place, Bounds<Pixels>>>>,
+    dragging: Option<Drag>,
+    /// Size of the window.
+    pub window: (f32, f32),
+    scroll: f32,
+    pub ticks: u64,
+    pub focus: FocusHandle,
+
+    /// Runs while other programs may control the app.
+    server: Option<mcp::Server>,
+    port: u16,
+    requests: mcp::Requests,
+    /// What happens right now was asked for by another program, not by hand.
+    pub remote: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Place {
+    Slider(Slider),
+    Digits,
+    Timeline,
+    Navigator(usize),
+    /// A row of radios, or a column if true.
+    Pane(bool, usize),
+    /// A button of the ribbon that opens a list.
+    Opener(&'static str),
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Drag {
+    Slider(Slider),
+    /// Edge of the selected receiver's channel in the spectrum of this device.
+    Edge(usize),
+    /// The level scale of this device, from this height and with this floor.
+    Level(usize, Pixels, f32),
+    Navigator(usize),
+    Border(Pull),
+    /// The border between spectrum and waterfall of this device.
+    Axis(usize),
+}
+
+impl Station {
+    pub fn new(start: Start, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let focus = cx.focus_handle();
+        window.focus(&focus, cx);
+        let (audio, audio_error) = match AudioOutput::start() {
+            Ok(output) => (Some(output), None),
+            Err(e) => (None, Some(format!("No sound: {e}"))),
+        };
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(Duration::from_millis(25))
+                    .await;
+                if this.update(cx, |this, cx| this.refresh(cx)).is_err() {
+                    return;
+                }
+            }
+        })
+        .detach();
+        let (requests, mut asked) = mcp::requests();
+        cx.spawn_in(window, async move |this, cx| {
+            while let Some(request) = asked.recv().await {
+                let done = cx.update(|window, cx| {
+                    crate::commands::run(&this, &request.tool, &request.arguments, window, cx)
+                });
+                let answer = done.unwrap_or_else(|_| Err("The window is closed".into()));
+                let _ = request.reply.send(answer);
+            }
+        })
+        .detach();
+        cx.on_release(|this, _| this.save()).detach();
+        // Quitting does not release the views.
+        cx.on_app_quit(|this, _| {
+            this.save();
+            async {}
+        })
+        .detach();
+
+        let mut station = Self {
+            texts: HashMap::from([
+                ("Call", String::new()),
+                ("Sent", "59".into()),
+                ("Received", "59".into()),
+                ("Callsign", String::new()),
+                ("Grid locator", String::new()),
+                ("Height, m", String::new()),
+                ("Correction, ppm", "0".into()),
+                ("Folder", "Perfect SDR".into()),
+                ("Server address", "https://".into()),
+            ]),
+            config: start.config,
+            radios: Vec::new(),
+            receivers: Vec::new(),
+            selected: 0,
+            audio,
+            audio_error,
+            silent: start.mute,
+            screen: Screen::Receive,
+            tabs: HashMap::new(),
+            layout: Layout::Stacked,
+            maximized: None,
+            step: 12.5e3,
+            dialog: None,
+            page: "Station",
+            menu: None,
+            popup: None,
+            hint: None,
+            on: ON.into(),
+            unfolded: HashSet::from(["Mode", "Filter", "Noise reduction"]),
+            notice: None,
+            sticks: usb::list(),
+            transmitting: false,
+            values: HashMap::from([
+                (Slider::Reduction, 45.0),
+                (Slider::Blanker, 30.0),
+                (Slider::Notch, 50.0),
+                (Slider::Floor, 50.0),
+                (Slider::Contrast, 50.0),
+                (Slider::Power, 35.0),
+                (Slider::Microphone, 50.0),
+                (Slider::PassTime, 50.0),
+            ]),
+            editing: None,
+            options: HashMap::from([
+                ("Speaker", "System default"),
+                ("Microphone", "System default"),
+                ("Delay", "Normal"),
+                ("Orbit data", "Daily"),
+                ("Lowest pass", "0°"),
+                ("Remind me before a pass", "10 min"),
+                ("Audio format", "FLAC"),
+                ("Longest transmission", "3 min"),
+                ("Keep data in", "This device"),
+                ("AGC", "Medium"),
+                ("Bandwidth", "Automatic"),
+                ("Smoothing", "Medium"),
+                ("Level range", "90 dB"),
+                ("Speed", "Normal"),
+                ("Resolution", "Medium"),
+                ("Style", "Line"),
+                ("Window", "Blackman-Harris"),
+                ("Hours ahead", "6 h"),
+                ("Satellites shown", "All"),
+                ("Band", "All"),
+                ("Contact mode", "All"),
+                ("Card state", "All"),
+            ]),
+            choices: HashMap::new(),
+            contacts: crate::logbook::sample_contacts(),
+            contact: 0,
+            memories: crate::panels::sample_memories(),
+            slots: crate::panels::sample_slots(),
+            history: Vec::new(),
+            started: SystemTime::now(),
+            tracked: 0,
+            pass: 0,
+            recorded: HashSet::from([3]),
+            entry: String::new(),
+            places: Rc::default(),
+            dragging: None,
+            window: (1440.0, 900.0),
+            scroll: 0.0,
+            ticks: 0,
+            focus,
+            server: None,
+            port: start.mcp.unwrap_or(mcp::PORT),
+            requests,
+            remote: false,
+        };
+        if start.mcp.is_some() || station.config.mcp {
+            station.serve(true);
+        }
+        for (name, radio) in ADDRESSES.into_iter().zip(&station.config.radios) {
+            station.texts.insert(name, radio.address.clone());
+        }
+        for name in VIEW_OPTIONS {
+            let kept = station.config.view.get(name);
+            if let Some(value) = Self::entries(name)
+                .iter()
+                .find(|e| kept.is_some_and(|k| k == *e))
+            {
+                station.options.insert(name, value);
+            }
+        }
+        let kept = &station.config.view;
+        station.on.extend(
+            VIEW_SWITCHES
+                .into_iter()
+                .filter(|s| kept.get(*s).is_some_and(|v| v == "true")),
+        );
+        for device in &start.connect {
+            station.connect(*device);
+        }
+        if start.connect.is_empty() {
+            station.connect(SAMPLES);
+            station.add_receiver(SAMPLES, 145.825e6);
+            station.connect(SAMPLES + 1);
+            (station.receivers[0].volume, station.receivers[1].volume) = (62.0, 30.0);
+            station.receivers[1].muted = true;
+        }
+        station.selected = 0;
+        station.sync();
+        station
+    }
+
+    /// Fetches what is new; runs about 40 times a second.
+    fn refresh(&mut self, cx: &mut Context<Self>) {
+        self.ticks += 1;
+        for radio in &mut self.radios {
+            radio.follow();
+            let mut scope = radio.scope.borrow_mut();
+            match &mut radio.source {
+                Source::Live { engine, .. } => {
+                    engine
+                        .take_spectra()
+                        .into_iter()
+                        .for_each(|frame| scope.push(frame));
+                }
+                // Three ticks are a little more than the time of one row.
+                Source::Sample { step }
+                    if radio.running
+                        && self
+                            .ticks
+                            .is_multiple_of(scope.row_time().as_millis() as u64 / 23) =>
+                {
+                    *step += 1;
+                    scope.push_row(sample::frame(radio.center, *step));
+                }
+                Source::Sample { .. } => {}
+            }
+        }
+        for index in 0..self.receivers.len() {
+            let now = self.fraction(self.level(&self.receivers[index]));
+            let rx = &mut self.receivers[index];
+            rx.peak = now.max(rx.peak - 0.002);
+        }
+        if self.notice.as_ref().is_some_and(|n| self.ticks > n.1 + 160) {
+            self.notice = None;
+        }
+        self.advance_passes();
+        if self.dialog == Some(Dialog::Radios) && self.ticks.is_multiple_of(40) {
+            self.look_for_sticks();
+        }
+        if self.ticks.is_multiple_of(2) {
+            cx.notify();
+        }
+    }
+
+    /// Leaves a pass that is over, and starts the sample passes again after the last one.
+    fn advance_passes(&mut self) {
+        let passes = orbit::passes();
+        let now = self.seconds();
+        if passes[self.pass].set < now {
+            match passes.iter().position(|p| p.set > now) {
+                Some(next) => self.pass = next,
+                None => {
+                    self.started = SystemTime::now();
+                    self.pass = 0;
+                }
+            }
+        }
+    }
+
+    /// Time since the start of the sample passes.
+    pub fn seconds(&self) -> f64 {
+        self.started.elapsed().map_or(0.0, |d| d.as_secs_f64())
+    }
+
+    /// Length of the level bar for a level above the noise.
+    pub fn fraction(&self, level: Option<(f32, f32)>) -> f32 {
+        level.map_or(0.0, |(_, above)| ((above + 8.0) / 78.0).clamp(0.01, 1.0))
+    }
+
+    pub fn is_on(&self, name: &str) -> bool {
+        match name {
+            "Peak hold" => self.config.peak_hold,
+            "Signal names" => self.config.names,
+            "Show info buttons" => self.config.help,
+            "Control through MCP" => self.server.is_some(),
+            _ => self.on.contains(name),
+        }
+    }
+
+    pub fn toggle(&mut self, name: &'static str) {
+        let on = !self.is_on(name);
+        if on && self.remote && name == "Allow transmitting" {
+            self.notice = Some((
+                "Transmitting can only be allowed by hand, in the app".into(),
+                self.ticks,
+            ));
+            return;
+        }
+        match name {
+            "Control through MCP" => {
+                self.serve(on);
+                self.config.mcp = self.server.is_some();
+                self.save();
+            }
+            "Peak hold" => self.config.peak_hold = on,
+            "Signal names" => self.config.names = on,
+            "Show info buttons" => {
+                self.config.help = on;
+                self.hint = None;
+            }
+            _ => {
+                if on {
+                    self.on.insert(name);
+                } else {
+                    self.on.remove(name);
+                }
+            }
+        }
+        if VIEW_SWITCHES.contains(&name) {
+            self.config.view.insert(name.into(), on.to_string());
+            self.save();
+        }
+        if on && EMPTY.contains(&name) {
+            self.not_yet(name);
+        }
+    }
+
+    /// Starts or stops the server that lets other programs on this computer control the app.
+    fn serve(&mut self, on: bool) {
+        self.server = None;
+        if on {
+            match mcp::Server::start(self.port, self.requests.clone()) {
+                Ok(server) => self.server = Some(server),
+                Err(e) => {
+                    self.notice = Some((format!("MCP on port {}: {e}", self.port), self.ticks))
+                }
+            }
+        }
+    }
+
+    /// Says in the status bar that something is only drawn so far.
+    pub fn not_yet(&mut self, name: &str) {
+        self.notice = Some((format!("{name}: preview, does nothing yet"), self.ticks));
+    }
+
+    pub fn option(&self, name: &str) -> &'static str {
+        if name == "Colors" {
+            self.config.palette.label()
+        } else {
+            self.options.get(name).copied().unwrap_or("")
+        }
+    }
+
+    pub fn set_option(&mut self, name: &'static str, value: &'static str) {
+        match Palette::ALL
+            .into_iter()
+            .find(|p| name == "Colors" && p.label() == value)
+        {
+            Some(palette) => self.config.palette = palette,
+            None => {
+                self.options.insert(name, value);
+            }
+        }
+        if VIEW_OPTIONS.contains(&name) {
+            self.config.view.insert(name.into(), value.into());
+            self.save();
+        }
+        match name {
+            "Remind me before a pass" => self.not_yet(name),
+            "Speed" => {
+                let time = self.row_time();
+                self.radios
+                    .iter()
+                    .for_each(|r| r.scope.borrow_mut().set_row_time(time));
+            }
+            "Bandwidth" | "Resolution" | "Window" => {
+                self.sync();
+                if self.radios.iter().all(Radio::is_sample) {
+                    self.notice = Some((
+                        format!("{name}: sample signals always look the same"),
+                        self.ticks,
+                    ));
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Time between two rows of the waterfall.
+    fn row_time(&self) -> Duration {
+        match self.option("Speed") {
+            "Slow" => ROW_TIME * 2,
+            "Fast" => ROW_TIME * 2 / 3,
+            _ => ROW_TIME,
+        }
+    }
+
+    pub fn pull(&mut self, pull: Pull) {
+        self.dragging = Some(Drag::Border(pull));
+    }
+
+    /// The border that is being dragged.
+    pub fn pulled(&self) -> Option<Border> {
+        match self.dragging {
+            Some(Drag::Border(pull)) => Some(pull.border),
+            _ => None,
+        }
+    }
+
+    pub fn show(&mut self, screen: Screen) {
+        self.screen = screen;
+        self.popup = None;
+        self.menu = None;
+        self.hint = None;
+        self.editing = None;
+        self.entry.clear();
+        self.transmitting = false;
+    }
+
+    pub fn tab(&self) -> &'static str {
+        self.tabs.get(&self.screen).copied().unwrap_or("Home")
+    }
+
+    pub fn open_settings(&mut self, page: &'static str) {
+        self.page = page;
+        self.dialog = Some(Dialog::Settings);
+    }
+
+    pub fn save(&mut self) {
+        for (device, name) in ADDRESSES.into_iter().enumerate() {
+            let address = self.text(name).trim().to_string();
+            let radio = &mut self.config.radios[device];
+            radio.address = address;
+            if let Some(rx) = self.receivers.iter().find(|r| r.device == device) {
+                radio.frequency = rx.frequency;
+                radio.volume = rx.volume;
+                radio.mode = rx.mode.demodulation().unwrap_or(radio.mode);
+            }
+        }
+        config::save(&self.config);
+    }
+
+    pub fn text(&self, name: &str) -> &str {
+        self.texts.get(name).map_or("", String::as_str)
+    }
+
+    /// Looks which sticks are plugged in.
+    pub fn look_for_sticks(&mut self) {
+        self.sticks = usb::list();
+    }
+
+    /// Connects a stick on USB or a server, in the place it had before if there was one.
+    pub fn connect_address(&mut self, address: &str) {
+        let free = |d: &usize| self.radio(*d).is_none();
+        let place = (0..SAMPLES)
+            .find(|d| self.address(*d) == address)
+            .or_else(|| (0..SAMPLES).find(|d| free(d) && self.address(*d).is_empty()))
+            .or_else(|| (0..SAMPLES).rev().find(free));
+        let Some(device) = place else {
+            return;
+        };
+        if self.address(device) != address {
+            self.config.radios[device] = Default::default();
+            self.texts.insert(ADDRESSES[device], address.to_string());
+        }
+        self.connect(device);
+    }
+
+    /// Address of a real radio, empty for the others.
+    pub fn address(&self, device: usize) -> &str {
+        ADDRESSES
+            .get(device)
+            .map_or("", |name| self.text(name).trim())
+    }
+
+    pub fn receiver(&self) -> Option<&Receiver> {
+        self.receivers.get(self.selected)
+    }
+
+    pub fn radio(&self, device: usize) -> Option<&Radio> {
+        self.radios.iter().find(|r| r.device == device)
+    }
+
+    pub fn radio_mut(&mut self, device: usize) -> Option<&mut Radio> {
+        self.radios.iter_mut().find(|r| r.device == device)
+    }
+
+    /// Radio of the selected receiver.
+    pub fn current(&self) -> Option<&Radio> {
+        self.radio(self.receiver()?.device)
+    }
+
+    /// The receiver of a radio that has sound.
+    fn audible(&self, device: usize) -> Option<&Receiver> {
+        self.receiver()
+            .filter(|r| r.device == device)
+            .or_else(|| self.receivers.iter().find(|r| r.device == device))
+    }
+
+    /// Hands the state of the controls to the engines, which ignore what they already have.
+    pub fn sync(&self) {
+        for radio in &self.radios {
+            let Source::Live {
+                engine,
+                status,
+                side,
+            } = &radio.source
+            else {
+                continue;
+            };
+            let Some(rx) = self.audible(radio.device) else {
+                engine.set_volume(0.0);
+                continue;
+            };
+            let demodulation = rx.mode.demodulation();
+            if let Some(mode) = demodulation {
+                engine.set_mode(mode);
+            }
+            match self.option("Bandwidth") {
+                "0.96 MHz" => engine.set_sample_rate(960_000, false),
+                "1.92 MHz" => engine.set_sample_rate(1_920_000, false),
+                "2.4 MHz" => engine.set_sample_rate(2_400_000, false),
+                _ => engine.set_sample_rate(2_400_000, true),
+            }
+            engine.set_frequency(rx.frequency);
+            engine.set_analysis(
+                match self.option("Resolution") {
+                    "Low" => 4096,
+                    "High" => 16384,
+                    _ => 8192,
+                },
+                match self.option("Window") {
+                    "Hann" => Shape::Hann,
+                    "Flat top" => Shape::FlatTop,
+                    _ => Shape::BlackmanHarris,
+                },
+            );
+            let quiet = self.silent || rx.muted || demodulation.is_none();
+            engine.set_volume(if quiet { 0.0 } else { rx.volume / 100.0 });
+            if let Some(side) = side {
+                side.set([Ear::Both, Ear::Left, Ear::Right][rx.output]);
+            }
+            let steps = status.receiver.as_ref().map_or(29, |r| r.gain_count);
+            engine.set_gain(match (radio.gain / 100.0 * steps as f32).round() as usize {
+                0 => Gain::Auto,
+                step => Gain::Step(step - 1),
+            });
+            let squelch = rx.squelch;
+            engine.set_squelch((squelch > 0.0).then(|| (squelch * 0.8 - 80.0).round()));
+        }
+    }
+
+    pub fn connect(&mut self, device: usize) {
+        // The made-up radios are there to show the app. The first real one takes their place.
+        if device < SAMPLES
+            && !self.address(device).is_empty()
+            && self.radios.iter().all(Radio::is_sample)
+        {
+            self.radios.clear();
+            self.receivers.clear();
+            self.layout = Layout::Stacked;
+        }
+        let color = RADIOS
+            .into_iter()
+            .find(|c| self.radios.iter().all(|r| r.color != *c));
+        let Some(color) = color.filter(|_| self.radio(device).is_none()) else {
+            return;
+        };
+        // A server serves one program at a time, so a second connection would wait forever.
+        let same = |d: &usize| {
+            *d != device && self.radio(*d).is_some() && self.address(*d) == self.address(device)
+        };
+        if device < SAMPLES && (0..SAMPLES).any(|d| same(&d)) {
+            self.notice = Some(("This radio is already connected".into(), self.ticks));
+            return;
+        }
+        // Two stations at once are only noise, so the first one keeps the sound.
+        let muted = device < SAMPLES
+            && self
+                .receivers
+                .iter()
+                .any(|r| r.device < SAMPLES && !r.muted);
+        let mut scope = Scope::new();
+        scope.set_row_time(self.row_time());
+        let (source, frequency, mode, volume) = match DEVICES[device].sample {
+            Some(frequency) => {
+                // Fill the waterfall, so that it looks as after a while.
+                for step in 0..400 {
+                    scope.push_row(sample::frame(frequency, step));
+                }
+                (Source::Sample { step: 400 }, frequency, Mode::Nfm, 55.0)
+            }
+            None => {
+                let address = self.address(device).to_string();
+                if address.is_empty() {
+                    self.edit(ADDRESSES[device]);
+                    return;
+                }
+                let c = &self.config.radios[device];
+                let mode = if c.mode == Demodulation::Nfm {
+                    Mode::Nfm
+                } else {
+                    Mode::Wfm
+                };
+                let settings = Settings {
+                    sample_rate: 2_400_000,
+                    mode: c.mode,
+                    volume: 0.0,
+                    ..Default::default()
+                };
+                let (engine, sound) = Engine::start(settings);
+                let side = self.audio.as_ref().map(|audio| audio.add(sound));
+                engine.set_frequency(c.frequency);
+                engine.connect(&address);
+                let mut status = engine.status();
+                // Not a real band yet, so that the first one counts as a new one.
+                status.settings.center = 0.0;
+                let source = Source::Live {
+                    engine,
+                    status,
+                    side,
+                };
+                (source, c.frequency, mode, c.volume)
+            }
+        };
+        let label = if usb::is_address(self.address(device)) {
+            "RTL-SDR stick"
+        } else {
+            DEVICES[device].name
+        };
+        self.radios.push(Radio {
+            device,
+            label,
+            color,
+            source,
+            center: frequency,
+            span: DEVICES[device].span,
+            around: Cell::new(frequency),
+            running: true,
+            gain: DEVICES[device].sample.map_or(0.0, |_| 58.0),
+            scope: Rc::new(RefCell::new(scope)),
+        });
+        if self.receivers.len() < MAX_RECEIVERS {
+            self.receivers
+                .push(Receiver::new(device, frequency, mode, volume));
+            self.selected = self.receivers.len() - 1;
+            self.receivers[self.selected].muted = muted;
+            if muted {
+                self.notice = Some((
+                    "This radio starts muted, the first one keeps the sound".into(),
+                    self.ticks,
+                ));
+            }
+        }
+        self.maximized = None;
+        if self.radios.len() > 2 {
+            self.layout = Layout::Grid;
+        }
+        self.sync();
+        self.save();
+    }
+
+    pub fn disconnect(&mut self, device: usize) {
+        self.save();
+        self.radios.retain(|r| r.device != device);
+        self.receivers.retain(|r| r.device != device);
+        self.selected = 0;
+        self.maximized = None;
+        self.menu = None;
+        self.sync();
+    }
+
+    pub fn set_running(&mut self, device: usize, running: bool) {
+        let address = self.address(device).to_string();
+        let Some(radio) = self.radio_mut(device).filter(|r| r.running != running) else {
+            return;
+        };
+        radio.running = running;
+        if let Source::Live { engine, status, .. } = &mut radio.source {
+            if running {
+                engine.connect(&address)
+            } else {
+                engine.disconnect()
+            }
+            *status = engine.status();
+        }
+    }
+
+    pub fn any_running(&self) -> bool {
+        self.radios.iter().any(|r| r.running)
+    }
+
+    pub fn toggle_all(&mut self) {
+        let running = !self.any_running();
+        let devices: Vec<usize> = self.radios.iter().map(|r| r.device).collect();
+        devices
+            .into_iter()
+            .for_each(|d| self.set_running(d, running));
+    }
+
+    pub fn select(&mut self, index: usize) {
+        self.selected = index;
+        self.entry.clear();
+        self.sync();
+    }
+
+    pub fn add_receiver(&mut self, device: usize, frequency: f64) {
+        self.menu = None;
+        if self.receivers.len() < MAX_RECEIVERS && self.radio(device).is_some() {
+            let output = self.audible(device).map_or(0, |r| r.output);
+            self.receivers.push(Receiver {
+                output,
+                ..Receiver::new(device, frequency, Mode::Nfm, 50.0)
+            });
+            self.selected = self.receivers.len() - 1;
+            self.tune(frequency);
+        }
+    }
+
+    /// 0 both ears, 1 left, 2 right. All receivers of a radio share its one sound, so they change
+    /// together: otherwise a row could say "Both" while the radio plays on one side.
+    pub fn set_output(&mut self, index: usize, output: usize) {
+        let device = self.receivers[index].device;
+        for rx in self.receivers.iter_mut().filter(|r| r.device == device) {
+            rx.output = output;
+        }
+        self.sync();
+    }
+
+    pub fn close_receiver(&mut self, index: usize) {
+        self.receivers.remove(index);
+        if self.selected > index || self.selected == self.receivers.len() {
+            self.selected = self.selected.saturating_sub(1);
+        }
+        self.sync();
+    }
+
+    /// Tunes the selected receiver and moves the picture if the frequency would be outside.
+    pub fn tune(&mut self, frequency: f64) {
+        self.menu = None;
+        if self.is_on("Frequency lock") {
+            self.notice = Some(("The frequency is locked".into(), self.ticks));
+            return;
+        }
+        let Some(device) = self.receiver().map(|r| r.device) else {
+            return;
+        };
+        let limits = match self.radio(device).map(|r| &r.source) {
+            Some(Source::Live { status, .. }) => {
+                let known = status.receiver.as_ref().map(|r| r.range);
+                let (lowest, highest) = known.unwrap_or((24e6, 1766e6));
+                lowest..=highest
+            }
+            _ => 1e5..=6e9,
+        };
+        if !limits.contains(&frequency.round()) {
+            self.notice = Some((
+                format!("This radio cannot tune to {:.4} MHz", frequency / 1e6),
+                self.ticks,
+            ));
+            return;
+        }
+        let frequency = frequency.round();
+        self.receivers[self.selected].frequency = frequency;
+        if let Some(radio) = self.radio_mut(device)
+            && (frequency - radio.center).abs() > radio.span * 0.48
+        {
+            radio.center = frequency;
+            radio.fit();
+        }
+        self.sync();
+    }
+
+    /// Tunes a receiver of this radio: the selected one, else its first, else a new one.
+    pub fn tune_radio(&mut self, device: usize, frequency: f64) {
+        if self.receiver().is_none_or(|r| r.device != device) {
+            match self.receivers.iter().position(|r| r.device == device) {
+                Some(index) => self.selected = index,
+                None => return self.add_receiver(device, frequency),
+            }
+        }
+        self.tune(frequency);
+    }
+
+    /// Tunes on the radio that already shows this frequency, if there is one.
+    pub fn jump(&mut self, frequency: f64) {
+        let shown = self
+            .radios
+            .iter()
+            .find(|r| (frequency - r.center).abs() < r.span / 2.0)
+            .map(|r| r.device);
+        let Some(device) = shown.or(self.receiver().map(|r| r.device)) else {
+            return;
+        };
+        let before = self.receiver().map(|r| r.frequency);
+        self.tune_radio(device, frequency);
+        if let Some(before) = before.filter(|f| *f != frequency) {
+            self.history.retain(|f| *f != frequency && *f != before);
+            self.history.insert(0, before);
+            self.history.truncate(8);
+        }
+    }
+
+    /// Tunes and sets the mode, unless the frequency cannot be reached.
+    pub fn jump_with(&mut self, frequency: f64, mode: Mode) {
+        self.jump(frequency);
+        if self.receiver().is_some_and(|r| r.frequency == frequency) {
+            self.set_mode(mode);
+        }
+    }
+
+    pub fn set_mode(&mut self, mode: Mode) {
+        if let Some(rx) = self.receivers.get_mut(self.selected) {
+            rx.mode = mode;
+            rx.width = mode.width();
+        }
+        self.sync();
+    }
+
+    /// Moves to the next multiple of the step.
+    pub fn nudge(&mut self, steps: f64) {
+        let Some(rx) = self.receiver() else { return };
+        let current = rx.frequency / self.step;
+        let base = if steps > 0.0 {
+            (current + 1e-6).floor()
+        } else {
+            (current - 1e-6).ceil()
+        };
+        self.tune((base + steps) * self.step);
+    }
+
+    pub fn zoom(&mut self, device: usize, direction: i32) {
+        let frequency = self
+            .receiver()
+            .filter(|r| r.device == device)
+            .map(|r| r.frequency);
+        if let Some(radio) = self.radio_mut(device) {
+            let rate = radio.rate();
+            radio.span = if direction < 0 {
+                SPANS
+                    .into_iter()
+                    .rfind(|s| *s < radio.span)
+                    .unwrap_or(SPANS[0])
+            } else {
+                let wider = SPANS.into_iter().find(|s| *s > radio.span);
+                wider.map_or(rate, |s| s.min(rate))
+            };
+            if let Some(frequency) = frequency.filter(|_| direction < 0) {
+                radio.center = frequency;
+            }
+            radio.fit();
+        }
+    }
+
+    /// Radios on the screen and in how many columns.
+    pub fn arrangement(&self) -> (Vec<&Radio>, usize) {
+        if self.screen != Screen::Receive {
+            return (self.current().into_iter().collect(), 1);
+        }
+        let shown: Vec<&Radio> = match (self.maximized, self.layout) {
+            (Some(device), _) => self.radio(device).into_iter().collect(),
+            (None, Layout::One) => self.current().into_iter().collect(),
+            _ => self.radios.iter().collect(),
+        };
+        let columns = match self.layout {
+            Layout::SideBySide => shown.len().max(1),
+            Layout::Grid if shown.len() > 1 => 2,
+            _ => 1,
+        };
+        (shown, columns)
+    }
+
+    pub fn marks(&self, device: usize) -> Vec<Mark> {
+        let all = self
+            .receivers
+            .iter()
+            .enumerate()
+            .filter(|(_, r)| r.device == device);
+        all.map(|(i, r)| Mark {
+            number: i + 1,
+            frequency: r.frequency,
+            edges: r.edges(),
+            selected: i == self.selected,
+        })
+        .collect()
+    }
+
+    /// Level of a receiver's channel and its distance to the noise in dB.
+    pub fn level(&self, rx: &Receiver) -> Option<(f32, f32)> {
+        let radio = self.radio(rx.device).filter(|r| r.running)?;
+        let (low, high) = rx.edges();
+        radio
+            .scope
+            .borrow()
+            .level(rx.frequency + low, rx.frequency + high)
+    }
+
+    // Sliders
+
+    pub fn value(&self, slider: Slider) -> f32 {
+        match slider {
+            Slider::Width => self
+                .receiver()
+                .map_or(0.0, |r| (r.width / r.mode.widest() * 100.0) as f32),
+            Slider::Volume => self.receiver().map_or(0.0, |r| r.volume),
+            Slider::RowVolume(index) => self.receivers.get(index).map_or(0.0, |r| r.volume),
+            Slider::Squelch => self.receiver().map_or(0.0, |r| r.squelch),
+            Slider::Gain => self.current().map_or(0.0, |r| r.gain),
+            _ => self.values.get(&slider).copied().unwrap_or(0.0),
+        }
+    }
+
+    pub fn set_value(&mut self, slider: Slider, value: f32) {
+        let index = if let Slider::RowVolume(index) = slider {
+            index
+        } else {
+            self.selected
+        };
+        match slider {
+            Slider::Width => {
+                if let Some(rx) = self.receivers.get_mut(index) {
+                    rx.width =
+                        ((value as f64 / 100.0 * rx.mode.widest() * 10.0).round() / 10.0).max(0.2);
+                }
+            }
+            Slider::Volume | Slider::RowVolume(_) => {
+                if let Some(rx) = self.receivers.get_mut(index) {
+                    rx.volume = value;
+                }
+            }
+            Slider::Squelch => {
+                if let Some(rx) = self.receivers.get_mut(index) {
+                    rx.squelch = value;
+                }
+            }
+            Slider::Gain => {
+                let device = self.receiver().map(|r| r.device);
+                if let Some(radio) = device.and_then(|d| self.radio_mut(d)) {
+                    radio.gain = value;
+                }
+            }
+            _ => {
+                self.values.insert(slider, value);
+            }
+        }
+        self.sync();
+    }
+
+    pub fn grab(&mut self, slider: Slider, position: Point<Pixels>) {
+        self.dragging = Some(Drag::Slider(slider));
+        self.slide(slider, position);
+    }
+
+    fn slide(&mut self, slider: Slider, position: Point<Pixels>) {
+        let place = self.places.borrow().get(&Place::Slider(slider)).copied();
+        if let Some(place) = place.filter(|p| p.size.width > px(0.0)) {
+            let part = ((position.x - place.origin.x) / place.size.width).clamp(0.0, 1.0);
+            self.set_value(slider, (part * 100.0).round());
+        }
+    }
+
+    // Mouse in the spectrum
+
+    /// Whether the position is on an edge of the selected channel.
+    pub fn on_edge(&self, device: usize, position: Point<Pixels>) -> bool {
+        let (Some(rx), Some(radio)) = (
+            self.receiver().filter(|r| r.device == device),
+            self.radio(device),
+        ) else {
+            return false;
+        };
+        let scope = radio.scope.borrow();
+        let Some((hz, true)) = scope.frequency_at(position, radio.center, radio.span) else {
+            return false;
+        };
+        let reach = radio.span / f32::from(scope.bounds.size.width).max(1.0) as f64 * 5.0;
+        let edges = rx.edges();
+        [edges.0, edges.1]
+            .iter()
+            .any(|e| *e != 0.0 && (rx.frequency + e - hz).abs() < reach)
+    }
+
+    fn frequency_at(&self, device: usize, position: Point<Pixels>) -> Option<f64> {
+        let radio = self.radio(device)?;
+        let hz = radio
+            .scope
+            .borrow()
+            .frequency_at(position, radio.center, radio.span)?
+            .0;
+        // Fine enough for every mode, coarse enough to hit a channel.
+        let raster = if radio.span > 1e6 { 25e3 } else { 2.5e3 };
+        Some((hz / raster).round() * raster)
+    }
+
+    /// Shows another part of the band. A real radio moves there, and its receiver comes along.
+    fn move_center(&mut self, device: usize, position: Point<Pixels>) {
+        let place = self.places.borrow().get(&Place::Navigator(device)).copied();
+        let locked = self.is_on("Center lock");
+        let (Some(place), Some(radio)) = (place, self.radio_mut(device)) else {
+            return;
+        };
+        if locked {
+            self.notice = Some(("The center is locked".into(), self.ticks));
+            return;
+        }
+        let part = f64::from(
+            f32::from(position.x - place.origin.x) / f32::from(place.size.width).max(1.0),
+        )
+        .clamp(0.0, 1.0);
+        let center = radio.around.get() + (part - 0.5) * radio.span * AROUND;
+        let center = ((center / 5e3).round() * 5e3).max(radio.span / 2.0);
+        radio.center = center;
+        let (rate, span) = (radio.rate(), radio.span);
+        let Source::Live { engine, status, .. } = &radio.source else {
+            return;
+        };
+        let room = ((rate - span) / 2.0).max(0.0);
+        let band = status.settings.center;
+        let new = band.clamp(center - room, center + room).clamp(24e6, 1766e6);
+        // Every move interrupts the reception for a moment, so not for each pixel.
+        if (new - band).abs() < rate / 50.0 {
+            radio.fit();
+            return;
+        }
+        engine.set_center(new);
+        for rx in self.receivers.iter_mut().filter(|r| r.device == device) {
+            let reach = rate * 0.44 - rx.mode.width() * 500.0;
+            let near = rx.frequency.clamp(new - reach, new + reach);
+            if near != rx.frequency {
+                // A round frequency, on the inner side.
+                let (steps, inner) = (near / 1e5, near > new);
+                rx.frequency = if inner { steps.floor() } else { steps.ceil() } * 1e5;
+            }
+        }
+        self.sync();
+    }
+
+    pub fn grab_navigator(&mut self, device: usize, position: Point<Pixels>) {
+        self.dragging = Some(Drag::Navigator(device));
+        self.move_center(device, position);
+    }
+
+    pub fn press(&mut self, device: usize, position: Point<Pixels>, clicks: usize) {
+        if self
+            .radio(device)
+            .is_some_and(|r| r.scope.borrow().on_axis(position))
+        {
+            if clicks == 2 {
+                self.config.sizes.remove("spectrum");
+                self.save();
+            } else {
+                self.dragging = Some(Drag::Axis(device));
+            }
+            return;
+        }
+        if self
+            .radio(device)
+            .is_some_and(|r| r.scope.borrow().on_level_scale(position))
+        {
+            self.dragging = Some(Drag::Level(device, position.y, self.value(Slider::Floor)));
+            return;
+        }
+        if self.on_edge(device, position) {
+            self.dragging = Some(Drag::Edge(device));
+        } else if let Some(hz) = self.frequency_at(device, position) {
+            self.tune_radio(device, hz);
+        }
+    }
+
+    pub fn open_menu(&mut self, device: usize, position: Point<Pixels>) {
+        if let Some(frequency) = self.frequency_at(device, position) {
+            self.menu = Some(Menu {
+                device,
+                frequency,
+                position,
+            });
+        }
+    }
+
+    pub fn moved(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>) {
+        let Some(drag) = self.dragging else { return };
+        if event.pressed_button != Some(MouseButton::Left) {
+            self.released();
+            return;
+        }
+        match drag {
+            Drag::Slider(slider) => self.slide(slider, event.position),
+            Drag::Level(_, from, floor) => {
+                let moved = f32::from(event.position.y - from);
+                self.set_value(
+                    Slider::Floor,
+                    (floor + moved * 0.55).round().clamp(0.0, 100.0),
+                );
+            }
+            Drag::Navigator(device) => self.move_center(device, event.position),
+            Drag::Border(pull) => self.move_border(pull, event.position),
+            Drag::Axis(device) => {
+                let bounds = self.radio(device).map(|r| r.scope.borrow().bounds);
+                if let Some(bounds) = bounds.filter(|b| b.size.height > px(0.0)) {
+                    let part = (event.position.y - bounds.origin.y) / bounds.size.height;
+                    self.config
+                        .sizes
+                        .insert("spectrum".into(), part.clamp(0.12, 0.85));
+                }
+            }
+            Drag::Edge(device) => {
+                let hz = self.radio(device).and_then(|r| {
+                    r.scope
+                        .borrow()
+                        .frequency_at(event.position, r.center, r.span)
+                });
+                if let (Some((hz, _)), Some(rx)) = (hz, self.receivers.get_mut(self.selected)) {
+                    let one_sided = matches!(rx.mode, Mode::Usb | Mode::Lsb);
+                    let width = (hz - rx.frequency).abs() / 1e3 * if one_sided { 1.0 } else { 2.0 };
+                    rx.width = ((width * 2.0).round() / 2.0).clamp(0.5, rx.mode.widest());
+                }
+            }
+        }
+        cx.notify();
+    }
+
+    pub fn released(&mut self) {
+        if let Some(Drag::Border(_) | Drag::Axis(_)) = self.dragging.take() {
+            self.save();
+        }
+    }
+
+    pub fn scroll_steps(&mut self, delta: &ScrollDelta) -> f64 {
+        // GPUI counts one notch of a wheel as several lines of text.
+        const LINES_PER_NOTCH: f32 = if cfg!(target_os = "linux") { 3.0 } else { 1.0 };
+        self.scroll += match delta {
+            ScrollDelta::Lines(lines) => (lines.y + lines.x) / LINES_PER_NOTCH,
+            ScrollDelta::Pixels(pixels) => f32::from(pixels.y + pixels.x) / 30.0,
+        };
+        let steps = self.scroll.trunc();
+        self.scroll -= steps;
+        steps as f64
+    }
+
+    // Keyboard
+
+    pub fn edit(&mut self, field: &'static str) {
+        self.editing = Some(field);
+    }
+
+    fn edit_key(&mut self, field: &'static str, event: &KeyDownEvent, cx: &mut Context<Self>) {
+        let key = &event.keystroke;
+        let text = self.texts.entry(field).or_default();
+        let mut typed = None;
+        if key.modifiers.secondary(cx) {
+            if key.key == "v" {
+                typed = cx.read_from_clipboard().and_then(|c| c.text());
+            }
+        } else {
+            match key.key.as_str() {
+                "enter" => {
+                    self.editing = None;
+                    match field {
+                        "Call" | "Sent" | "Received" | "Name" | "Grid" | "Comment" => {
+                            self.log_contact()
+                        }
+                        _ if let Some(device) = ADDRESSES.iter().position(|a| *a == field) => {
+                            self.connect(device)
+                        }
+                        _ => {}
+                    }
+                    return;
+                }
+                "escape" | "tab" => self.editing = None,
+                "backspace" => {
+                    text.pop();
+                }
+                _ => typed = key.key_char.clone(),
+            }
+        }
+        if let Some(typed) = typed {
+            text.extend(typed.chars().filter(|c| !c.is_control()));
+            if matches!(field, "Call" | "Callsign" | "Grid" | "Grid locator") {
+                *text = text.to_uppercase();
+            }
+        }
+    }
+
+    pub fn key(&mut self, event: &KeyDownEvent, cx: &mut Context<Self>) {
+        cx.notify();
+        if let Some(field) = self.editing {
+            return self.edit_key(field, event, cx);
+        }
+        let key = &event.keystroke;
+        if key.modifiers.secondary(cx) {
+            if key.key == "l" {
+                self.show(Screen::Logbook);
+                self.edit("Call");
+            }
+            return;
+        }
+        if key.key == "escape" {
+            self.entry.clear();
+            if self.hint.take().is_none()
+                && self.menu.take().is_none()
+                && self.popup.take().is_none()
+            {
+                self.dialog = None;
+            }
+            return;
+        }
+        if self.dialog.is_some() {
+            return;
+        }
+        // Digits are only typed where they can be seen.
+        let typing = self.screen == Screen::Receive && self.is_on("Controls");
+        match key.key.as_str() {
+            "up" => self.nudge(1.0),
+            "down" => self.nudge(-1.0),
+            "tab" if !self.receivers.is_empty() => {
+                self.select((self.selected + 1) % self.receivers.len())
+            }
+            "m" => {
+                if let Some(rx) = self.receivers.get_mut(self.selected) {
+                    rx.muted = !rx.muted;
+                }
+                self.sync();
+            }
+            "space" => {
+                if let Some((device, running)) = self.current().map(|r| (r.device, r.running)) {
+                    self.set_running(device, !running);
+                }
+            }
+            "enter" => {
+                if let Ok(mhz) = self.entry.parse::<f64>() {
+                    self.tune(mhz * 1e6);
+                }
+                self.entry.clear();
+            }
+            "backspace" => {
+                self.entry.pop();
+            }
+            _ if !typing => {}
+            _ => match key.key_char.as_deref() {
+                Some(c)
+                    if c.len() == 1
+                        && c.as_bytes()[0].is_ascii_digit()
+                        && self.entry.len() < 10 =>
+                {
+                    self.entry.push_str(c)
+                }
+                Some("." | ",") if !self.entry.is_empty() && !self.entry.contains('.') => {
+                    self.entry.push('.')
+                }
+                _ => {}
+            },
+        }
+    }
+
+    /// Adds the callsign that was typed to the list. The list is not saved yet.
+    pub fn log_contact(&mut self) {
+        let call = self.text("Call").trim().to_string();
+        let Some(rx) = self.receiver().filter(|_| !call.is_empty()) else {
+            return;
+        };
+        let text = |name: &str| self.text(name).trim().to_string();
+        let contact = Contact {
+            date: date(),
+            time: clock()[..5].to_string(),
+            call,
+            name: text("Name"),
+            band: band(rx.frequency),
+            mhz: format!("{:.4}", rx.frequency / 1e6),
+            mode: rx.mode.label().into(),
+            sent: text("Sent"),
+            received: text("Received"),
+            grid: text("Grid"),
+            satellite: String::new(),
+            card: "Make card".into(),
+        };
+        self.contacts.insert(0, contact);
+        self.contact = 0;
+        for (field, empty) in [
+            ("Name", ""),
+            ("Grid", ""),
+            ("Comment", ""),
+            ("Sent", "59"),
+            ("Received", "59"),
+        ] {
+            self.texts.insert(field, empty.into());
+        }
+        self.texts.insert("Call", String::new());
+    }
+
+    /// A click handler that changes the station and draws it again.
+    pub fn act(
+        cx: &mut Context<Self>,
+        action: impl Fn(&mut Self) + 'static,
+    ) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
+        cx.listener(move |this, _: &ClickEvent, _, cx| {
+            cx.stop_propagation();
+            this.editing = None;
+            this.popup = None;
+            action(this);
+            cx.notify();
+        })
+    }
+}
+
+/// Seconds since 1970.
+pub fn now() -> f64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0.0, |d| d.as_secs_f64())
+}
+
+/// UTC as hours, minutes and seconds.
+pub fn clock() -> String {
+    clock_at(now())
+}
+
+pub fn clock_at(time: f64) -> String {
+    let seconds = time as u64;
+    format!(
+        "{:02}:{:02}:{:02}",
+        seconds / 3600 % 24,
+        seconds / 60 % 60,
+        seconds % 60
+    )
+}
+
+/// UTC as year, month and day.
+fn date() -> String {
+    date_at(now())
+}
+
+fn date_at(time: f64) -> String {
+    // Years that start in March put the leap day at the end.
+    let days = (time / 86_400.0) as i64 + 719_468;
+    let (era, day) = (days / 146_097, days % 146_097);
+    let year = (day - day / 1460 + day / 36_524 - day / 146_096) / 365;
+    let day = day - (365 * year + year / 4 - year / 100);
+    let month = (5 * day + 2) / 153;
+    let (day, month) = (
+        day - (153 * month + 2) / 5 + 1,
+        if month < 10 { month + 3 } else { month - 9 },
+    );
+    format!(
+        "{:04}-{month:02}-{day:02}",
+        era * 400 + year + i64::from(month <= 2)
+    )
+}
+
+/// Name of the ham band, or the frequency in MHz.
+pub fn band(hz: f64) -> String {
+    match hz / 1e6 {
+        144.0..=146.0 => "2 m".into(),
+        430.0..=440.0 => "70 cm".into(),
+        mhz => format!("{mhz:.0} MHz"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn knows_the_date() {
+        assert_eq!(date_at(0.0), "1970-01-01");
+        assert_eq!(date_at(951_782_400.0), "2000-02-29");
+        assert_eq!(date_at(1_798_073_157.0), "2026-12-24");
+        assert_eq!(clock_at(1_798_073_157.0), "00:45:57");
+    }
+}

@@ -1,0 +1,318 @@
+// SPDX-License-Identifier: MPL-2.0
+
+//! The whole chain against a small `rtl_tcp` server that transmits FM.
+
+use std::f64::consts::TAU;
+use std::io::{ErrorKind, Read, Write};
+use std::net::TcpListener;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+use std::sync::mpsc::{Sender, channel};
+use std::time::{Duration, Instant};
+
+use perfect_sdr_engine::{
+    AudioReceiver, Connection, Engine, Gain, Mode, SPECTRUM_BINS, Settings, Status,
+};
+
+/// Connections are slow (a fifth of the samples) until number `good`. Returns the address and the connection count.
+fn slow_server(good: usize) -> (String, Arc<AtomicUsize>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap().to_string();
+    let count = Arc::new(AtomicUsize::new(0));
+    let counter = count.clone();
+    std::thread::spawn(move || {
+        for socket in listener.incoming() {
+            let mut socket = socket.unwrap();
+            let number = counter.fetch_add(1, SeqCst) + 1;
+            let block = vec![128; if number >= good { 96_000 } else { 19_200 }];
+            let _ = socket.write_all(b"RTL0\0\0\0\x05\0\0\0\x1d");
+            let mut next = Instant::now();
+            while socket.write_all(&block).is_ok() {
+                next += Duration::from_millis(50);
+                std::thread::sleep(next.saturating_duration_since(Instant::now()));
+            }
+        }
+    });
+    (address, count)
+}
+
+#[test]
+fn replaces_slow_connections() {
+    let (address, count) = slow_server(3);
+    let (engine, _audio) = Engine::start(Settings::default());
+    engine.connect(&address);
+    wait(&engine, "third connection", |s| {
+        count.load(SeqCst) == 3 && s.connection == Connection::Connected
+    });
+    std::thread::sleep(Duration::from_millis(2_300));
+    assert_eq!(count.load(SeqCst), 3, "a good connection must stay");
+    assert!(
+        engine.status().delivery > 0.9,
+        "{}",
+        engine.status().delivery
+    );
+}
+
+#[test]
+fn gives_up_replacing_on_a_slow_network() {
+    let (address, count) = slow_server(usize::MAX);
+    let (engine, _audio) = Engine::start(Settings::default());
+    engine.connect(&address);
+    wait(&engine, "slow", |s| {
+        count.load(SeqCst) == 6 && s.connection == Connection::Connected && s.delivery < 0.3
+    });
+    std::thread::sleep(Duration::from_millis(1_300));
+    assert_eq!(count.load(SeqCst), 6);
+    assert_eq!(engine.status().connection, Connection::Connected);
+}
+
+/// A network that carries 3.2 MB/s: too little for 2.4 and 1.92 MS/s, enough for 0.96.
+#[test]
+fn takes_a_lower_rate_when_the_network_is_too_slow() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap().to_string();
+    std::thread::spawn(move || {
+        let (mut socket, _) = listener.accept().unwrap();
+        socket.write_all(b"RTL0\0\0\0\x05\0\0\0\x1d").unwrap();
+        socket
+            .set_read_timeout(Some(Duration::from_millis(1)))
+            .unwrap();
+        let (mut rate, mut time) = (0.0f64, Instant::now());
+        loop {
+            let mut packet = [0u8; 5];
+            match socket.read_exact(&mut packet) {
+                Ok(()) if packet[0] == 2 => {
+                    rate = u32::from_be_bytes(packet[1..].try_into().unwrap()) as f64;
+                }
+                Ok(()) => {}
+                Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {}
+                Err(_) => return,
+            }
+            let bytes = (rate * 2.0).min(3.2e6) * time.elapsed().as_secs_f64();
+            time = Instant::now();
+            if socket
+                .write_all(&vec![127; bytes as usize / 2 * 2])
+                .is_err()
+            {
+                return;
+            }
+        }
+    });
+    let (engine, _audio) = Engine::start(Settings {
+        sample_rate: 2_400_000,
+        ..Default::default()
+    });
+    engine.set_sample_rate(2_400_000, true);
+    engine.connect(&address);
+    wait(&engine, "lower rate", |s| s.settings.sample_rate == 960_000);
+    // The same choice again, as an interface sends it all the time, does not raise it.
+    engine.set_sample_rate(2_400_000, true);
+    std::thread::sleep(Duration::from_millis(2_500));
+    let status = engine.status();
+    assert_eq!(status.settings.sample_rate, 960_000);
+    assert!(status.delivery > 0.9, "{}", status.delivery);
+}
+
+const STATION: f64 = 100_000_000.0;
+
+/// Serves `clients` connections one after the other, each with a tone of `pitch` Hz on [`STATION`], and closes the
+/// earlier ones after half a second. Reports every command it gets.
+fn server(clients: usize, pitch: f64, commands: Sender<(u8, u32)>) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap().to_string();
+    std::thread::spawn(move || {
+        for client in 1..=clients {
+            let (mut socket, _) = listener.accept().unwrap();
+            socket.write_all(b"RTL0\0\0\0\x05\0\0\0\x1d").unwrap();
+            socket
+                .set_read_timeout(Some(Duration::from_millis(1)))
+                .unwrap();
+            let (mut rate, mut center, mut phase, mut tone) = (2_048_000.0, 0.0, 0.0f64, 0.0f64);
+            let (started, mut sent) = (Instant::now(), 0.0);
+            loop {
+                let mut packet = [0u8; 5];
+                match socket.read_exact(&mut packet) {
+                    Ok(()) => {
+                        let value = u32::from_be_bytes(packet[1..].try_into().unwrap());
+                        match packet[0] {
+                            1 => center = value as f64,
+                            2 => rate = value as f64,
+                            _ => {}
+                        }
+                        let _ = commands.send((packet[0], value));
+                        continue;
+                    }
+                    Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {}
+                    Err(_) => break,
+                }
+                if client < clients && started.elapsed() > Duration::from_millis(500) {
+                    break;
+                }
+                while sent < started.elapsed().as_secs_f64() {
+                    let block: Vec<u8> = (0..4096)
+                        .flat_map(|_| {
+                            tone = (tone + TAU * pitch / rate) % TAU;
+                            phase = (phase
+                                + TAU * (STATION - center + 50_000.0 * tone.sin()) / rate)
+                                % TAU;
+                            [phase.cos(), phase.sin()].map(|x| (127.5 + 60.0 * x).round() as u8)
+                        })
+                        .collect();
+                    if socket.write_all(&block).is_err() {
+                        break;
+                    }
+                    sent += 4096.0 / rate;
+                }
+            }
+        }
+    });
+    address
+}
+
+fn wait(engine: &Engine, what: &str, condition: impl Fn(&Status) -> bool) {
+    let start = Instant::now();
+    while !condition(&engine.status()) {
+        assert!(
+            start.elapsed() < Duration::from_secs(8),
+            "timeout: {what}: {:?}",
+            engine.status()
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+#[test]
+fn receives_tunes_and_reconnects() {
+    let (tx, commands) = channel();
+    let address = server(2, 1000.0, tx);
+    let (engine, mut audio) = Engine::start(Settings {
+        volume: 1.0,
+        ..Default::default()
+    });
+    engine.connect(&address);
+    wait(&engine, "connected", |s| {
+        s.connection == Connection::Connected
+    });
+    // The server hangs up; the engine must come back by itself.
+    wait(&engine, "lost", |s| {
+        matches!(s.connection, Connection::Retrying(_))
+    });
+    wait(&engine, "reconnected", |s| {
+        s.connection == Connection::Connected
+    });
+    std::thread::sleep(Duration::from_millis(400));
+    while audio.pop().is_ok() {}
+    engine.take_spectra();
+    std::thread::sleep(Duration::from_millis(700));
+
+    assert!(
+        engine.status().delivery > 0.9,
+        "{}",
+        engine.status().delivery
+    );
+    let samples: Vec<f32> = std::iter::from_fn(|| audio.pop().ok()).collect();
+    assert!(samples.len() > 24_000, "{}", samples.len());
+    let part = &samples[samples.len() - 24_000..];
+    let crossings = part
+        .windows(2)
+        .filter(|w| w[0] <= 0.0 && w[1] > 0.0)
+        .count();
+    assert!(
+        (498..=502).contains(&crossings),
+        "1 kHz for half a second, got {crossings} periods"
+    );
+    let loudest = part.iter().fold(0.0f32, |m, x| m.max(x.abs()));
+    assert!((0.6..0.9).contains(&loudest), "{loudest}");
+
+    let frames = engine.take_spectra();
+    assert!((12..=25).contains(&frames.len()), "{}", frames.len());
+    let frame = frames.last().unwrap();
+    assert_eq!(frame.levels.len(), SPECTRUM_BINS);
+    // The power must be centred on the station.
+    let power: Vec<f64> = frame
+        .levels
+        .iter()
+        .map(|db| 10f64.powf(*db as f64 / 10.0))
+        .collect();
+    let middle = power
+        .iter()
+        .enumerate()
+        .map(|(i, p)| i as f64 * p)
+        .sum::<f64>()
+        / power.iter().sum::<f64>();
+    let frequency = frame.center + (middle / SPECTRUM_BINS as f64 - 0.5) * frame.sample_rate as f64;
+    assert!((frequency - STATION).abs() < 5_000.0, "{frequency}");
+
+    commands.try_iter().count();
+    engine.set_mode(Mode::Nfm);
+    engine.set_gain(Gain::Step(12));
+    engine.set_frequency(145_500_000.0);
+    wait(&engine, "tuned", |s| s.settings.frequency == 145_500_000.0);
+    std::thread::sleep(Duration::from_millis(100));
+    let sent: Vec<_> = commands.try_iter().collect();
+    assert_eq!(sent, [(3, 1), (13, 12), (1, 145_260_000)]);
+
+    engine.disconnect();
+    wait(&engine, "disconnected", |s| {
+        s.connection == Connection::Disconnected
+    });
+}
+
+/// Periods of the tone in the last half second.
+fn periods(audio: &mut AudioReceiver) -> usize {
+    let samples: Vec<f32> = std::iter::from_fn(|| audio.pop().ok()).collect();
+    assert!(samples.len() > 24_000, "{}", samples.len());
+    samples[samples.len() - 24_000..]
+        .windows(2)
+        .filter(|w| w[0] <= 0.0 && w[1] > 0.0)
+        .count()
+}
+
+#[test]
+fn two_radios_run_independently() {
+    let (tx, first_commands) = channel();
+    let first_address = server(1, 1000.0, tx);
+    let (tx, second_commands) = channel();
+    let second_address = server(1, 600.0, tx);
+    let (first, mut first_audio) = Engine::start(Settings::default());
+    let (second, mut second_audio) = Engine::start(Settings {
+        sample_rate: 1_920_000,
+        ..Default::default()
+    });
+    first.connect(&first_address);
+    second.connect(&second_address);
+    for radio in [&first, &second] {
+        wait(radio, "connected", |s| {
+            s.connection == Connection::Connected
+        });
+    }
+    std::thread::sleep(Duration::from_millis(400));
+    let drain = |audio: &mut AudioReceiver| while audio.pop().is_ok() {};
+    drain(&mut first_audio);
+    drain(&mut second_audio);
+    std::thread::sleep(Duration::from_millis(700));
+    assert!((498..=502).contains(&periods(&mut first_audio)));
+    assert!((298..=302).contains(&periods(&mut second_audio)));
+
+    // Tuning one leaves the other alone, and so does removing it.
+    first_commands.try_iter().count();
+    second_commands.try_iter().count();
+    first.set_mode(Mode::Nfm);
+    first.set_frequency(145_500_000.0);
+    wait(&first, "tuned", |s| s.settings.frequency == 145_500_000.0);
+    std::thread::sleep(Duration::from_millis(100));
+    assert!(first_commands.try_iter().count() > 0);
+    assert_eq!(second_commands.try_iter().count(), 0);
+    assert_eq!(
+        (
+            second.status().settings.frequency,
+            second.status().settings.mode
+        ),
+        (STATION, Mode::Wfm)
+    );
+    drop(first);
+    drain(&mut second_audio);
+    std::thread::sleep(Duration::from_millis(700));
+    assert!((298..=302).contains(&periods(&mut second_audio)));
+    assert_eq!(second.status().connection, Connection::Connected);
+}

@@ -1,0 +1,318 @@
+// SPDX-License-Identifier: MPL-2.0
+
+//! Drawing in the units of the design, whatever size the area has.
+
+use std::cell::RefCell;
+use std::sync::OnceLock;
+
+use gpui::{
+    App, Bounds, ContentMask, FontWeight, Hsla, Path, PathBuilder, Pixels, Point, SharedString,
+    TextAlign, TextRun, Window, canvas, fill, font, point, prelude::*, px, rgb, size,
+};
+
+use crate::theme::FONT;
+
+pub struct Brush<'a> {
+    origin: Point<Pixels>,
+    pub scale: f32,
+    /// Size of the area in pixels.
+    pub size: (f32, f32),
+    window: &'a mut Window,
+    cx: &'a mut App,
+}
+
+/// An element that is drawn `width` units wide.
+pub fn drawing(width: f32, paint: impl FnOnce(&mut Brush) + 'static) -> impl IntoElement {
+    canvas(
+        |_, _, _| {},
+        move |bounds, (), window, cx| {
+            let area = (f32::from(bounds.size.width), f32::from(bounds.size.height));
+            paint(&mut Brush {
+                origin: bounds.origin,
+                scale: area.0 / width,
+                size: area,
+                window,
+                cx,
+            });
+        },
+    )
+    .size_full()
+}
+
+/// An element that shows this part (x, y, width, height) of a larger picture completely, whatever shape it has. Space
+/// that is left over shows more of the picture, or stays empty if `only` this part is wanted.
+pub fn section(
+    view: (f32, f32, f32, f32),
+    only: bool,
+    paint: impl FnOnce(&mut Brush) + 'static,
+) -> impl IntoElement {
+    drawing(1.0, move |b| {
+        let (w, h) = b.size;
+        b.scale = (w / view.2).min(h / view.3);
+        b.origin.x += px((w - view.2 * b.scale) / 2.0 - view.0 * b.scale);
+        b.origin.y += px((h - view.3 * b.scale) / 2.0 - view.1 * b.scale);
+        let origin = b.at((view.0, view.1));
+        let mask = Bounds {
+            origin,
+            size: size(px(view.2 * b.scale), px(view.3 * b.scale)),
+        };
+        let Brush {
+            origin,
+            scale,
+            size,
+            ref mut window,
+            ref mut cx,
+        } = *b;
+        window.with_content_mask(only.then_some(ContentMask { bounds: mask }), |window| {
+            paint(&mut Brush {
+                origin,
+                scale,
+                size,
+                window,
+                cx,
+            })
+        });
+    })
+}
+
+impl Brush<'_> {
+    /// So many units of a small map in units of this one, for marks that do not grow with a large map.
+    pub fn mark(&self, units: f32) -> f32 {
+        units * (2.5 / self.scale).min(1.0)
+    }
+
+    pub fn at(&self, (x, y): (f32, f32)) -> Point<Pixels> {
+        point(
+            self.origin.x + px(x * self.scale),
+            self.origin.y + px(y * self.scale),
+        )
+    }
+
+    pub fn rect(&mut self, x: f32, y: f32, w: f32, h: f32, color: impl Into<Hsla>) {
+        let bounds = Bounds {
+            origin: self.at((x, y)),
+            size: size(px(w * self.scale), px(h * self.scale)),
+        };
+        self.window.paint_quad(fill(bounds, color.into()));
+    }
+
+    /// Straight lines between points; filled, or as a line of this width in pixels.
+    pub fn shape(&mut self, points: &[(f32, f32)], line: Option<f32>, color: impl Into<Hsla>) {
+        self.shapes(&[points.to_vec()], line, None, color);
+    }
+
+    pub fn shapes(
+        &mut self,
+        parts: &[Vec<(f32, f32)>],
+        line: Option<f32>,
+        dash: Option<f32>,
+        color: impl Into<Hsla>,
+    ) {
+        let mut path = line.map_or_else(PathBuilder::fill, |w| PathBuilder::stroke(px(w)));
+        if let Some(dash) = dash {
+            path = path.dash_array(&[px(dash), px(dash)]);
+        }
+        for part in parts.iter().filter(|p| p.len() > 1) {
+            for (i, p) in part.iter().enumerate() {
+                let p = self.at(*p);
+                if i == 0 {
+                    path.move_to(p)
+                } else {
+                    path.line_to(p)
+                }
+            }
+        }
+        if let Ok(path) = path.build() {
+            self.window.paint_path(path, color.into());
+        }
+    }
+
+    pub fn circle(
+        &mut self,
+        center: (f32, f32),
+        radius: f32,
+        line: Option<f32>,
+        color: impl Into<Hsla>,
+    ) {
+        self.ellipse(center, (radius, radius), 0.0, line, color);
+    }
+
+    pub fn ellipse(
+        &mut self,
+        center: (f32, f32),
+        radius: (f32, f32),
+        turn: f32,
+        line: Option<f32>,
+        color: impl Into<Hsla>,
+    ) {
+        let points: Vec<_> = (0..=96)
+            .map(|i| {
+                let (sin, cos) = (i as f32 * std::f32::consts::TAU / 96.0).sin_cos();
+                let (x, y) = (radius.0 * cos, radius.1 * sin);
+                (
+                    center.0 + x * turn.cos() - y * turn.sin(),
+                    center.1 + x * turn.sin() + y * turn.cos(),
+                )
+            })
+            .collect();
+        self.shape(&points, line, color);
+    }
+
+    /// `at` is where the letters stand, `height` their size in pixels. `edge` is a color around them.
+    pub fn text(
+        &mut self,
+        text: &str,
+        at: (f32, f32),
+        height: f32,
+        align: TextAlign,
+        color: u32,
+        edge: Option<u32>,
+    ) {
+        let at = self.at(at);
+        let shape = |color: u32| {
+            let run = TextRun {
+                len: text.len(),
+                font: gpui::Font {
+                    weight: FontWeight::NORMAL,
+                    ..font(FONT)
+                },
+                color: rgb(color).into(),
+                background_color: None,
+                underline: None,
+                strikethrough: None,
+            };
+            self.window.text_system().shape_line(
+                SharedString::from(text.to_string()),
+                px(height),
+                &[run],
+                None,
+            )
+        };
+        let line = shape(color);
+        let x = match align {
+            TextAlign::Left => at.x,
+            TextAlign::Center => at.x - line.width() / 2.0,
+            TextAlign::Right => at.x - line.width(),
+        };
+        let origin = point(x, at.y - px(height));
+        let around = edge.map(shape);
+        if let Some(around) = around {
+            for (dx, dy) in [
+                (-1.5, 0.0),
+                (1.5, 0.0),
+                (0.0, -1.5),
+                (0.0, 1.5),
+                (-1.0, -1.0),
+                (1.0, 1.0),
+                (-1.0, 1.0),
+                (1.0, -1.0),
+            ] {
+                let _ = around.paint(
+                    origin + point(px(dx), px(dy)),
+                    px(height * 4.0 / 3.0),
+                    TextAlign::Left,
+                    None,
+                    self.window,
+                    self.cx,
+                );
+            }
+        }
+        let _ = line.paint(
+            origin,
+            px(height * 4.0 / 3.0),
+            TextAlign::Left,
+            None,
+            self.window,
+            self.cx,
+        );
+    }
+
+    /// The continents. One unit is one degree, with 180° west and the north pole at 0, 0.
+    pub fn land(&mut self, color: u32, coast: Option<u32>) {
+        type Key = (Point<Pixels>, u32);
+        thread_local! {
+            // Preparing the outline takes a while, and the maps rarely move.
+            static READY: RefCell<Vec<(Key, Path, Option<Path>)>> = const { RefCell::new(Vec::new()) };
+        }
+        let key = (self.origin, self.scale.to_bits());
+        READY.with_borrow_mut(|ready| {
+            if !ready
+                .iter()
+                .any(|r| r.0 == key && r.2.is_some() == coast.is_some())
+            {
+                let build = |mut path: PathBuilder| {
+                    for part in outline() {
+                        path.add_polygon(
+                            &part.iter().map(|p| self.at(*p)).collect::<Vec<_>>(),
+                            true,
+                        );
+                    }
+                    path.build().ok()
+                };
+                let Some(area) = build(PathBuilder::fill()) else {
+                    return;
+                };
+                let line = coast.and_then(|_| build(PathBuilder::stroke(px(0.7))));
+                // Three maps at most are on a screen; the rest are old sizes.
+                if ready.len() > 3 {
+                    ready.remove(0);
+                }
+                ready.push((key, area, line));
+            }
+            if let Some((_, area, line)) = ready
+                .iter()
+                .find(|r| r.0 == key && r.2.is_some() == coast.is_some())
+            {
+                self.window.paint_path(area.clone(), rgb(color));
+                if let (Some(line), Some(coast)) = (line, coast) {
+                    self.window.paint_path(line.clone(), rgb(coast));
+                }
+            }
+        });
+    }
+}
+
+/// One polygon per line, in tenths of a degree.
+fn outline() -> &'static [Vec<(f32, f32)>] {
+    static LAND: OnceLock<Vec<Vec<(f32, f32)>>> = OnceLock::new();
+    LAND.get_or_init(|| {
+        let number = |text: &str| text.parse::<f32>().map(|n| n / 10.0).ok();
+        let corner = |text: &str| {
+            text.split_once(',')
+                .and_then(|(x, y)| Some((number(x)?, number(y)?)))
+        };
+        include_str!("../assets/land.txt")
+            .lines()
+            .map(|line| line.split(' ').filter_map(corner).collect())
+            .collect()
+    })
+}
+
+/// Points on a curve from `a` to `c` that bends towards `b`.
+pub fn bend(a: (f32, f32), b: (f32, f32), c: (f32, f32)) -> Vec<(f32, f32)> {
+    (0..=40)
+        .map(|i| {
+            let t = i as f32 / 40.0;
+            let mix = |a: f32, b: f32, c: f32| {
+                (1.0 - t) * (1.0 - t) * a + 2.0 * t * (1.0 - t) * b + t * t * c
+            };
+            (mix(a.0, b.0, c.0), mix(a.1, b.1, c.1))
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn reads_the_whole_map() {
+        let land = super::outline();
+        assert_eq!(land.len(), 119);
+        assert!(land.iter().all(|p| p.len() > 2));
+        // Land that crosses 180° is there twice, once at each edge, and is cut off when it is drawn.
+        assert!(
+            land.iter()
+                .flatten()
+                .all(|p| (-200.0..=380.0).contains(&p.0) && (0.0..=180.0).contains(&p.1))
+        );
+    }
+}
