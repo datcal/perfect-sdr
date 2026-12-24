@@ -930,7 +930,7 @@ impl Station {
             let result = work.await;
             let _ = this.update(cx, |this, cx| {
                 if result.is_ok() {
-                    cx.open_with_system(&path);
+                    files::show(&path, cx);
                 }
                 this.tell(result.map(|()| done));
                 cx.notify();

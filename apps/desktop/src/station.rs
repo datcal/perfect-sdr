@@ -1172,8 +1172,9 @@ impl Station {
                 Err(e) => self.notice = Some((format!("{}: {e}", folder.display()), self.ticks)),
             }
         }
-        #[cfg(target_os = "linux")]
-        if std::mem::take(&mut self.photo) {
+        let photo = std::mem::take(&mut self.photo);
+        if photo && cfg!(target_os = "linux") {
+            #[cfg(target_os = "linux")]
             self.save_screenshot(cx);
         }
         for news in std::mem::take(&mut self.watch.news) {
