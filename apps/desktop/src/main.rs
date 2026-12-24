@@ -32,6 +32,7 @@ mod sync;
 mod theme;
 mod themes;
 mod transceiver;
+mod update;
 mod windows;
 
 use std::borrow::Cow;

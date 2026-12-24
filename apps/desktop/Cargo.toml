@@ -22,6 +22,7 @@ perfect-sdr-rig.workspace = true
 perfect-sdr-source.workspace = true
 perfect-sdr-sync.workspace = true
 resvg.workspace = true
+ring.workspace = true
 rmcp.workspace = true
 rustls.workspace = true
 serde_json.workspace = true

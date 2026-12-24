@@ -34,6 +34,7 @@ use crate::scope::{Mark, Palette, ROW_TIME, Scope};
 use crate::sync::{self, Sync};
 use crate::themes::{self, Signal, theme};
 use crate::transceiver::{self, Transceiver};
+use crate::update::{self, Updates};
 use crate::windows::{Inside, Module, Opened};
 
 /// GPUI counts one notch of a wheel as several lines of text.
@@ -483,7 +484,7 @@ pub const FORM: [&str; 11] = [
 ];
 
 /// Switches that are on at the start.
-pub const ON: [&str; 24] = [
+pub const ON: [&str; 25] = [
     "Controls",
     "Receivers",
     "Band plan",
@@ -508,6 +509,7 @@ pub const ON: [&str; 24] = [
     "List of amateur satellites",
     "List of weather satellites",
     "List of space stations",
+    update::BY_ITSELF,
 ];
 
 /// Switches that do nothing yet but look as if they did.
@@ -607,6 +609,8 @@ pub struct Station {
     pub records: Records,
     /// Sync with the other devices, see `sync.rs`.
     pub shared: Sync,
+    /// Newer versions of the app, see `update.rs`.
+    pub updates: Updates,
     /// The radio beside the computer, see `transceiver.rs`.
     pub transceiver: Transceiver,
     pub contacts: Vec<Contact>,
@@ -831,6 +835,7 @@ impl Station {
             choices: HashMap::new(),
             records,
             shared: Sync::default(),
+            updates: Updates::new(),
             transceiver: Transceiver::default(),
             contacts: Vec::new(),
             contact: 0,
@@ -966,6 +971,7 @@ impl Station {
         self.follow_propagation(cx);
         if self.ticks.is_multiple_of(20) {
             self.follow_themes();
+            self.follow_updates(cx);
         }
         if std::mem::take(&mut self.open_themes) {
             match themes::prepare_folder() {

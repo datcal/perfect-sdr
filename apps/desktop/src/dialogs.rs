@@ -206,6 +206,14 @@ fn items(page: &str, way: &str) -> Vec<(&'static str, Item)> {
                     |_| Some(("What is new", |s| s.open_site("/releases"))),
                 ),
             ),
+            (
+                "Update",
+                State(
+                    |s| s.updates.words(),
+                    |s| Some((s.updates.step()?, Station::update_step)),
+                ),
+            ),
+            ("Look for new versions", Check),
             ("System", State(|_| system(), |_| None)),
             ("License", Info("Mozilla Public License 2.0")),
             (
@@ -474,7 +482,12 @@ impl Station {
                         .justify_end()
                         .max_w(px(330.0))
                         .gap(px(10.0))
-                        .child(div().text_color(rgb(hue().text_soft)).child(words(self)))
+                        .child(
+                            div()
+                                .min_w_0()
+                                .text_color(rgb(hue().text_soft))
+                                .child(words(self)),
+                        )
                         .children(deed(self).map(|(label, run)| {
                             button(label, label, false)
                                 .flex_none()
@@ -516,7 +529,8 @@ impl Station {
             .collect();
         let note = match (self.page, way) {
             ("Help", _) => "Info buttons are off by default.",
-            ("Display" | "Keyboard" | "About", _) => "",
+            ("Display" | "Keyboard", _) => "",
+            ("About", _) => self.updates.by_hand(),
             ("Control", _) => {
                 "Lets Claude and other assistants on this computer use everything in the app. \
                  Only you can allow transmitting."

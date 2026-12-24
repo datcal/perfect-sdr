@@ -556,6 +556,14 @@ const TEXTS: &[(&str, &str)] = &[
         "Version",
         "Which version of the app this is. A plus sign and letters behind it mean that it was built from the source code between two releases.",
     ),
+    (
+        "Update",
+        "Loads the newest version from GitHub and puts it in the place of this one. The old one is removed, and your settings, contacts and memories stay. The new version runs after a restart.",
+    ),
+    (
+        "Look for new versions",
+        "Asks GitHub shortly after the start and every six hours whether there is a newer version, and shows a button at the top if there is one. Nothing is installed by itself.",
+    ),
     ("System", "The system and the processor this build is for."),
     (
         "License",

@@ -395,6 +395,19 @@ pub const TOOLS: &[Tool] = &[
         )],
     ),
     tool(
+        "update",
+        false,
+        "Says whether there is a newer version of the app and installs it. look asks GitHub, which takes a moment, so ask \
+         for the state again after it. install loads the version and puts it in the place of this one, which can take \
+         minutes. restart closes the app and opens the new version; the connection breaks off then. by_hand in the \
+         answer says why the app cannot do it by itself.",
+        &[(
+            "action",
+            "string",
+            "state (default), look, install or restart",
+        )],
+    ),
+    tool(
         "transceiver",
         false,
         "Reads and sets frequency and mode of the transceiver beside the computer, such as an Icom, Kenwood or Yaesu. \
@@ -963,6 +976,16 @@ impl Station {
                 // What was set a moment ago may not have been noticed yet.
                 self.follow_sync();
                 return Ok(self.sync_state());
+            }
+            "update" => {
+                match given.text("action")?.as_deref() {
+                    None | Some("state") => {}
+                    Some("look") => self.look_for_update()?,
+                    Some("install") => self.install_update()?,
+                    Some("restart") => self.restart_updated()?,
+                    Some(_) => return Err("action must be state, look, install or restart".into()),
+                }
+                return Ok(self.update_state());
             }
             _ => {}
         }
