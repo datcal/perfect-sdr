@@ -153,15 +153,26 @@ impl Station {
             // A program must not listen to the room.
             return self.say("The microphone can only be switched on by hand, in the app");
         }
-        if cfg!(target_os = "ios") {
-            // iOS ends an app that has not said what it wants the microphone for.
-            return self.say("Speaking does not work on an iPad yet. Morse code does");
+        #[cfg(target_os = "ios")]
+        crate::ios::ask_microphone();
+        #[cfg(not(target_os = "ios"))]
+        self.speak();
+    }
+
+    /// Goes on when the microphone may be opened.
+    pub fn speak(&mut self) {
+        if self.is_testing() {
+            return;
         }
         // The mode and the frequency of the recording that is heard go on.
         self.tests.alone = Some(self.sending_place());
         self.close_recording();
         let id = self.text(sound::MICROPHONE).to_string();
         self.start_test(Message::Voice(Some(id).filter(|id| !id.is_empty())));
+        #[cfg(target_os = "ios")]
+        if !self.is_testing() {
+            crate::ios::listen_only();
+        }
     }
 
     pub fn send_morse(&mut self) {
@@ -203,6 +214,10 @@ impl Station {
         let (state, mut place) = (test.state(), *place);
         let Some(done) = state.done else { return };
         self.tests.now = None;
+        #[cfg(target_os = "ios")]
+        if self.tests.speaks {
+            crate::ios::listen_only();
+        }
         match done {
             Ok(path) => {
                 if !self.tests.speaks {

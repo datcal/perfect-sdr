@@ -47,7 +47,7 @@ The `.deb` and `.rpm` usually bring it along.
 
 ### Mac
 
-Nobody has used the app on a real Mac yet, so please [report](https://github.com/datcal/perfect-sdr/issues) what you see.
+The app was only used on one Mac yet, a MacBook Air with an M1 chip, so please [report](https://github.com/datcal/perfect-sdr/issues) what you see.
 It is not signed with an Apple developer account, so macOS blocks it the first time:
 
 1. Unpack the download and move Perfect SDR into the Applications folder.
@@ -439,7 +439,8 @@ python3 scripts/check_licenses.py
   radio, around 740 MHz, and is not moved by the drift.
 - The band plan is a rough one for Europe (IARU region 1). It does not say what you are allowed to use.
 - The app cannot send on the air. The tests of the Transmit screen were made with a generated microphone signal and received with
-  this app only, not measured with other equipment. They were not tried on a Mac or an iPad yet.
+  this app only, not measured with other equipment. Speaking was tried in the simulator
+  of the iPad, but not on a real iPad or Mac yet.
 - On some networks a connection can be slow for as long as it lasts. The app notices within a second and connects again,
   up to five times in a row; if that does not help it says how much of the signal arrives.
 

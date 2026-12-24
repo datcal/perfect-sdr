@@ -6,15 +6,20 @@
 use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::time::Duration;
 
+use block2::RcBlock;
 use gpui::{Pixels, Point, point, px};
 use gpui_platform_ios::{StatusBarContentStyle, ios::set_status_bar_style};
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, Bool, NSObject, NSObjectProtocol, ProtocolObject, Sel};
 use objc2::{AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
-use objc2_avf_audio::{AVAudioSession, AVAudioSessionCategoryPlayback};
+use objc2_avf_audio::{
+    AVAudioSession, AVAudioSessionCategoryOptions, AVAudioSessionCategoryPlayAndRecord,
+    AVAudioSessionCategoryPlayback, AVAudioSessionRecordPermission,
+};
 use objc2_foundation::{
-    NSArray, NSData, NSSet, NSString, NSURL, NSURLBookmarkCreationOptions,
+    NSArray, NSData, NSError, NSSet, NSString, NSURL, NSURLBookmarkCreationOptions,
     NSURLBookmarkResolutionOptions,
 };
 use objc2_ui_kit::{
@@ -32,6 +37,8 @@ pub enum Event {
     Chosen(Option<PathBuf>),
     /// The folder that was chosen at an earlier start is open again.
     Reopened(PathBuf),
+    /// The microphone can be opened now, after [`ask_microphone`].
+    Microphone,
     Problem(String),
 }
 
@@ -44,6 +51,10 @@ pub enum Choice<'a> {
 }
 
 static REOPENED: Mutex<Option<PathBuf>> = Mutex::new(None);
+/// What became of [`ask_microphone`].
+static MICROPHONE: Mutex<Option<Event>> = Mutex::new(None);
+/// The system tells every sound that the session has changed, and a microphone that is open by then is closed again.
+const SETTLE: Duration = Duration::from_millis(500);
 
 thread_local! {
     static EVENTS: RefCell<Vec<Event>> = const { RefCell::new(Vec::new()) };
@@ -177,7 +188,11 @@ pub fn prepare() {
         // Listening for a long time without touching the screen is normal use.
         UIApplication::sharedApplication(main).setIdleTimerDisabled(true);
     }
-    // A radio is heard with the mute switch on, and with `UIBackgroundModes` also behind other apps.
+    listen_only();
+}
+
+/// The normal state: a radio is heard with the mute switch on, and with `UIBackgroundModes` also behind other apps.
+pub fn listen_only() {
     // SAFETY: the session belongs to the whole app and always exists; the category is a constant of the system.
     let result = unsafe {
         let session = AVAudioSession::sharedInstance();
@@ -191,6 +206,59 @@ pub fn prepare() {
     }
 }
 
+/// Asks the person for the microphone, the first time only, and lets the app record. [`Event::Microphone`] or
+/// [`Event::Problem`] is the answer.
+// The newer way to ask is not in the bindings that are used here.
+#[allow(deprecated)]
+pub fn ask_microphone() {
+    // SAFETY: the session always exists.
+    let session = unsafe { AVAudioSession::sharedInstance() };
+    match unsafe { session.recordPermission() } {
+        AVAudioSessionRecordPermission::Undetermined => {
+            let answer = RcBlock::new(|allowed: Bool| open_microphone(allowed.as_bool()));
+            // SAFETY: the block keeps nothing. `Info.plist` says what the microphone is for.
+            unsafe { session.requestRecordPermission(&answer) };
+        }
+        permission => open_microphone(permission == AVAudioSessionRecordPermission::Granted),
+    }
+}
+
+/// Goes on after the answer of the person. The system can take its time, so the window does not wait for it.
+fn open_microphone(allowed: bool) {
+    std::thread::spawn(move || {
+        let event = if !allowed {
+            Event::Problem(
+                "The microphone is not allowed. Switch it on in the Settings app, under Perfect SDR"
+                    .into(),
+            )
+        } else if let Err(e) = listen_and_speak() {
+            let problem = e.localizedDescription();
+            Event::Problem(format!("The microphone cannot be opened: {problem}"))
+        } else {
+            std::thread::sleep(SETTLE);
+            Event::Microphone
+        };
+        if let Ok(mut answer) = MICROPHONE.lock() {
+            *answer = Some(event);
+        }
+    });
+}
+
+/// The radio stays audible, from the speaker and not from an ear piece.
+fn listen_and_speak() -> Result<(), Retained<NSError>> {
+    let options = AVAudioSessionCategoryOptions::DefaultToSpeaker
+        | AVAudioSessionCategoryOptions::AllowBluetoothA2DP;
+    // SAFETY: as in `listen_only`. The session may be used in every thread.
+    unsafe {
+        let session = AVAudioSession::sharedInstance();
+        if let Some(both) = AVAudioSessionCategoryPlayAndRecord {
+            session.setCategory_withOptions_error(both, options)?;
+        }
+        // Without this a session that already plays has a microphone without a sample rate.
+        session.setActive_error(true)
+    }
+}
+
 /// What happened since the last call. Listens from the first call on that finds a window.
 pub fn events() -> Vec<Event> {
     if LISTENER.with_borrow(|l| l.is_none()) {
@@ -198,7 +266,13 @@ pub fn events() -> Vec<Event> {
     }
     let reopened = REOPENED.lock().ok().and_then(|mut folder| folder.take());
     let reopened = reopened.map(Event::Reopened);
-    EVENTS.take().into_iter().chain(reopened).collect()
+    let microphone = MICROPHONE.lock().ok().and_then(|mut e| e.take());
+    EVENTS
+        .take()
+        .into_iter()
+        .chain(reopened)
+        .chain(microphone)
+        .collect()
 }
 
 fn listen() -> Option<()> {

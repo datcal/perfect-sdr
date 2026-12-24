@@ -1082,6 +1082,7 @@ impl Station {
                 crate::ios::Event::Pinch(place, factor) => self.pinch(place, factor),
                 crate::ios::Event::Chosen(path) => self.chosen(path),
                 crate::ios::Event::Reopened(path) => self.use_sync_folder(&path),
+                crate::ios::Event::Microphone => self.speak(),
                 crate::ios::Event::Problem(problem) => self.say(problem),
             }
             cx.notify();
