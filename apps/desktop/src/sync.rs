@@ -252,11 +252,23 @@ struct Target {
 #[derive(Clone, Default)]
 struct Status {
     working: bool,
+    /// The person has asked for this round.
+    asked: bool,
     /// Time of the last round without an error, in seconds since 1970.
     done: Option<f64>,
     problem: Option<String>,
     /// Google wants a new sign-in.
     lost: bool,
+}
+
+/// How long something is over, in seconds.
+fn ago(seconds: f64) -> String {
+    match seconds.max(0.0) as u64 {
+        s @ 0..60 => format!("{s} s ago"),
+        s @ 60..3600 => format!("{} min ago", s / 60),
+        s @ 3600..86400 => format!("{} h ago", s / 3600),
+        s => format!("{} d ago", s / 86400),
+    }
 }
 
 /// The thread that copies. It ends when this is dropped.
@@ -317,7 +329,10 @@ fn work(target: Target, root: PathBuf, device: &str, asked: &Receiver<()>, statu
         // After an error it waits, whatever the app writes meanwhile.
         let written = pause == every && look != seen;
         if forced || written || Instant::now() >= next {
-            tell(&|s| s.working = true);
+            tell(&|s| {
+                s.working = true;
+                s.asked = forced;
+            });
             let result = match &mut place {
                 Place::Drive(drive) => copier.round(drive, &target.folders),
                 Place::Other(other) => copier.round(other.as_mut(), &target.folders),
@@ -592,11 +607,39 @@ impl Station {
             } => problem,
             Status {
                 done: Some(time), ..
-            } => match (now() - time) as u64 {
-                0..60 => "Up to date".into(),
-                seconds => format!("Up to date {} min ago", seconds / 60),
-            },
+            } => format!("Up to date, {}", ago(now() - time)),
             _ => "Starting".into(),
+        }
+    }
+
+    /// The state for the button at the top, in a word or two, and whether it is a problem.
+    pub fn sync_short(&self) -> (String, bool) {
+        let Some(worker) = &self.shared.worker else {
+            return ("Sync off".into(), false);
+        };
+        let status = worker.status();
+        match status {
+            // The rounds that come by themselves every few seconds would only flicker.
+            Status {
+                working: true,
+                asked: true,
+                ..
+            } => ("Syncing".into(), false),
+            Status {
+                problem: Some(_), ..
+            } => ("Sync problem".into(), true),
+            Status {
+                done: Some(time), ..
+            } => (format!("Sync  {}", ago(now() - time)), false),
+            _ => ("Syncing".into(), false),
+        }
+    }
+
+    /// The button at the top. Where it cannot help by itself, the settings say what is wrong.
+    pub fn press_sync(&mut self) {
+        let problem = self.sync_short().1;
+        if self.sync_now().is_err() || problem {
+            self.open_settings("Sync");
         }
     }
 
@@ -731,6 +774,22 @@ impl Station {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn says_how_long_ago() {
+        let words = [-3.0, 12.7, 60.0, 3599.0, 7200.0, 200_000.0].map(ago);
+        assert_eq!(
+            words,
+            [
+                "0 s ago",
+                "12 s ago",
+                "1 min ago",
+                "59 min ago",
+                "2 h ago",
+                "2 d ago"
+            ]
+        );
+    }
 
     #[test]
     fn some_settings_stay_on_their_computer() {

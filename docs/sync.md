@@ -1,7 +1,8 @@
 # Sync between devices
 
 The app can bring the logbook, the memories and some settings of all your devices to the same state. Choose the way in
-Settings > Sync. Every device keeps a full copy, works without a connection and catches up later.
+Settings > Sync. The button at the top right shows when the last sync was, and a click on it syncs at once. Every device
+keeps a full copy, works without a connection and catches up later.
 
 | Keep data in | What it needs | Where it works |
 |---|---|---|
@@ -33,7 +34,7 @@ on either side and never removes one. A new contact is sent within seconds. News
 
 In a folder there is also `files.txt` with the names of all files. An iPad shows the folders of some network drives as empty,
 but opens every file whose name it knows. It finds the data of the other devices as soon as one of them has written this list,
-which version 0.12.0 and older do not do.
+which version 0.12.0 and older do not do. If it knows one file of a device, it also looks for the others of that device.
 
 The files are not encrypted by the app. Whoever runs the service can read them, as with your other files there.
 

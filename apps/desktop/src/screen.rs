@@ -97,7 +97,7 @@ impl Station {
             // The clock and the battery of an iPad lie over the window, and so does its keyboard.
             .pt(insets.top)
             .pb(insets.bottom)
-            .child(self.top_bar(cx))
+            .child(self.top_bar(window.viewport_size().width, cx))
             .child(self.ribbon_tabs(cx))
             .child(self.ribbon(cx))
             .child(
@@ -338,7 +338,10 @@ impl Station {
             )
     }
 
-    fn top_bar(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+    fn top_bar(&self, width: Pixels, cx: &mut Context<Self>) -> Stateful<Div> {
+        // A small window.
+        let narrow = width < px(1200.0);
+        let (sync, problem) = self.sync_short();
         row()
             .id("top bar")
             .items_stretch()
@@ -353,7 +356,7 @@ impl Station {
                     .gap(px(7.0))
                     .cursor_pointer()
                     .child(bold("Perfect SDR"))
-                    .child(dim(crate::VERSION))
+                    .when(!narrow, |d| d.child(dim(crate::VERSION)))
                     .on_click(Self::act(cx, |s| s.open_settings("About"))),
             )
             .child(row().items_stretch().children(Screen::ALL.map(|screen| {
@@ -362,7 +365,7 @@ impl Station {
                     .id(screen.label())
                     .flex()
                     .items_center()
-                    .px(px(16.0))
+                    .px(px(if narrow { 10.0 } else { 16.0 }))
                     .text_size(px(14.0))
                     .cursor_pointer()
                     .text_color(rgb(if on {
@@ -389,6 +392,10 @@ impl Station {
                 };
                 row().child(button("update", label, true).on_click(Self::act(cx, open)))
             }))
+            .child(
+                row()
+                    .child(button("sync", sync, problem).on_click(Self::act(cx, Self::press_sync))),
+            )
             .child(row().child(format!("{} UTC", clock())))
             .child(row().child(
                 flat("search", format!("Search  {}", crate::search::KEYS)).on_click(cx.listener(
