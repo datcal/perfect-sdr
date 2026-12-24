@@ -7,6 +7,7 @@
 mod agc;
 mod demod;
 mod fir;
+pub mod identify;
 mod noise;
 mod notch;
 mod offset;
