@@ -23,6 +23,7 @@ pub fn tabs(screen: Screen) -> &'static [&'static str] {
             "Recording",
             "Bands",
             "Memories",
+            "Transceiver",
             "Windows",
         ],
         Screen::Satellites => &["Home", "Passes", "Recording", "Data files", "Windows"],
@@ -42,6 +43,7 @@ fn explanation(screen: Screen, tab: &str) -> &'static str {
         ("Recording", _) => "Recording tab",
         ("Bands", _) => "Bands tab",
         ("Memories", _) => "Memories tab",
+        ("Transceiver", _) => "Transceiver tab",
         ("Passes", _) => "Passes tab",
         ("Data files", _) => "Data files tab",
         ("QSL cards", _) => "QSL cards tab",
@@ -79,7 +81,7 @@ const SERVICES: [(&str, f64, Mode); 7] = [
 ];
 
 /// Name, icon, explanation, and what it does or switches.
-enum Action {
+pub enum Action {
     Do(fn(&mut Station)),
     Switch(&'static str),
     List(&'static str),
@@ -88,7 +90,7 @@ enum Action {
 }
 use Action::*;
 
-type Entry = (&'static str, &'static str, &'static str, Action);
+pub type Entry = (&'static str, &'static str, &'static str, Action);
 
 const RADIOS: Entry = (
     "Radios",
@@ -246,7 +248,7 @@ impl Station {
             .children(self.info(help, cx).map(|i| i.absolute().top_0().right_0()))
     }
 
-    fn pictures(
+    pub fn pictures(
         &self,
         name: &'static str,
         entries: Vec<Entry>,
@@ -275,7 +277,7 @@ impl Station {
         self.group(name, row().items_start().gap(px(4.0)).children(columns), cx)
     }
 
-    fn choices(
+    pub fn choices(
         &self,
         name: &'static str,
         key: &'static str,
@@ -697,6 +699,7 @@ impl Station {
                     cx,
                 ),
             ],
+            "Transceiver" => self.transceiver_ribbon(cx),
             "Bands" => vec![
                 self.bands("Amateur, MHz", &AMATEUR, cx),
                 self.bands("Services, MHz", &SERVICES, cx),

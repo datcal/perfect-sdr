@@ -1,0 +1,6 @@
+[package]
+name = "perfect-sdr-rig"
+description = "Reads and sets frequency and mode of a transceiver, through Hamlib's rigctld or the network port of an Icom. Cannot transmit."
+edition.workspace = true
+license.workspace = true
+publish.workspace = true

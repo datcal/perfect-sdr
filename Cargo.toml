@@ -16,6 +16,7 @@ perfect-sdr-propagation = { path = "crates/propagation" }
 perfect-sdr-source = { path = "crates/source" }
 perfect-sdr-engine = { path = "crates/engine" }
 perfect-sdr-logbook = { path = "crates/logbook" }
+perfect-sdr-rig = { path = "crates/rig" }
 perfect-sdr-sync = { path = "crates/sync" }
 num-complex = "0.4"
 rustfft = "6"
