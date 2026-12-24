@@ -17,6 +17,7 @@ use crate::station::*;
 use crate::sync;
 use crate::theme::*;
 use crate::themes;
+use crate::transceiver;
 use perfect_sdr_propagation::reports::BANDS;
 
 enum Item {
@@ -31,9 +32,10 @@ enum Item {
 /// Label of a button and what it does.
 type Deed = (&'static str, fn(&mut Station));
 
-pub const PAGES: [&str; 13] = [
+pub const PAGES: [&str; 14] = [
     "Station",
     "Radios",
+    "Transceiver",
     "Audio",
     "Display",
     "Satellites",
@@ -58,7 +60,8 @@ fn system() -> String {
     format!("{name}, {}", std::env::consts::ARCH)
 }
 
-fn items(page: &str, keep_in: &str) -> Vec<(&'static str, Item)> {
+/// `way` is the choice that decides what else there is to set, on the pages that have one.
+fn items(page: &str, way: &str) -> Vec<(&'static str, Item)> {
     use Item::*;
     match page {
         "Station" => vec![
@@ -71,6 +74,27 @@ fn items(page: &str, keep_in: &str) -> Vec<(&'static str, Item)> {
             ("Start with the program", Check),
             ("Correction, ppm", Text("")),
         ],
+        "Transceiver" => {
+            let mut items = vec![
+                (transceiver::SWITCH, Check),
+                (transceiver::WAY, Options),
+                (
+                    transceiver::ADDRESS,
+                    Text(match way {
+                        transceiver::ICOM => "192.168.1.20",
+                        _ => "localhost:4532",
+                    }),
+                ),
+            ];
+            if way == transceiver::ICOM {
+                items.extend([
+                    (transceiver::USER, Text("")),
+                    (transceiver::PASSWORD, Text("")),
+                ]);
+            }
+            items.push((transceiver::FOLLOW, Options));
+            items
+        }
         "Audio" => vec![
             ("Speaker", Options),
             ("Microphone", Options),
@@ -103,7 +127,7 @@ fn items(page: &str, keep_in: &str) -> Vec<(&'static str, Item)> {
         ],
         "Sync" => {
             let mut items = vec![("Keep data in", Options)];
-            match keep_in {
+            match way {
                 sync::FOLDER => {
                     items.push(("Sync folder", Text("/home/me/Dropbox")));
                     items.push((
@@ -145,7 +169,7 @@ fn items(page: &str, keep_in: &str) -> Vec<(&'static str, Item)> {
                 )),
                 _ => {}
             }
-            if keep_in != sync::HERE {
+            if way != sync::HERE {
                 items.extend([
                     ("Sync logbook", Check),
                     ("Sync settings", Check),
@@ -433,12 +457,11 @@ impl Station {
                 .child(page)
                 .on_click(Self::act(cx, move |s| s.page = page))
         });
-        let keep_in = self
-            .options
-            .get("Keep data in")
-            .copied()
-            .unwrap_or("This device");
-        let rows: Vec<_> = items(self.page, keep_in)
+        let way = self.option(match self.page {
+            "Transceiver" => transceiver::WAY,
+            _ => sync::PLACE,
+        });
+        let rows: Vec<_> = items(self.page, way)
             .into_iter()
             .map(|(name, item)| {
                 let control = match item {
@@ -491,7 +514,7 @@ impl Station {
                     .child(control)
             })
             .collect();
-        let note = match (self.page, keep_in) {
+        let note = match (self.page, way) {
             ("Help", _) => "Info buttons are off by default.",
             ("Display" | "Keyboard" | "About", _) => "",
             ("Control", _) => {
@@ -511,6 +534,15 @@ impl Station {
             }
             ("Sync", _) => {
                 "The app can only see its own files in your Drive. Works offline and catches up later."
+            }
+            ("Transceiver", transceiver::ICOM) => {
+                "For Icom radios with a network port, such as IC-705, IC-7610, IC-9700 and IC-905. Switch on network control in \
+                 the menu of the radio and set up a user there. Not tried on a real radio yet. The app cannot transmit with it."
+            }
+            ("Transceiver", _) => {
+                "For Icom, Kenwood, Yaesu and many others on a USB or serial cable. Install Hamlib and start its program rigctld \
+                 with the number of your radio first, for example: rigctld -m 3073 -r /dev/ttyUSB0 for an IC-7300. \
+                 The app cannot transmit with it."
             }
             ("Station", _) => {
                 "The place is used for satellites and distances. The callsign and the place are written into new contacts, and \
@@ -635,6 +667,8 @@ impl Station {
             "Audio format" => &["WAV", "FLAC"],
             "Longest transmission" => &["1 min", "3 min", "10 min"],
             sync::PLACE => sync::PLACES,
+            transceiver::WAY => transceiver::WAYS,
+            transceiver::FOLLOW => transceiver::FOLLOWS,
             "AGC" => &["Off", "Fast", "Medium", "Slow"],
             "Hours ahead" => &["2 h", "3 h", "4 h", "6 h"],
             "Satellites shown" => &["All", "Amateur", "Weather"],

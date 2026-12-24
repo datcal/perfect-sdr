@@ -33,6 +33,7 @@ use crate::sample;
 use crate::scope::{Mark, Palette, ROW_TIME, Scope};
 use crate::sync::{self, Sync};
 use crate::themes::{self, Signal, theme};
+use crate::transceiver::{self, Transceiver};
 use crate::windows::{Inside, Module, Opened};
 
 /// GPUI counts one notch of a wheel as several lines of text.
@@ -606,6 +607,8 @@ pub struct Station {
     pub records: Records,
     /// Sync with the other devices, see `sync.rs`.
     pub shared: Sync,
+    /// The radio beside the computer, see `transceiver.rs`.
+    pub transceiver: Transceiver,
     pub contacts: Vec<Contact>,
     /// Position of the selected contact.
     pub contact: usize,
@@ -727,6 +730,7 @@ impl Station {
             (0..RECORDINGS.len()).for_each(|i| this.stop_recording(i));
             this.keep_unfinished_pictures(None);
             this.radios.clear();
+            this.transceiver.close();
             async {}
         })
         .detach();
@@ -751,6 +755,9 @@ impl Station {
                 ("Server user", String::new()),
                 (sync::PASSWORD, String::new()),
                 ("Sync folder", String::new()),
+                (transceiver::ADDRESS, String::new()),
+                (transceiver::USER, String::new()),
+                (transceiver::PASSWORD, String::new()),
             ]),
             opens_full: start.config.main.as_ref().is_some_and(|p| p.full),
             config: start.config,
@@ -804,6 +811,8 @@ impl Station {
                 ("Audio format", "FLAC"),
                 ("Longest transmission", "3 min"),
                 (sync::PLACE, sync::HERE),
+                (transceiver::WAY, transceiver::HAMLIB),
+                (transceiver::FOLLOW, "Off"),
                 ("AGC", "Medium"),
                 ("Bandwidth", "Automatic"),
                 ("Smoothing", "Medium"),
@@ -822,6 +831,7 @@ impl Station {
             choices: HashMap::new(),
             records,
             shared: Sync::default(),
+            transceiver: Transceiver::default(),
             contacts: Vec::new(),
             contact: 0,
             changing: None,
@@ -952,6 +962,7 @@ impl Station {
             self.notice = None;
         }
         self.follow_satellites();
+        self.follow_transceiver();
         self.follow_propagation(cx);
         if self.ticks.is_multiple_of(20) {
             self.follow_themes();

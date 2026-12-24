@@ -3996,6 +3996,7 @@ dependencies = [
  "perfect-sdr-logbook",
  "perfect-sdr-orbit",
  "perfect-sdr-propagation",
+ "perfect-sdr-rig",
  "perfect-sdr-source",
  "perfect-sdr-sync",
  "resvg",
@@ -4048,6 +4049,10 @@ dependencies = [
  "perfect-sdr-orbit",
  "serde_json",
 ]
+
+[[package]]
+name = "perfect-sdr-rig"
+version = "0.0.0"
 
 [[package]]
 name = "perfect-sdr-source"

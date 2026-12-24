@@ -20,6 +20,7 @@ use crate::orbit_data::agent;
 use crate::scope::Palette;
 use crate::station::*;
 use crate::themes;
+use crate::transceiver;
 
 pub const PLACE: &str = "Keep data in";
 pub const HERE: &str = "This device";
@@ -151,6 +152,8 @@ fn differences(
 #[derive(Clone, Default, PartialEq)]
 struct Accounts {
     password: String,
+    /// For the network port of an Icom.
+    transceiver: String,
     /// Lasting access to the files of the app in Google Drive.
     google: String,
 }
@@ -166,13 +169,17 @@ impl Accounts {
         let text = |name: &str| all[name].as_str().unwrap_or("").to_string();
         Self {
             password: text("server_password"),
+            transceiver: text("transceiver_password"),
             google: text("google"),
         }
     }
 
     fn save(&self, path: &Path) -> std::io::Result<()> {
         use std::io::Write;
-        let text = json!({"server_password": self.password, "google": self.google}).to_string();
+        let text = json!({
+            "server_password": self.password, "transceiver_password": self.transceiver, "google": self.google,
+        })
+        .to_string();
         if let Some(folder) = path.parent() {
             std::fs::create_dir_all(folder)?;
         }
@@ -394,6 +401,8 @@ impl Station {
         }
         let password = self.shared.accounts.password.clone();
         self.texts.insert(PASSWORD, password);
+        let password = self.shared.accounts.transceiver.clone();
+        self.texts.insert(transceiver::PASSWORD, password);
     }
 
     fn save_accounts(&mut self) {
@@ -401,7 +410,7 @@ impl Station {
             .ok_or("there is no home folder".to_string())
             .and_then(|p| self.shared.accounts.save(&p).map_err(|e| e.to_string()));
         if let Err(e) = done {
-            self.say(format!("The access for sync could not be saved: {e}"));
+            self.say(format!("The passwords could not be saved: {e}"));
         }
     }
 
@@ -481,11 +490,18 @@ impl Station {
             }
         }
         // Not with half an address or password.
-        if self.editing.is_some_and(|f| FIELDS.contains(&f)) {
+        if self
+            .editing
+            .is_some_and(|f| FIELDS.contains(&f) || f == transceiver::PASSWORD)
+        {
             return;
         }
-        if self.shared.accounts.password != self.text(PASSWORD) {
-            self.shared.accounts.password = self.text(PASSWORD).into();
+        let (password, transceiver) = (self.text(PASSWORD), self.text(transceiver::PASSWORD));
+        let accounts = &self.shared.accounts;
+        if accounts.password != password || accounts.transceiver != transceiver {
+            let (password, transceiver) = (password.into(), transceiver.into());
+            self.shared.accounts.password = password;
+            self.shared.accounts.transceiver = transceiver;
             self.save_accounts();
         }
         let target = self.target().ok();
@@ -783,6 +799,7 @@ mod tests {
         let path = folder.join("accounts.json");
         let accounts = Accounts {
             password: "a \"b\"".into(),
+            transceiver: "d".into(),
             google: "c".into(),
         };
         accounts.save(&path).unwrap();

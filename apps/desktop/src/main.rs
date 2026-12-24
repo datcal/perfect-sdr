@@ -31,6 +31,7 @@ mod station;
 mod sync;
 mod theme;
 mod themes;
+mod transceiver;
 mod windows;
 
 use std::borrow::Cow;
