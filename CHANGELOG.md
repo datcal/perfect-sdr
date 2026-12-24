@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.8.0](https://github.com/datcal/perfect-sdr/compare/v0.7.1...v0.8.0) (2026-12-24)
+
+
+### Features
+
+* connect a transceiver from Icom, Kenwood, Yaesu and others ([b88c995](https://github.com/datcal/perfect-sdr/commit/b88c99597a2167f7bb455e21b4ef81f4388811f9))
+* connect a transceiver from Icom, Kenwood, Yaesu and others ([141e0f5](https://github.com/datcal/perfect-sdr/commit/141e0f5207a5e77f1ecd35f68d03a59318e449f0))
+* **desktop:** find every function with Ctrl+K ([596b887](https://github.com/datcal/perfect-sdr/commit/596b8870a3c48af1b02f785010309f028d24111e))
+* **desktop:** find every function with Ctrl+K ([5120552](https://github.com/datcal/perfect-sdr/commit/51205523e8883eda2a050f8ca8266b34157081df))
+* **desktop:** rewind the waterfall and listen to missed signals ([411266f](https://github.com/datcal/perfect-sdr/commit/411266f3f053272632c05ce855a58719d821ecf4))
+* **desktop:** update the app from GitHub ([798b40c](https://github.com/datcal/perfect-sdr/commit/798b40c192e50b3c0daed307b4b3325b607b8de5))
+* **desktop:** update the app from GitHub ([8b9ebbd](https://github.com/datcal/perfect-sdr/commit/8b9ebbd2835008854e1d81e39672d40d6ebedc41))
+* **engine:** play the past and begin recordings earlier ([f6b3786](https://github.com/datcal/perfect-sdr/commit/f6b37860341215d902a9e53c536f251468c937ff))
+* listen to missed signals and begin recordings earlier ([7eb8a00](https://github.com/datcal/perfect-sdr/commit/7eb8a0005790a0f92c80b62235eeb5887e83d17e))
+
+
+### Bug Fixes
+
+* judge shortwave bands only by what the ionosphere carries ([612e528](https://github.com/datcal/perfect-sdr/commit/612e528997d0e9ff998adb02e88b51a327a76a8c))
+* judge shortwave bands only by what the ionosphere carries ([4df9f6d](https://github.com/datcal/perfect-sdr/commit/4df9f6d868c30ce1f987973ce0f24ae00ed9dcd5))
+
 ## [0.7.1](https://github.com/datcal/perfect-sdr/compare/v0.7.0...v0.7.1) (2026-12-24)
 
 
