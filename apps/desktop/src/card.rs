@@ -59,13 +59,6 @@ pub fn call_size(call: &str) -> f32 {
     (372.0 / (0.68 * call.chars().count().max(1) as f32)).min(60.0)
 }
 
-pub fn sentence(c: &Contact) -> String {
-    match c.satellite.as_str() {
-        "" => format!("confirms the contact with {}", c.call),
-        satellite => format!("confirms the contact with {} via {satellite}", c.call),
-    }
-}
-
 /// Name, text and place of what stands at the bottom.
 pub fn facts(c: &Contact) -> [(&'static str, &str, f32); 5] {
     [
@@ -134,7 +127,11 @@ fn svg(design: usize, own: &str, font: &str, c: &Contact) -> String {
         );
     };
     write(24.0, 97.5, call_size(own), 700, ink, own);
-    write(26.0, 123.0, 15.0, 400, sub, &sentence(c));
+    let confirms = format!("confirms the contact with {}", c.call);
+    write(26.0, 123.0, 15.0, 400, sub, &confirms);
+    if !c.satellite.is_empty() {
+        write(26.0, 143.0, 15.0, 400, sub, &format!("via {}", c.satellite));
+    }
     for (name, value, x) in facts(c) {
         write(x, 212.5, 13.0, 400, 0x5a5a5a, name);
         write(x, 237.0, 17.0, 500, 0x111111, value);

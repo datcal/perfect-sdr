@@ -286,7 +286,7 @@ const TEXTS: &[(&str, &str)] = &[
     ),
     (
         "Grid locator",
-        "Your position as a short code, such as JO40. Satellite passes are calculated for this place.",
+        "Your position as a short code, such as JO40 or, more exactly, JO40ab. Satellite passes are calculated for this place. It stays on this computer.",
     ),
     (
         "Height, m",
@@ -324,7 +324,7 @@ const TEXTS: &[(&str, &str)] = &[
     ),
     (
         "Orbit data",
-        "How often satellite positions are refreshed from the internet. Old data makes pass times wrong.",
+        "How often the orbits are loaded from the internet (celestrak.org). They are kept for the time without a connection, but data older than two weeks makes pass times wrong.",
     ),
     (
         "Lowest pass",
@@ -638,11 +638,11 @@ const TEXTS: &[(&str, &str)] = &[
     ),
     (
         "Doppler",
-        "Corrects the frequency while the satellite moves.",
+        "Moves a receiver that is on a frequency of the followed satellite along with its signal, from shortly before it rises until it sets.",
     ),
     (
         "Receive",
-        "Tunes the receiver to the satellite when a pass begins.",
+        "Tunes the receiver to the followed satellite when it rises, unless it is on one of its frequencies already.",
     ),
     (
         "Send",

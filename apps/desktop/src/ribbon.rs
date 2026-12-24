@@ -860,7 +860,7 @@ impl Station {
                 self.pictures(
                     "Orbit data",
                     vec![
-                        ("Update", "loop", "Update", Nothing),
+                        ("Update", "loop", "Update", Do(|s| s.update_orbits())),
                         (
                             "Options",
                             "dsp",
@@ -872,10 +872,11 @@ impl Station {
                 ),
             ],
             _ => {
-                let satellites: Vec<_> = SATELLITES
-                    .iter()
-                    .enumerate()
-                    .map(|(i, satellite)| {
+                let satellites: Vec<_> = self
+                    .satellites_wanted()
+                    .into_iter()
+                    .map(|i| {
+                        let satellite = &SATELLITES[i];
                         self.large(
                             satellite.name,
                             icon("sat", 21.0, hue().text).into_any_element(),

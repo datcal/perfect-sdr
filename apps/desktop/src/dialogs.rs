@@ -390,7 +390,13 @@ impl Station {
             ("Sync", _) => {
                 "Keeps one encrypted file in your own Drive. Preview, nothing is copied yet."
             }
-            _ => "Preview. These settings are not used or kept yet.",
+            ("Station", _) => {
+                "The place is used for satellites and distances. The callsign and the place are written into new contacts, and \
+                 stay on this computer until you share a logbook."
+            }
+            ("Satellites", _) => "The reminder is a preview.",
+            ("Recording", _) => "Passes are not recorded by themselves yet.",
+            _ => "Preview. These settings are kept, but not used yet.",
         };
         row()
             .items_stretch()
