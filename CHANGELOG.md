@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.9.0](https://github.com/datcal/perfect-sdr/compare/v0.8.0...v0.9.0) (2026-12-24)
+
+
+### Features
+
+* **desktop:** measure and identify signals in the spectrum and waterfall ([97d0225](https://github.com/datcal/perfect-sdr/commit/97d0225a9b2dafc0d167eb92a223ef9b958fd4d7))
+* **dsp:** guess what kind of signal something is ([2fc650a](https://github.com/datcal/perfect-sdr/commit/2fc650a57efcaad85f7d44a1be33455d4eadeb2a))
+* **engine:** examine a part of the received band ([b32e5dd](https://github.com/datcal/perfect-sdr/commit/b32e5dd67487febc64a65732d98fe22b58fe7299))
+* lock to the QO-100 beacon and stop on LEILA's siren ([5316013](https://github.com/datcal/perfect-sdr/commit/531601367a6a7bcc5beadd888cee9fa49dc6e3c2))
+* scan frequencies and show a whole band in one waterfall ([12f6cb8](https://github.com/datcal/perfect-sdr/commit/12f6cb8708d946cdfc27974299c52de733d21bed))
+
+
+### Bug Fixes
+
+* **sync:** write to a network share on a Mac ([6883ab4](https://github.com/datcal/perfect-sdr/commit/6883ab463087bee390d1ad97de5b0ae4454124ee))
+
 ## [0.8.0](https://github.com/datcal/perfect-sdr/compare/v0.7.1...v0.8.0) (2026-12-24)
 
 
