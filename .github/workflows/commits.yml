@@ -1,9 +1,9 @@
 name: Commits
 
-# Runs the version of this file and of the script on main, so that a pull request cannot change its own check.
-# Nothing from the pull request is checked out or run.
+# Checks with the script from main. A pull request that changes this file needs a careful look, because it runs its own
+# version of it. pull_request_target would not, but GitHub blocks that event in public repositories for good reasons.
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, edited, reopened, synchronize]
 
 permissions:
