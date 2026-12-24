@@ -225,8 +225,8 @@ mod tests {
     #[test]
     fn addresses() {
         let ok = |a: &str| split_address(a).unwrap();
-        assert_eq!(ok("sdrbox.local"), ("sdrbox.local".into(), 1234));
-        assert_eq!(ok(" sdrbox.local:4000 "), ("sdrbox.local".into(), 4000));
+        assert_eq!(ok("radio.local"), ("radio.local".into(), 1234));
+        assert_eq!(ok(" radio.local:4000 "), ("radio.local".into(), 4000));
         assert_eq!(ok("rtl_tcp://10.0.0.2:1"), ("10.0.0.2".into(), 1));
         assert_eq!(ok("[::1]:99"), ("::1".into(), 99));
         assert_eq!(ok("fe80::1"), ("fe80::1".into(), 1234));

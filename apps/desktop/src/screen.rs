@@ -14,6 +14,7 @@ use crate::sample;
 use crate::scope::{Look, Style};
 use crate::station::*;
 use crate::theme::*;
+use crate::windows::{Module, screen_key};
 
 fn khz(hz: f64) -> String {
     if hz >= 1e6 {
@@ -31,10 +32,22 @@ impl Render for Station {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let size = window.viewport_size();
         self.window = (f32::from(size.width), f32::from(size.height));
+        self.take_picture(None);
+        let menus = self.front.is_none();
         div()
             .id("station")
             .track_focus(&self.focus)
-            .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| this.key(event, cx)))
+            .capture_any_mouse_down(
+                cx.listener(|this, _: &MouseDownEvent, _, _| this.touched(None)),
+            )
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+                // Escape closes what is open first.
+                let open = this.dialog.is_some() || this.menu.is_some() || this.popup.is_some();
+                let busy = open || this.hint.is_some() || this.editing.is_some();
+                if (busy && event.keystroke.key != "f11") || !screen_key(event, window) {
+                    this.key(event, cx);
+                }
+            }))
             .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, cx| this.moved(event, cx)))
             .on_mouse_up(
                 MouseButton::Left,
@@ -63,9 +76,17 @@ impl Render for Station {
             )
             .child(self.status_bar())
             .children(self.popup.map(|popup| self.list(popup, window, cx)))
-            .children(self.menu.map(|menu| self.context_menu(menu, window, cx)))
+            .children(
+                self.menu
+                    .filter(|_| menus)
+                    .map(|menu| self.context_menu(menu, window, cx)),
+            )
             .children(self.dialog.map(|dialog| self.dialog_window(dialog, cx)))
-            .children(self.hint.map(|hint| self.explanation(hint, window, cx)))
+            .children(
+                self.hint
+                    .filter(|_| menus)
+                    .map(|hint| self.explanation(hint, window, cx)),
+            )
     }
 }
 
@@ -77,37 +98,44 @@ impl Station {
             |part, cx: &mut Context<Self>| self.border(Border::Part(part), cx).into_any_element();
         match self.screen {
             Screen::Receive => {
-                if self.is_on("Controls") {
+                let here = |s: &Self, name, module| s.is_on(name) && !s.is_out(module);
+                if here(self, "Controls", Module::Controls) {
                     parts.push(self.controls(cx).into_any_element());
                     parts.push(edge(Part::Controls, cx));
                 }
                 let mut middle = column().flex_1().min_w_0().child(self.panes(cx));
-                if self.is_on("Receivers") {
+                if here(self, "Receivers", Module::Receivers) {
                     middle = middle
                         .child(edge(Part::Receivers, cx))
                         .child(self.table(cx));
                 }
                 parts.push(middle.into_any_element());
-                if self.is_on("Memories") {
+                if here(self, "Memories", Module::Memories) {
                     parts.push(edge(Part::Memories, cx));
                     parts.push(self.memory_list(cx).into_any_element());
                 }
             }
             Screen::Satellites => {
                 parts.push(self.satellites(cx).into_any_element());
-                parts.push(edge(Part::Passes, cx));
-                parts.push(self.selected_pass(cx).into_any_element());
+                if !self.is_out(Module::Passes) {
+                    parts.push(edge(Part::Passes, cx));
+                    parts.push(self.selected_pass(cx).into_any_element());
+                }
             }
             Screen::Sstv => {
                 parts.push(self.panes(cx).into_any_element());
-                parts.push(edge(Part::Picture, cx));
-                parts.push(self.sstv(cx).into_any_element());
+                if !self.is_out(Module::Picture) {
+                    parts.push(edge(Part::Picture, cx));
+                    parts.push(self.sstv(cx).into_any_element());
+                }
             }
             Screen::Logbook => parts.push(self.logbook(cx).into_any_element()),
             Screen::Transmit => {
                 parts.push(self.panes(cx).into_any_element());
-                parts.push(edge(Part::Transmit, cx));
-                parts.push(self.transmit(cx).into_any_element());
+                if !self.is_out(Module::Transmit) {
+                    parts.push(edge(Part::Transmit, cx));
+                    parts.push(self.transmit(cx).into_any_element());
+                }
             }
         }
         parts
@@ -303,6 +331,10 @@ impl Station {
     pub fn panes(&self, cx: &mut Context<Self>) -> Div {
         let (radios, columns) = self.arrangement();
         let area = column().flex_1().min_w_0().min_h_0();
+        if radios.is_empty() && !self.radios.is_empty() {
+            let out = self.radios.iter().map(|r| Module::Radio(r.device));
+            return self.away(out.filter(|m| self.is_out(*m)).collect(), cx);
+        }
         if radios.is_empty() {
             return area.items_center().justify_center().bg(rgb(PANEL)).child(
                 button("add", "Add a radio", false)
@@ -358,13 +390,15 @@ impl Station {
         area
     }
 
-    fn pane(&self, radio: &Radio, wide: bool, cx: &mut Context<Self>) -> Stateful<Div> {
+    pub fn pane(&self, radio: &Radio, wide: bool, cx: &mut Context<Self>) -> Stateful<Div> {
         let device = radio.device;
         let current = self.receiver().is_some_and(|r| r.device == device);
-        let receive = self.screen == Screen::Receive;
+        let own = self.inside.is_some();
+        let bare = self.inside.is_some_and(|i| i.bare);
+        let receive = own || self.screen == Screen::Receive;
         let maximized = receive && self.maximized == Some(device);
         // The small one below the satellite map has no room for the bars.
-        let small = self.screen == Screen::Satellites;
+        let small = !own && self.screen == Screen::Satellites;
         // Narrow panes only name what must be known: that the signals are made up.
         let info = if wide {
             radio.info()
@@ -420,16 +454,18 @@ impl Station {
                         s.set_running(device, !s.radio(device).is_some_and(|r| r.running))
                     })),
             )
-            .child(
-                flat("size", if maximized { "Restore" } else { "Maximize" }).on_click(Self::act(
-                    cx,
-                    move |s| {
-                        s.show(Screen::Receive);
-                        s.maximized = (!maximized).then_some(device);
-                    },
-                )),
-            )
-            .child(close("disconnect").on_click(Self::act(cx, move |s| s.disconnect(device))));
+            .when(!own, |d| {
+                d.child(
+                    flat("size", if maximized { "Restore" } else { "Maximize" }).on_click(
+                        Self::act(cx, move |s| {
+                            s.show(Screen::Receive);
+                            s.maximized = (!maximized).then_some(device);
+                        }),
+                    ),
+                )
+                .children(self.out_button(Module::Radio(device), cx))
+                .child(close("disconnect").on_click(Self::act(cx, move |s| s.disconnect(device))))
+            });
 
         let look = Look {
             center: radio.center,
@@ -536,9 +572,9 @@ impl Station {
             .min_w_0()
             .min_h_0()
             .bg(rgb(PANEL))
-            .child(head)
+            .when(!bare, |d| d.child(head))
             .child(spectrum)
-            .when(receive && self.is_on("Navigator"), |d| {
+            .when(receive && !bare && self.is_on("Navigator"), |d| {
                 d.child(self.navigator(radio, cx))
             })
     }
@@ -629,7 +665,7 @@ impl Station {
 
     // Table of receivers
 
-    fn table(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+    pub fn table(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         // Number, radio, frequency, mode, width, level, volume, output, buttons.
         let line = |cells: [AnyElement; 9]| {
             let [
@@ -685,7 +721,11 @@ impl Station {
             "Level".into_any_element(),
             "Volume".into_any_element(),
             self.label("Out", "Out", cx).into_any_element(),
-            row().children(self.info("Mute", cx)).into_any_element(),
+            row()
+                .gap(px(4.0))
+                .children(self.info("Mute", cx))
+                .children(self.out_button(Module::Receivers, cx))
+                .into_any_element(),
         ]);
         let rows: Vec<_> = self
             .receivers

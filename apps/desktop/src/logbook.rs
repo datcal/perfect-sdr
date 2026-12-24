@@ -10,6 +10,7 @@ use crate::orbit;
 use crate::screen::mhz;
 use crate::station::*;
 use crate::theme::*;
+use crate::windows::Module;
 
 pub fn sample_contacts() -> Vec<Contact> {
     const ROWS: [&str; 18] = [
@@ -24,7 +25,7 @@ pub fn sample_contacts() -> Vec<Contact> {
         "12-22,18:20,OE0ABC,Eva,2 m,145.5000,NFM,59,59,JN88,,Received",
         "12-21,20:41,SM0XYZ,Lars,70 cm,435.6380,CW,559,579,JO89,RS-44,Sent",
         "12-21,20:36,UR0ABC,Olena,70 cm,435.6450,USB,55,56,KO50,RS-44,Make card",
-        "12-21,17:15,DL0XYZ,Jonas,2 m,145.6500,NFM,59,59,JO62,,No card",
+        "12-21,17:15,DL0XYZ,Jonas,2 m,145.6500,NFM,59,59,JO41,,No card",
         "12-20,21:22,HA0ABC,Zoltan,70 cm,436.7950,NFM,57,57,JN97,SO-50,Received",
         "12-20,21:19,YO0XYZ,Ioana,70 cm,436.7950,NFM,55,57,KN34,SO-50,Sent",
         "12-20,19:02,PA0ABC,Sanne,2 m,145.5000,NFM,59,59,JO22,,Received",
@@ -54,7 +55,7 @@ pub fn sample_contacts() -> Vec<Contact> {
         .collect()
 }
 
-/// Latitude and longitude of the middle of a grid locator such as JO62.
+/// Latitude and longitude of the middle of a grid locator such as JO40.
 fn place(grid: &str) -> Option<(f64, f64)> {
     let g = grid.as_bytes();
     let letters = g.get(..2)?.iter().all(|c| (b'A'..=b'R').contains(c));
@@ -153,7 +154,11 @@ impl Station {
     }
 
     pub fn logbook(&self, cx: &mut Context<Self>) -> Div {
-        let (card, map) = (self.is_on("Card"), self.is_on("Contact map"));
+        let here = |name, module| self.is_on(name) && !self.is_out(module);
+        let (card, map) = (
+            here("Card", Module::Card),
+            here("Contact map", Module::ContactMap),
+        );
         column()
             .flex_1()
             .min_w_0()
@@ -353,7 +358,7 @@ impl Station {
             )
     }
 
-    fn contact_card(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+    pub fn contact_card(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         let empty = Contact {
             date: "2026-01-01".into(),
             ..Default::default()
@@ -394,7 +399,10 @@ impl Station {
                             .text_size(px(17.0))
                             .line_height(px(20.0)),
                     )
-                    .child(div().text_color(rgb(0xb8b8b8)).child(who.join(", "))),
+                    .gap(px(8.0))
+                    .child(div().flex_1())
+                    .child(div().text_color(rgb(0xb8b8b8)).child(who.join(", ")))
+                    .children(self.out_button(Module::Card, cx)),
             )
             .child(self.card_picture(c))
             .child(
@@ -541,7 +549,7 @@ impl Station {
             }))
     }
 
-    fn contact_map(&self, cx: &mut Context<Self>) -> Div {
+    pub fn contact_map(&self, cx: &mut Context<Self>) -> Div {
         let selected = self
             .contacts
             .get(self.contact)
@@ -583,10 +591,12 @@ impl Station {
                     .flex_none()
                     .h(px(26.0))
                     .px(px(12.0))
-                    .justify_between()
+                    .gap(px(8.0))
                     .bg(rgb(HEAD))
                     .child(self.title("Map", "Contact map", cx))
-                    .child(div().text_color(rgb(0xb8b8b8)).child(far)),
+                    .child(div().flex_1())
+                    .child(div().text_color(rgb(0xb8b8b8)).child(far))
+                    .children(self.out_button(Module::ContactMap, cx)),
             )
             .child(
                 div()
@@ -605,11 +615,11 @@ mod tests {
 
     #[test]
     fn measures_the_way_to_a_grid() {
-        assert_eq!(place("JO62"), Some(orbit::HOME));
-        assert_eq!(distance("JO62").map(f64::round), Some(0.0));
-        assert_eq!(distance("JO31").map(f64::round), Some(425.0));
-        assert_eq!(distance("KN41").map(f64::round), Some(1716.0));
-        for wrong in ["", "JO", "J062", "ZZ99", "jo62", "Ö62"] {
+        assert_eq!(place("JO40"), Some(orbit::HOME));
+        assert_eq!(distance("JO40").map(f64::round), Some(0.0));
+        assert_eq!(distance("JO31").map(f64::round), Some(179.0));
+        assert_eq!(distance("KN41").map(f64::round), Some(1832.0));
+        for wrong in ["", "JO", "J040", "ZZ99", "jo40", "Ö40"] {
             assert_eq!(place(wrong), None, "{wrong}");
         }
     }

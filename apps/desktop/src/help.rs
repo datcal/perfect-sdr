@@ -18,6 +18,19 @@ const TEXTS: &[(&str, &str)] = &[
         "Everything needed to send. Transmitting stays locked until you allow it.",
     ),
     (
+        "Windows tab",
+        "Gives parts of the app a window of their own, for example a waterfall on a second monitor. F11 fills the screen.",
+    ),
+    (
+        "In its own window",
+        "Press a part to take it out of this window, and again to put it back. Closing its window puts it back too.",
+    ),
+    ("All windows", "Puts every part back in its screen."),
+    (
+        "This window, F11",
+        "Lets the window fill the whole screen. F11 or Escape goes back.",
+    ),
+    (
         "View tab",
         "What is shown on screen and how the spectrum looks.",
     ),
@@ -263,7 +276,7 @@ const TEXTS: &[(&str, &str)] = &[
     ),
     (
         "Grid locator",
-        "Your position as a short code, such as JO62. Satellite passes are calculated for this place.",
+        "Your position as a short code, such as JO40. Satellite passes are calculated for this place.",
     ),
     (
         "Height, m",

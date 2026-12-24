@@ -7,8 +7,8 @@ use std::f64::consts::{PI, TAU};
 use std::sync::OnceLock;
 
 const EARTH: f64 = 6371.0;
-/// Latitude and longitude of the station, the middle of the locator JO62.
-pub const HOME: (f64, f64) = (52.5, 13.0);
+/// Latitude and longitude of the station, the middle of the locator JO40.
+pub const HOME: (f64, f64) = (50.5, 9.0);
 
 /// Something a satellite sends on.
 pub struct Channel {
@@ -99,21 +99,21 @@ pub const SATELLITES: [Satellite; 6] = [
 
 /// Satellite, minute, latitude and longitude of the point closest to the station, and whether it flies north.
 const PASSES: [(usize, f64, f64, f64, bool); 15] = [
-    (0, 2.4, 50.5, 16.0, true),
-    (1, 24.0, 47.0, 3.0, true),
-    (2, 41.0, 55.0, 24.0, false),
-    (5, 63.0, 51.0, 12.0, true),
-    (0, 95.0, 49.0, 2.0, true),
-    (3, 118.0, 52.0, 9.0, false),
-    (1, 131.0, 53.0, 18.0, true),
-    (4, 149.0, 50.0, 30.0, false),
-    (2, 166.0, 50.0, 10.0, false),
-    (0, 188.0, 47.5, -4.0, false),
-    (5, 214.0, 48.0, 33.0, true),
-    (4, 243.0, 53.0, 6.0, true),
-    (1, 266.0, 45.0, 22.0, false),
-    (3, 301.0, 54.0, 16.0, true),
-    (0, 331.0, 46.0, 20.0, false),
+    (0, 2.4, 48.5, 12.0, true),
+    (1, 24.0, 45.0, -1.0, true),
+    (2, 41.0, 53.0, 20.0, false),
+    (5, 63.0, 49.0, 8.0, true),
+    (0, 95.0, 47.0, -2.0, true),
+    (3, 118.0, 50.0, 5.0, false),
+    (1, 131.0, 51.0, 14.0, true),
+    (4, 149.0, 48.0, 26.0, false),
+    (2, 166.0, 48.0, 6.0, false),
+    (0, 188.0, 45.5, -8.0, false),
+    (5, 214.0, 46.0, 29.0, true),
+    (4, 243.0, 51.0, 2.0, true),
+    (1, 266.0, 43.0, 18.0, false),
+    (3, 301.0, 52.0, 12.0, true),
+    (0, 331.0, 44.0, 16.0, false),
 ];
 
 pub struct Pass {
@@ -313,11 +313,11 @@ mod tests {
         let first = &passes()[0];
         assert_eq!(first.satellite().name, "ISS");
         assert!(first.rise < 0.0 && first.set > 0.0);
-        assert_eq!(first.highest.round(), 56.0);
+        assert_eq!(first.highest.round(), 53.0);
         assert_eq!(first.set - first.rise, 640.0);
         assert!((first.period() / 60.0 - 92.8).abs() < 0.5);
         let top = first.at((first.rise + first.set) / 2.0);
-        assert!((top.distance - 502.0).abs() < 3.0, "{}", top.distance);
+        assert!((top.distance - 515.0).abs() < 3.0, "{}", top.distance);
         assert!(passes().iter().all(|p| p.highest > 10.0 && p.set > p.rise));
     }
 

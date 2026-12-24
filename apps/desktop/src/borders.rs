@@ -9,6 +9,7 @@ use gpui::{
 
 use crate::scope::SPECTRUM;
 use crate::station::*;
+use crate::windows::Module;
 
 /// Height of everything above and below the boxes.
 const BARS: f32 = 182.0;
@@ -93,6 +94,10 @@ impl Station {
     /// Smallest, usual and largest size of a box in the present window.
     fn limits(&self, part: Part) -> (f32, f32, f32) {
         let (w, h) = (self.window.0, self.window.1 - BARS);
+        let passes = || match self.is_out(Module::Passes) && self.inside.is_none() {
+            true => 0.0,
+            false => self.extent(Part::Passes),
+        };
         match part {
             Part::Controls => (240.0, 286.0, (w - 480.0) / 2.0),
             Part::Memories => (260.0, 340.0, (w - 480.0) / 2.0),
@@ -100,7 +105,7 @@ impl Station {
             Part::Passes => (460.0, 634.0, w - 560.0),
             // As high as the whole map needs it.
             Part::Map => {
-                let whole = (w - self.extent(Part::Passes)) * 168.0 / 360.0 + 28.0;
+                let whole = (w - passes()) * 168.0 / 360.0 + 28.0;
                 (150.0, whole.min(h * 0.62), h - 150.0)
             }
             Part::PassMap => (
@@ -108,7 +113,7 @@ impl Station {
                 (self.extent(Part::Passes) * 143.0 / 360.0).min(h * 0.4),
                 h - 276.0,
             ),
-            Part::Frequencies => (230.0, 292.0, w - self.extent(Part::Passes) - 330.0),
+            Part::Frequencies => (230.0, 292.0, w - passes() - 330.0),
             Part::Picture => (380.0, 520.0, w - 560.0),
             Part::Transmit => (340.0, 440.0, w - 560.0),
             Part::Card => (320.0, 400.0, w - 700.0),
@@ -118,6 +123,9 @@ impl Station {
 
     /// Width or height of a box.
     pub fn extent(&self, part: Part) -> f32 {
+        if let Some(size) = self.extent_inside(part) {
+            return size.round();
+        }
         let (least, usual, most) = self.limits(part);
         let size = self.config.sizes.get(part.name()).copied().unwrap_or(usual);
         size.min(most).max(least).round()

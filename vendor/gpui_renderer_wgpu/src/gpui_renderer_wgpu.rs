@@ -4,7 +4,7 @@ mod wgpu_atlas;
 mod wgpu_context;
 mod wgpu_renderer;
 
-pub use capture::{Picture, capture_next_frame};
+pub use capture::{Picture, Trigger, picture};
 pub use cosmic_text_system::*;
 pub use wgpu;
 pub use wgpu_atlas::*;

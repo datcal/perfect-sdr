@@ -7,6 +7,8 @@ use std::borrow::Cow;
 use gpui::{AssetSource, Result, SharedString};
 
 const ICONS: &[(&str, &str)] = &[
+    ("own", "M10 5H5v14h14v-5M14 4h6v6M20 4l-9 9"),
+    ("full", "M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"),
     ("radio", "M4 9h16v10H4zM7 9l9-5M8 14h4M16 12v4"),
     (
         "sat",

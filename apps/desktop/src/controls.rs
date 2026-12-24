@@ -11,6 +11,7 @@ use crate::borders::Part;
 use crate::draw::drawing;
 use crate::station::*;
 use crate::theme::*;
+use crate::windows::Module;
 
 impl Station {
     /// A section that can be folded. Its value stays in the headline.
@@ -83,11 +84,12 @@ impl Station {
             .child(dim(radio.name()).min_w_0().truncate())
             .children(self.info("Frequency", cx))
             .child(div().flex_1())
-            .child(
+            .children(self.out_button(Module::Controls, cx))
+            .children(self.inside.is_none().then(|| {
                 close("close controls")
                     .mr(px(-8.0))
-                    .on_click(Self::act(cx, |s| s.toggle("Controls"))),
-            );
+                    .on_click(Self::act(cx, |s| s.toggle("Controls")))
+            }));
 
         let (strength, snr) = match level {
             None => ("Stopped".to_string(), String::new()),

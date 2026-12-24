@@ -12,6 +12,7 @@ use crate::draw::{Brush, drawing, section};
 use crate::orbit::{self, Pass};
 use crate::station::*;
 use crate::theme::*;
+use crate::windows::Module;
 
 const SEA: u32 = 0x0c0c0c;
 const LAND: u32 = 0x333333;
@@ -114,6 +115,14 @@ impl Station {
     /// The left part: map, frequencies and signal.
     pub fn satellites(&self, cx: &mut Context<Self>) -> Div {
         let signal = self.is_on("Signal");
+        if self.is_out(Module::Map) {
+            let away = self.away(vec![Module::Map], cx);
+            return if signal {
+                column().flex_1().min_w_0().child(self.signal_row(cx))
+            } else {
+                away
+            };
+        }
         let map = self.live_map(cx);
         column()
             .flex_1()
@@ -124,19 +133,24 @@ impl Station {
                 map.flex_1().min_h_0()
             })
             .when(signal, |d| {
-                d.child(self.border(Border::Part(Part::Map), cx)).child(
-                    row()
-                        .items_stretch()
-                        .flex_1()
-                        .min_h_0()
-                        .child(self.frequencies(cx))
-                        .child(self.border(Border::Part(Part::Frequencies), cx))
-                        .child(self.panes(cx)),
-                )
+                d.child(self.border(Border::Part(Part::Map), cx))
+                    .child(self.signal_row(cx))
             })
     }
 
-    fn live_map(&self, cx: &mut Context<Self>) -> Div {
+    fn signal_row(&self, cx: &mut Context<Self>) -> Div {
+        row()
+            .items_stretch()
+            .flex_1()
+            .min_h_0()
+            .when(!self.is_out(Module::Frequencies), |d| {
+                d.child(self.frequencies(cx))
+                    .child(self.border(Border::Part(Part::Frequencies), cx))
+            })
+            .child(self.panes(cx))
+    }
+
+    pub fn live_map(&self, cx: &mut Context<Self>) -> Div {
         let now = self.seconds();
         let pass = orbit::next(self.tracked, now);
         let (satellite, at) = (pass.satellite(), pass.at(now));
@@ -339,11 +353,13 @@ impl Station {
                     .children(facts.map(|(name, value)| {
                         row().flex_none().gap(px(4.0)).child(dim(name)).child(value)
                     }))
-                    .children(self.info("Sky plot", cx)),
+                    .children(self.info("Sky plot", cx))
+                    .child(div().flex_1())
+                    .children(self.out_button(Module::Map, cx)),
             )
     }
 
-    fn frequencies(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+    pub fn frequencies(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         let now = self.seconds();
         let pass = orbit::next(self.tracked, now);
         let satellite = pass.satellite();
@@ -411,11 +427,12 @@ impl Station {
             .w(px(self.extent(Part::Frequencies)))
             .bg(rgb(PANEL))
             .overflow_y_scroll()
-            .child(headline().child(self.title(
-                format!("{} frequencies", satellite.name),
-                "Frequencies",
-                cx,
-            )))
+            .child(
+                headline()
+                    .child(self.title(format!("{} frequencies", satellite.name), "Frequencies", cx))
+                    .child(div().flex_1())
+                    .children(self.out_button(Module::Frequencies, cx)),
+            )
             .child(
                 column()
                     .flex_none()
@@ -532,7 +549,8 @@ impl Station {
                             },
                         )
                         .on_click(Self::act(cx, move |s| s.tracked = index)),
-                    ),
+                    )
+                    .children(self.out_button(Module::Passes, cx)),
             )
             .child(
                 div()

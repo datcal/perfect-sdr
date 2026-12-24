@@ -20,16 +20,18 @@ pub fn tabs(screen: Screen) -> &'static [&'static str] {
             "Recording",
             "Bands",
             "Memories",
+            "Windows",
         ],
-        Screen::Satellites => &["Home", "Passes", "Recording", "Data files"],
-        Screen::Logbook => &["Home", "QSL cards", "Import and sync"],
-        Screen::Sstv | Screen::Transmit => &["Home"],
+        Screen::Satellites => &["Home", "Passes", "Recording", "Data files", "Windows"],
+        Screen::Logbook => &["Home", "QSL cards", "Import and sync", "Windows"],
+        Screen::Sstv | Screen::Transmit => &["Home", "Windows"],
     }
 }
 
 /// Which explanation belongs to the open tab.
 fn explanation(screen: Screen, tab: &str) -> &'static str {
     match (tab, screen) {
+        ("Windows", _) => "Windows tab",
         ("View", _) => "View tab",
         ("Layout", _) => "Layout tab",
         ("Receivers", _) => "Receivers tab",
@@ -61,7 +63,7 @@ const AMATEUR: [(&str, f64, Mode); 9] = [
 ];
 
 const SERVICES: [(&str, f64, Mode); 7] = [
-    ("FM", 103.4, Mode::Wfm),
+    ("FM", 100.0, Mode::Wfm),
     ("Air", 121.5, Mode::Am),
     ("Marine", 156.8, Mode::Nfm),
     ("Weather", 137.9, Mode::Nfm),
@@ -146,7 +148,7 @@ impl Station {
     }
 
     /// Names of elements must be unique inside the closest parent with an id, or they take each other's clicks.
-    fn group(&self, name: &'static str, content: Div, cx: &mut Context<Self>) -> Stateful<Div> {
+    pub fn group(&self, name: &'static str, content: Div, cx: &mut Context<Self>) -> Stateful<Div> {
         column()
             .id(SharedString::from(format!("group {name}")))
             .flex_none()
@@ -167,7 +169,7 @@ impl Station {
     }
 
     /// A large button with a picture or a short text above its name.
-    fn large(
+    pub fn large(
         &self,
         id: impl Into<SharedString>,
         top: AnyElement,
@@ -413,6 +415,7 @@ impl Station {
 
     pub fn ribbon(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         let groups = match self.screen {
+            _ if self.tab() == "Windows" => self.windows_ribbon(cx),
             Screen::Receive => self.receive_ribbon(cx),
             Screen::Satellites => self.satellite_ribbon(cx),
             Screen::Logbook => self.logbook_ribbon(cx),

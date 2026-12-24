@@ -10,6 +10,7 @@ use crate::draw::{Brush, bend, drawing};
 use crate::screen::mhz;
 use crate::station::*;
 use crate::theme::*;
+use crate::windows::Module;
 
 pub fn sample_memories() -> Vec<(String, f64, Mode, &'static str)> {
     [
@@ -20,7 +21,7 @@ pub fn sample_memories() -> Vec<(String, f64, Mode, &'static str)> {
         ("Repeater output", 145.65e6, Mode::Nfm, "Repeaters"),
         ("2 m FM calling", 145.5e6, Mode::Nfm, "Repeaters"),
         ("70 cm FM calling", 433.5e6, Mode::Nfm, "Repeaters"),
-        ("Local FM station", 103.4e6, Mode::Wfm, "Broadcast"),
+        ("Local FM station", 100.0e6, Mode::Wfm, "Broadcast"),
     ]
     .map(|(name, hz, mode, group)| (name.to_string(), hz, mode, group))
     .into()
@@ -36,7 +37,7 @@ pub fn sample_slots() -> Vec<(String, f64, Mode)> {
         ("70 cm calling", 433.5e6, Mode::Nfm),
         ("Repeater", 145.65e6, Mode::Nfm),
         ("Meteor-M2 4", 137.9e6, Mode::Nfm),
-        ("Local FM", 103.4e6, Mode::Wfm),
+        ("Local FM", 100.0e6, Mode::Wfm),
         ("Air emergency", 121.5e6, Mode::Am),
         ("40 m", 7.1e6, Mode::Lsb),
     ]
@@ -107,7 +108,13 @@ fn right(text: impl Into<SharedString>) -> Div {
 
 impl Station {
     /// The frame of a part at the right edge, with a line that says what is only an example.
-    fn side(&self, id: &'static str, part: Part, note: &'static str) -> Stateful<Div> {
+    fn side(
+        &self,
+        id: &'static str,
+        part: Part,
+        note: &'static str,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
         column()
             .id(id)
             .flex_none()
@@ -118,12 +125,15 @@ impl Station {
             .py(px(10.0))
             .gap(px(9.0))
             .child(
-                div()
+                row()
                     .flex_none()
+                    .justify_between()
+                    .gap(px(8.0))
                     .text_size(px(12.0))
                     .line_height(px(15.0))
                     .text_color(rgb(VALUE))
-                    .child(note),
+                    .child(div().min_w_0().child(note))
+                    .children(Module::at(part).and_then(|m| self.out_button(m, cx))),
             )
     }
 
@@ -227,6 +237,7 @@ impl Station {
             "sstv",
             Part::Picture,
             "Sample picture, not decoded from the signal",
+            cx,
         )
         .child(
             row()
@@ -287,6 +298,7 @@ impl Station {
             "transmit controls",
             Part::Transmit,
             "Preview. Nothing is sent.",
+            cx,
         )
         .child(
             row()
@@ -436,6 +448,7 @@ impl Station {
             "memories",
             Part::Memories,
             "Sample entries. New ones are not kept yet.",
+            cx,
         )
         .child(self.title("Show", "Memory groups", cx))
         .child(self.choose("Group", &GROUPS, cx))

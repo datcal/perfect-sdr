@@ -1,0 +1,705 @@
+// SPDX-License-Identifier: MPL-2.0
+
+//! Parts of the app in windows of their own, for example a waterfall that fills a second monitor.
+//!
+//! A part is either in its screen or in its own window, never in both. Which ones are out, where and how large is
+//! kept in the settings. All windows draw the same [`Station`]; a [`PartWindow`] only knows which part it shows.
+
+use std::cell::Cell;
+use std::time::{Duration, Instant};
+
+use gpui::{
+    AnyElement, App, Bounds, Context, Div, Entity, FocusHandle, KeyDownEvent, MouseButton,
+    MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Render, SharedString, Stateful,
+    TitlebarOptions, Window, WindowBounds, WindowHandle, WindowOptions, div, point, prelude::*, px,
+    rgb, size,
+};
+
+use crate::borders::Part;
+use crate::config::Place;
+use crate::station::*;
+use crate::theme::*;
+
+/// Height of the bar at the top of the window.
+const BAR: f32 = 32.0;
+/// How long the bar stays in full screen after the mouse was moved.
+const BAR_TIME: Duration = Duration::from_secs(3);
+
+/// A part of a screen that can have its own window.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Module {
+    /// Spectrum and waterfall of this device.
+    Radio(usize),
+    Controls,
+    Receivers,
+    Memories,
+    Map,
+    Frequencies,
+    Passes,
+    Picture,
+    Transmit,
+    Card,
+    ContactMap,
+}
+
+impl Module {
+    /// All but the radios.
+    const BOXES: [Module; 10] = [
+        Module::Controls,
+        Module::Receivers,
+        Module::Memories,
+        Module::Map,
+        Module::Frequencies,
+        Module::Passes,
+        Module::Picture,
+        Module::Transmit,
+        Module::Card,
+        Module::ContactMap,
+    ];
+
+    /// The name in the settings file and for MCP.
+    pub fn key(self) -> String {
+        match self {
+            Module::Radio(device) => format!("radio {device}"),
+            other => other.title().to_lowercase(),
+        }
+    }
+
+    pub fn from_key(key: &str) -> Option<Self> {
+        let radio = key.strip_prefix("radio ").and_then(|n| n.parse().ok());
+        match radio {
+            Some(device) => (device < DEVICES.len()).then_some(Module::Radio(device)),
+            None => Self::BOXES.into_iter().find(|m| m.key() == key),
+        }
+    }
+
+    pub fn title(self) -> &'static str {
+        match self {
+            Module::Radio(_) => "Radio",
+            Module::Controls => "Controls",
+            Module::Receivers => "Receivers",
+            Module::Memories => "Memories",
+            Module::Map => "Satellite map",
+            Module::Frequencies => "Frequencies",
+            Module::Passes => "Passes",
+            Module::Picture => "Picture",
+            Module::Transmit => "Transmit",
+            Module::Card => "Card",
+            Module::ContactMap => "Contact map",
+        }
+    }
+
+    fn icon(self) -> &'static str {
+        match self {
+            Module::Radio(_) => "spec",
+            Module::Controls => "dsp",
+            Module::Receivers => "rx",
+            Module::Memories => "mem",
+            Module::Map => "sat",
+            Module::Frequencies => "tag",
+            Module::Passes => "clock",
+            Module::Picture => "sstv",
+            Module::Transmit => "radio",
+            Module::Card => "qsl",
+            Module::ContactMap => "map",
+        }
+    }
+
+    /// The parts of a screen, without the radios.
+    pub fn of(screen: Screen) -> &'static [Module] {
+        match screen {
+            Screen::Receive => &[Module::Controls, Module::Receivers, Module::Memories],
+            Screen::Satellites => &[Module::Map, Module::Frequencies, Module::Passes],
+            Screen::Sstv => &[Module::Picture],
+            Screen::Logbook => &[Module::Card, Module::ContactMap],
+            Screen::Transmit => &[Module::Transmit],
+        }
+    }
+
+    /// Size of a new window.
+    fn usual(self) -> (f32, f32) {
+        match self {
+            Module::Radio(_) => (1100.0, 640.0),
+            Module::Controls => (300.0, 760.0),
+            Module::Receivers => (1000.0, 300.0),
+            Module::Memories => (380.0, 620.0),
+            Module::Map => (1100.0, 580.0),
+            Module::Frequencies => (340.0, 460.0),
+            Module::Passes => (660.0, 760.0),
+            Module::Picture => (560.0, 700.0),
+            Module::Transmit => (460.0, 480.0),
+            Module::Card => (460.0, 460.0),
+            Module::ContactMap => (640.0, 420.0),
+        }
+    }
+
+    /// The part a box of the screen belongs to.
+    pub fn at(part: Part) -> Option<Self> {
+        Some(match part {
+            Part::Controls => Module::Controls,
+            Part::Receivers => Module::Receivers,
+            Part::Memories => Module::Memories,
+            Part::Map => Module::Map,
+            Part::Frequencies => Module::Frequencies,
+            Part::Passes => Module::Passes,
+            Part::Picture => Module::Picture,
+            Part::Transmit => Module::Transmit,
+            Part::Card => Module::Card,
+            Part::ContactMap => Module::ContactMap,
+            Part::PassMap => return None,
+        })
+    }
+}
+
+/// The window that is being drawn, if it is not the main one.
+#[derive(Clone, Copy)]
+pub struct Inside {
+    pub module: Module,
+    /// Without its head, for full screen.
+    pub bare: bool,
+}
+
+/// A window that is opening or open.
+pub enum Opened {
+    Soon,
+    Window(WindowHandle<PartWindow>),
+}
+
+pub struct PartWindow {
+    station: Entity<Station>,
+    module: Module,
+    focus: FocusHandle,
+    /// When the mouse was moved last, and where it was.
+    moved: Cell<(Instant, gpui::Point<Pixels>)>,
+}
+
+impl PartWindow {
+    fn new(
+        station: Entity<Station>,
+        module: Module,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let focus = cx.focus_handle();
+        window.focus(&focus, cx);
+        cx.observe(&station, |_, _, cx| cx.notify()).detach();
+        let closing = station.clone();
+        window.on_window_should_close(cx, move |_, cx| {
+            closing.update(cx, |s, cx| {
+                s.put_back(module);
+                cx.notify();
+            });
+            true
+        });
+        Self {
+            station,
+            module,
+            focus,
+            moved: Cell::new((Instant::now(), Default::default())),
+        }
+    }
+}
+
+impl Render for PartWindow {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let position = window.mouse_position();
+        if self.moved.get().1 != position {
+            self.moved.set((Instant::now(), position));
+        }
+        let bare = window.is_fullscreen() && self.moved.get().0.elapsed() > BAR_TIME;
+        let inside = Inside {
+            module: self.module,
+            bare,
+        };
+        self.station
+            .update(cx, |s, cx| s.part_window(inside, &self.focus, window, cx))
+    }
+}
+
+/// F11 fills the screen, Escape leaves it again.
+pub fn screen_key(event: &KeyDownEvent, window: &Window) -> bool {
+    let key = event.keystroke.key.as_str();
+    let hit = key == "f11" || (key == "escape" && window.is_fullscreen());
+    if hit {
+        window.toggle_fullscreen();
+    }
+    hit
+}
+
+/// The displays, in the order of their numbers for MCP.
+pub fn monitors(cx: &App) -> Vec<(String, Bounds<Pixels>)> {
+    let name = |d: &std::rc::Rc<dyn gpui::PlatformDisplay>| {
+        d.uuid().map_or(String::new(), |id| id.to_string())
+    };
+    cx.displays()
+        .iter()
+        .map(|d| (name(d), d.bounds()))
+        .collect()
+}
+
+impl Station {
+    /// Whether the part is missing in its screen because it has a window.
+    pub fn is_out(&self, module: Module) -> bool {
+        self.config.windows.contains_key(&module.key())
+    }
+
+    /// Whether there is anything to show. A radio must be connected.
+    pub fn exists(&self, module: Module) -> bool {
+        match module {
+            Module::Radio(device) => self.radio(device).is_some(),
+            _ => true,
+        }
+    }
+
+    pub fn window_title(&self, module: Module) -> String {
+        match module {
+            Module::Radio(device) => self
+                .radio(device)
+                .map_or_else(|| module.title().into(), |r| r.name().to_string()),
+            _ => module.title().into(),
+        }
+    }
+
+    /// Gives the part its own window. It opens a moment later, see [`Station::arrange_windows`].
+    pub fn take_out(&mut self, module: Module) {
+        if self.is_out(module) {
+            return;
+        }
+        let (width, height) = module.usual();
+        // Not exactly above each other.
+        let step = 40.0 * (self.config.windows.len() % 8 + 1) as f32;
+        let place = Place {
+            x: step,
+            y: step,
+            width,
+            height,
+            full: false,
+            monitor: String::new(),
+        };
+        self.config.windows.insert(module.key(), place);
+        if module == Module::Radio(self.maximized.unwrap_or(usize::MAX)) {
+            self.maximized = None;
+        }
+        self.menu = None;
+        self.hint = None;
+        self.save();
+    }
+
+    pub fn put_back(&mut self, module: Module) {
+        self.config.windows.remove(&module.key());
+        if self.front == Some(module) {
+            self.touched(None);
+        }
+        self.save();
+    }
+
+    /// Opens the window again in another place.
+    pub fn place_window(&mut self, module: Module, full: bool, monitor: Option<String>) {
+        self.take_out(module);
+        if let Some(place) = self.config.windows.get_mut(&module.key()) {
+            place.full = full;
+            if let Some(monitor) = monitor {
+                place.monitor = monitor;
+            }
+        }
+        self.again.insert(module);
+        self.save();
+    }
+
+    /// Opens and closes windows until they are those in the settings.
+    pub fn arrange_windows(&mut self, cx: &mut Context<Self>) {
+        let wanted: Vec<Module> = self
+            .config
+            .windows
+            .keys()
+            .filter_map(|key| Module::from_key(key))
+            .filter(|m| self.exists(*m))
+            .collect();
+        let again = std::mem::take(&mut self.again);
+        let (mut closing, mut kept) = (Vec::new(), std::collections::HashMap::new());
+        for (module, opened) in self.windows.drain() {
+            match opened {
+                Opened::Window(handle) if !wanted.contains(&module) || again.contains(&module) => {
+                    closing.push(handle)
+                }
+                opened => {
+                    if matches!(opened, Opened::Soon) && again.contains(&module) {
+                        self.again.insert(module);
+                    }
+                    kept.insert(module, opened);
+                }
+            }
+        }
+        self.windows = kept;
+        for handle in closing {
+            // Fails if the window was closed by hand.
+            let _ = handle.update(cx, |_, window, _| window.remove_window());
+        }
+        for module in wanted {
+            if !self.windows.contains_key(&module) {
+                self.windows.insert(module, Opened::Soon);
+                self.open(module, cx);
+            }
+        }
+    }
+
+    fn open(&self, module: Module, cx: &mut Context<Self>) {
+        let place = self.config.windows[&module.key()].clone();
+        let bounds = Bounds {
+            origin: point(px(place.x), px(place.y)),
+            size: size(px(place.width), px(place.height)),
+        };
+        let display = cx.displays().into_iter().find(|d| {
+            d.uuid()
+                .is_ok_and(|id| !place.monitor.is_empty() && id.to_string() == place.monitor)
+        });
+        let options = WindowOptions {
+            window_bounds: Some(if place.full {
+                WindowBounds::Fullscreen(bounds)
+            } else {
+                WindowBounds::Windowed(bounds)
+            }),
+            display_id: display.map(|d| d.id()),
+            window_min_size: Some(size(px(240.0), px(160.0))),
+            titlebar: Some(TitlebarOptions {
+                title: Some(format!("{} - Perfect SDR", self.window_title(module)).into()),
+                ..Default::default()
+            }),
+            app_id: Some("perfect-sdr".into()),
+            ..Default::default()
+        };
+        let station = cx.entity();
+        let opening = cx.open_window(options, move |window, cx| {
+            cx.new(|cx| PartWindow::new(station, module, window, cx))
+        });
+        cx.spawn(async move |this, cx| {
+            let result = opening.await;
+            let _ = this.update(cx, |s, cx| {
+                match result {
+                    Ok(handle) => {
+                        s.windows.insert(module, Opened::Window(handle));
+                    }
+                    Err(e) => {
+                        s.windows.remove(&module);
+                        s.put_back(module);
+                        s.notice = Some((format!("Cannot open a window: {e}"), s.ticks));
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// The window that was clicked last has the menus. Those of another one close.
+    pub fn touched(&mut self, module: Option<Module>) {
+        if self.front != module {
+            self.front = module;
+            self.menu = None;
+            self.hint = None;
+            self.popup = None;
+        }
+    }
+
+    /// Runs something while sizes are those of another window.
+    pub fn within<T>(
+        &mut self,
+        inside: Inside,
+        window: &Window,
+        run: impl FnOnce(&mut Self) -> T,
+    ) -> T {
+        let area = window.viewport_size();
+        let area = (f32::from(area.width), f32::from(area.height));
+        let main = std::mem::replace(&mut self.window, area);
+        self.inside = Some(inside);
+        let result = run(self);
+        self.inside = None;
+        self.window = main;
+        result
+    }
+
+    /// Width or height a part has in its own window.
+    pub fn extent_inside(&self, part: Part) -> Option<f32> {
+        let inside = self.inside.filter(|i| Module::at(part) == Some(i.module))?;
+        let (w, h) = self.window;
+        let h = if inside.bare { h } else { h - BAR };
+        Some(match part {
+            Part::Receivers | Part::Map | Part::ContactMap => h,
+            // As large as they fit with what is below the picture.
+            Part::Picture => ((h - 250.0) / 0.775 + 24.0).clamp(320.0, w.max(320.0)),
+            Part::Card => ((h - 170.0) / 0.643 + 24.0).clamp(320.0, w.max(320.0)),
+            _ => w,
+        })
+    }
+
+    /// Notes where the window is, to open it there the next time.
+    fn note_window(&mut self, module: Module, window: &Window, cx: &App) {
+        // Its place was just changed, and the window is about to go there.
+        if self.again.contains(&module) {
+            return;
+        }
+        let full = window.is_fullscreen();
+        let monitor = window
+            .display(cx)
+            .and_then(|d| d.uuid().ok())
+            .map(|id| id.to_string());
+        let (WindowBounds::Windowed(b) | WindowBounds::Maximized(b) | WindowBounds::Fullscreen(b)) =
+            window.window_bounds();
+        let Some(place) = self.config.windows.get_mut(&module.key()) else {
+            return;
+        };
+        let mut new = place.clone();
+        new.full = full;
+        new.monitor = monitor.unwrap_or(new.monitor);
+        // X11 tells the size of the screen here, not the one to go back to.
+        if !full && b.size.width > px(0.0) {
+            (new.x, new.y) = (b.origin.x.into(), b.origin.y.into());
+            (new.width, new.height) = (b.size.width.into(), b.size.height.into());
+        }
+        if new != *place {
+            *place = new;
+            self.unsaved = true;
+        }
+    }
+
+    fn part_window(
+        &mut self,
+        inside: Inside,
+        focus: &FocusHandle,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let module = inside.module;
+        self.note_window(module, window, cx);
+        self.take_picture(Some(module));
+        let content = self.within(inside, window, |s| s.part_content(module, cx));
+        let menus = self.front == Some(module);
+        div()
+            .id("part window")
+            .track_focus(focus)
+            .capture_any_mouse_down(cx.listener(move |this, _: &MouseDownEvent, _, _| {
+                this.touched(Some(module));
+            }))
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+                let menu = this.menu.is_some() || this.hint.is_some();
+                if menu || !screen_key(event, window) {
+                    this.key(event, cx);
+                }
+            }))
+            .on_mouse_move(
+                cx.listener(move |this, event: &MouseMoveEvent, window, cx| {
+                    this.within(inside, window, |s| s.moved(event, cx));
+                }),
+            )
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, _: &MouseUpEvent, _, _| this.released()),
+            )
+            .relative()
+            .size_full()
+            .flex()
+            .flex_col()
+            .overflow_hidden()
+            .bg(rgb(PANEL))
+            .text_color(rgb(TEXT))
+            .font_family(FONT)
+            .text_size(px(13.0))
+            .line_height(px(18.0))
+            .when(!inside.bare, |d| {
+                d.child(self.window_bar(module, window.is_fullscreen(), cx))
+            })
+            .child(
+                row()
+                    .items_stretch()
+                    .justify_center()
+                    .flex_1()
+                    .min_h_0()
+                    .child(content),
+            )
+            .children(
+                self.menu
+                    .filter(|_| menus)
+                    .map(|menu| self.context_menu(menu, window, cx)),
+            )
+            .children(
+                self.hint
+                    .filter(|_| menus)
+                    .map(|hint| self.explanation(hint, window, cx)),
+            )
+            .into_any_element()
+    }
+
+    fn part_content(&mut self, module: Module, cx: &mut Context<Self>) -> AnyElement {
+        match module {
+            Module::Radio(device) => match self.radio(device) {
+                Some(radio) => self.pane(radio, true, cx).into_any_element(),
+                None => dim("Not connected").into_any_element(),
+            },
+            Module::Controls => self.controls(cx).into_any_element(),
+            Module::Receivers => self.table(cx).flex_1().into_any_element(),
+            Module::Memories => self.memory_list(cx).into_any_element(),
+            Module::Map => self.live_map(cx).flex_1().min_w_0().into_any_element(),
+            Module::Frequencies => self.frequencies(cx).into_any_element(),
+            Module::Passes => self.selected_pass(cx).into_any_element(),
+            Module::Picture => self.sstv(cx).into_any_element(),
+            Module::Transmit => self.transmit(cx).into_any_element(),
+            Module::Card => {
+                let width = px(self.extent(Part::Card));
+                let card = self.contact_card(cx);
+                column().w(width).child(card).into_any_element()
+            }
+            Module::ContactMap => self.contact_map(cx).flex_1().min_w_0().into_any_element(),
+        }
+    }
+
+    fn window_bar(&self, module: Module, full: bool, cx: &mut Context<Self>) -> Div {
+        row()
+            .flex_none()
+            .h(px(BAR))
+            .gap(px(5.0))
+            .px(px(6.0))
+            .bg(rgb(HEAD))
+            .whitespace_nowrap()
+            .overflow_hidden()
+            .child(bold(self.window_title(module)).pl(px(4.0)))
+            .child(
+                div().flex_1().min_w_0().truncate().pl(px(8.0)).children(
+                    self.notice
+                        .as_ref()
+                        .map(|n| SharedString::from(n.0.clone())),
+                ),
+            )
+            .child(
+                button(
+                    "full",
+                    if full {
+                        "Leave full screen"
+                    } else {
+                        "Full screen"
+                    },
+                    false,
+                )
+                .h(px(23.0))
+                .on_click(|_, window, _| window.toggle_fullscreen()),
+            )
+            .child(
+                button("back", "Put back", false)
+                    .h(px(23.0))
+                    .on_click(Self::act(cx, move |s| s.put_back(module))),
+            )
+    }
+
+    /// The small button on a part that gives it its own window. The window itself has "Put back" instead.
+    pub fn out_button(&self, module: Module, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
+        self.inside.is_none().then(|| {
+            div()
+                .id(SharedString::from(format!("out {}", module.key())))
+                .flex()
+                .flex_none()
+                .items_center()
+                .justify_center()
+                .w(px(24.0))
+                .h(px(20.0))
+                .rounded(px(2.0))
+                .cursor_pointer()
+                .bg(rgb(BUTTON))
+                .hover(|d| d.bg(rgb(0x4a4a4a)))
+                .child(icon("own", 14.0, TEXT))
+                .on_click(Self::act(cx, move |s| s.take_out(module)))
+        })
+    }
+
+    /// What is left in a screen when its part is somewhere else.
+    pub fn away(&self, modules: Vec<Module>, cx: &mut Context<Self>) -> Div {
+        column()
+            .flex_1()
+            .min_w_0()
+            .min_h_0()
+            .items_center()
+            .justify_center()
+            .gap(px(10.0))
+            .bg(rgb(PANEL))
+            .child(dim("Shown in another window"))
+            .child(
+                button("put back", "Put back", false).on_click(Self::act(cx, move |s| {
+                    modules.iter().for_each(|m| s.put_back(*m))
+                })),
+            )
+    }
+
+    /// The parts that can have a window right now, those of the present screen first.
+    pub fn modules(&self) -> Vec<Module> {
+        let radios = self.radios.iter().map(|r| Module::Radio(r.device));
+        let own = Module::of(self.screen);
+        let others = Module::BOXES.into_iter().filter(|m| !own.contains(m));
+        radios.chain(own.iter().copied()).chain(others).collect()
+    }
+
+    /// The tab "Windows": a button for each part of the screen.
+    pub fn windows_ribbon(&self, cx: &mut Context<Self>) -> Vec<Stateful<Div>> {
+        let own = Module::of(self.screen);
+        let buttons: Vec<_> = self
+            .modules()
+            .into_iter()
+            .filter(|m| own.contains(m) || matches!(m, Module::Radio(_)))
+            .map(|m| {
+                let color = match m {
+                    Module::Radio(device) => self.radio(device).map_or(TEXT, |r| r.color),
+                    _ => TEXT,
+                };
+                let out = self.is_out(m);
+                self.large(
+                    m.key(),
+                    icon(m.icon(), 21.0, color).into_any_element(),
+                    self.window_title(m),
+                    out,
+                )
+                .on_click(Self::act(cx, move |s| {
+                    if out { s.put_back(m) } else { s.take_out(m) }
+                }))
+            })
+            .collect();
+        let all = self.large(
+            "all back",
+            icon("grid", 21.0, TEXT).into_any_element(),
+            "Put all back",
+            false,
+        );
+        let all = all.on_click(Self::act(cx, |s| {
+            for module in s.modules() {
+                s.put_back(module);
+            }
+        }));
+        let full = self.large(
+            "main full",
+            icon("full", 21.0, TEXT).into_any_element(),
+            "Full screen",
+            false,
+        );
+        let full = full.on_click(|_, window, _| window.toggle_fullscreen());
+        let line =
+            |buttons: Vec<Stateful<Div>>| row().items_stretch().gap(px(2.0)).children(buttons);
+        vec![
+            self.group("In its own window", line(buttons), cx),
+            self.group("All windows", line(vec![all]), cx),
+            self.group("This window, F11", line(vec![full]), cx),
+        ]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names_are_found_again() {
+        let radios = (0..DEVICES.len()).map(Module::Radio);
+        for module in Module::BOXES.into_iter().chain(radios) {
+            assert_eq!(Module::from_key(&module.key()), Some(module));
+        }
+        assert_eq!(Module::from_key("radio 99"), None);
+        assert_eq!(Module::from_key("radio"), None);
+        let all = Screen::ALL.into_iter().flat_map(Module::of);
+        assert_eq!(all.count(), Module::BOXES.len());
+    }
+}

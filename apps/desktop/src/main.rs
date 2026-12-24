@@ -21,6 +21,7 @@ mod scope;
 mod screen;
 mod station;
 mod theme;
+mod windows;
 
 use std::borrow::Cow;
 
@@ -104,8 +105,18 @@ fn main() {
                     )
                 })
             });
-            cx.spawn(async move |_| {
-                if let Err(e) = opened.await {
+            cx.spawn(async move |cx| match opened.await {
+                // The windows of single parts go with the main one.
+                Ok(main) => cx.update(|cx| {
+                    let main = main.window_id();
+                    cx.on_window_closed(move |cx, id| {
+                        if id == main {
+                            cx.quit();
+                        }
+                    })
+                    .detach();
+                }),
+                Err(e) => {
                     eprintln!("cannot open a window: {e}");
                     std::process::exit(1);
                 }

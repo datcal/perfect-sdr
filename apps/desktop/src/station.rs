@@ -26,7 +26,10 @@ use crate::orbit;
 use crate::sample;
 use crate::scope::{Mark, Palette, ROW_TIME, Scope};
 use crate::theme::RADIOS;
+use crate::windows::{Inside, Module, Opened};
 
+/// GPUI counts one notch of a wheel as several lines of text.
+pub const LINES_PER_NOTCH: f32 = if cfg!(target_os = "linux") { 3.0 } else { 1.0 };
 pub const MAX_RECEIVERS: usize = 8;
 /// The navigator shows this many times the part of the band that is above it.
 pub const AROUND: f64 = 7.0;
@@ -538,8 +541,21 @@ pub struct Station {
     /// Where things are on the screen, noted while drawing.
     pub places: Rc<RefCell<HashMap<Place, Bounds<Pixels>>>>,
     dragging: Option<Drag>,
-    /// Size of the window.
+    /// Size of the window, of the main one unless another is being drawn.
     pub window: (f32, f32),
+    /// The other windows that are open, and those to be opened once more.
+    pub windows: HashMap<Module, Opened>,
+    pub again: HashSet<Module>,
+    /// Name and place of the monitors, looked up when another program asks something.
+    pub monitors: Vec<(String, Bounds<Pixels>)>,
+    /// The window that is being drawn and the one clicked last, if it is not the main one.
+    pub inside: Option<Inside>,
+    pub front: Option<Module>,
+    /// Something changed that is saved a little later.
+    pub unsaved: bool,
+    /// A picture of this window is wanted.
+    #[cfg(target_os = "linux")]
+    pub picture: Option<(Option<Module>, gpui_renderer_wgpu::Trigger)>,
     scroll: f32,
     pub ticks: u64,
     pub focus: FocusHandle,
@@ -698,6 +714,14 @@ impl Station {
             places: Rc::default(),
             dragging: None,
             window: (1440.0, 900.0),
+            windows: HashMap::new(),
+            again: HashSet::new(),
+            monitors: Vec::new(),
+            inside: None,
+            front: None,
+            unsaved: false,
+            #[cfg(target_os = "linux")]
+            picture: None,
             scroll: 0.0,
             ticks: 0,
             focus,
@@ -777,11 +801,26 @@ impl Station {
             self.notice = None;
         }
         self.advance_passes();
+        self.arrange_windows(cx);
+        if self.unsaved && self.ticks.is_multiple_of(40) {
+            self.unsaved = false;
+            self.save();
+        }
         if self.dialog == Some(Dialog::Radios) && self.ticks.is_multiple_of(40) {
             self.look_for_sticks();
         }
         if self.ticks.is_multiple_of(2) {
             cx.notify();
+        }
+    }
+
+    /// Takes the picture that was asked for while this window is drawn.
+    pub fn take_picture(&mut self, _window: Option<Module>) {
+        #[cfg(target_os = "linux")]
+        if self.picture.as_ref().is_some_and(|p| p.0 == _window)
+            && let Some((_, trigger)) = self.picture.take()
+        {
+            trigger.capture_next_frame();
         }
     }
 
@@ -1387,14 +1426,16 @@ impl Station {
 
     /// Radios on the screen and in how many columns.
     pub fn arrangement(&self) -> (Vec<&Radio>, usize) {
+        let here = |r: &&Radio| !self.is_out(Module::Radio(r.device));
         if self.screen != Screen::Receive {
-            return (self.current().into_iter().collect(), 1);
+            return (self.current().into_iter().filter(here).collect(), 1);
         }
         let shown: Vec<&Radio> = match (self.maximized, self.layout) {
             (Some(device), _) => self.radio(device).into_iter().collect(),
             (None, Layout::One) => self.current().into_iter().collect(),
             _ => self.radios.iter().collect(),
         };
+        let shown: Vec<&Radio> = shown.into_iter().filter(here).collect();
         let columns = match self.layout {
             Layout::SideBySide => shown.len().max(1),
             Layout::Grid if shown.len() > 1 => 2,
@@ -1659,8 +1700,6 @@ impl Station {
     }
 
     pub fn scroll_steps(&mut self, delta: &ScrollDelta) -> f64 {
-        // GPUI counts one notch of a wheel as several lines of text.
-        const LINES_PER_NOTCH: f32 = if cfg!(target_os = "linux") { 3.0 } else { 1.0 };
         self.scroll += match delta {
             ScrollDelta::Lines(lines) => (lines.y + lines.x) / LINES_PER_NOTCH,
             ScrollDelta::Pixels(pixels) => f32::from(pixels.y + pixels.x) / 30.0,
@@ -1741,7 +1780,8 @@ impl Station {
             return;
         }
         // Digits are only typed where they can be seen.
-        let typing = self.screen == Screen::Receive && self.is_on("Controls");
+        let typing = self.is_out(Module::Controls)
+            || (self.screen == Screen::Receive && self.is_on("Controls"));
         match key.key.as_str() {
             "up" => self.nudge(1.0),
             "down" => self.nudge(-1.0),

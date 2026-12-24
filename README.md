@@ -24,6 +24,27 @@ For a stick on another computer, the other end is `rtl_tcp` from the rtl-sdr pac
 Without an address the app starts with sample radios that make up their signals. Radios in the Home tab lists the sticks
 that are plugged in and takes addresses, which are remembered. `--mute` starts without sound.
 
+### Parts in windows of their own
+
+Every part, for example a waterfall, the satellite map or the receivers, can be taken out of the main window: with the
+small button in its head, or in the tab Windows. F11 or Full screen fills the monitor the window is on, Escape goes back.
+Put back, or closing the window, returns the part to its screen. Windows are opened again at the next start.
+
+### Control by Claude and other assistants (MCP)
+
+Settings, Control, Control through MCP starts a [Model Context Protocol](https://modelcontextprotocol.io) server at
+`http://127.0.0.1:7373/mcp`; `--mcp` does the same for one run and `--mcp=PORT` on another port. It is off by default.
+In this folder Claude Code finds it by itself (`.mcp.json`), elsewhere:
+
+```bash
+claude mcp add --transport http perfect-sdr http://127.0.0.1:7373/mcp
+```
+
+An assistant can read the state, use radios, receivers, screens, switches and options, measure and record the sound of
+each side, and take pictures of the window (Linux only so far). For everything else it can click and type in the window.
+There is no password: any program on this computer can connect while it is on, but no other computer and no web page.
+"Allow transmitting" can only be switched on by hand.
+
 | Action | How |
 |---|---|
 | Tune | Click in the spectrum or waterfall |
@@ -61,7 +82,9 @@ The desktop app has one full screen per job: Receive, Satellites, SSTV, Logbook,
 the radios keep playing when the screen changes. In `apps/desktop/src`, `station.rs` holds the state and what the controls
 do. `screen.rs` draws the window and puts the screens together from `ribbon.rs`, `controls.rs`, `satellites.rs`,
 `logbook.rs`, `panels.rs` and `dialogs.rs`, with the movable borders from `borders.rs`. `scope.rs` is the spectrum with its waterfall, `draw.rs` holds the drawing tools
-and the world map, and `sample.rs` and `orbit.rs` make up signals and satellite passes.
+and the world map, and `sample.rs` and `orbit.rs` make up signals and satellite passes. `windows.rs` gives parts their own
+windows. `mcp.rs` is the server for other programs and `commands.rs` what they can do; a test there checks that every
+switch and option is known.
 
 `crates` holds what all apps share and knows nothing about the interface. `apps` holds one folder per app.
 
@@ -107,9 +130,11 @@ The font Roboto in `apps/desktop/assets/fonts` is under the Apache License 2.0.
 The world map `apps/desktop/assets/land.txt` comes from [Natural Earth](https://www.naturalearthdata.com) (public domain)
 through world-atlas, see `land.LICENSE.txt` beside it.
 
+`vendor` has changed copies of two parts of GPUI, Apache License 2.0; `CHANGES.md` in each folder says what and why.
+
 Libraries that are only available under the GPL, LGPL or AGPL are not used, because their terms conflict with those of the
 App Store. This includes `librtlsdr`, so `crates/source/src/rtl_usb` is a driver of its own on top of `nusb` (MIT or Apache-2.0).
-Its files `chip.rs` and `r82xx.rs` are adapted from [rtlsdr-nusb](https://github.com/bastibl/rtlsdr-nusb), which is based
+The files `chip.rs` and `r82xx.rs` are adapted from [rtlsdr-nusb](https://github.com/bastibl/rtlsdr-nusb), which is based
 on [webrtlsdr](https://github.com/jtarrio/webrtlsdr) and Google's Radio Receiver, and stay under the
 [Apache License 2.0](LICENSES/Apache-2.0.txt). `fc0012.rs` was written for this project. Drivers with a permissive license
 whose own text says that they are ported from or match `librtlsdr` were not used.

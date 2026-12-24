@@ -505,8 +505,8 @@ impl Scope {
         Some((level, level - self.noise?))
     }
 
-    /// The strongest signals with frequency, level and distance to the noise, the strongest first. Everything until
-    /// halfway down to the noise belongs to one signal.
+    /// The strongest signals with frequency, level and distance to the noise, the strongest first. What
+    /// lies around one and is not close to the noise belongs to it.
     pub fn peaks(&self, count: usize) -> Vec<(f64, f32, f32)> {
         let Some(noise) = self.noise else {
             return Vec::new();
@@ -522,7 +522,7 @@ impl Scope {
                 break;
             };
             peaks.push((low + (at as f64 + 0.5) * step, noise + above, above));
-            let taken = |level: &f32| *level > above / 2.0;
+            let taken = |level: &f32| *level > above * 0.3;
             let start = free[..at]
                 .iter()
                 .rposition(|l| !taken(l))
@@ -706,7 +706,7 @@ impl Scope {
             }
         }
         if let Some(old) = self.trace_image.take() {
-            let _ = pen.window.drop_image(old);
+            pen.cx.drop_image(old, Some(pen.window));
         }
         if look.persistence && !self.traces.is_empty() {
             let size_of = (columns as u32 / 2, spectrum as u32 / 2);
@@ -751,7 +751,7 @@ impl Scope {
             sliders: (floor - self.colors.0, reach / self.colors.1),
         };
         if !look.relief {
-            self.draw_tiles(view, (h - below).max(0.0) as u64, pen.window);
+            self.draw_tiles(view, (h - below).max(0.0) as u64, pen.window, pen.cx);
         }
         let area = Bounds {
             origin: point(px(left + GUTTER), px(top + below)),
@@ -760,7 +760,7 @@ impl Scope {
         if look.relief {
             let height = (h - below).max(0.0) as u32;
             if height > 40 {
-                let image = self.draw_relief(view, height, pen.window);
+                let image = self.draw_relief(view, height, pen.window, pen.cx);
                 let place = Bounds {
                     origin: area.origin,
                     size: size(px(columns as f32), px(height as f32)),
@@ -965,7 +965,7 @@ impl Scope {
     }
 
     /// Brings the images up to date for the newest `height` rows.
-    fn draw_tiles(&mut self, view: View, height: u64, window: &mut Window) {
+    fn draw_tiles(&mut self, view: View, height: u64, window: &mut Window, cx: &mut App) {
         let mut old = Vec::new();
         if self.view != Some(view) {
             old.append(&mut self.tiles);
@@ -994,7 +994,7 @@ impl Scope {
         old.append(&mut self.tiles);
         self.tiles = tiles;
         for tile in old {
-            let _ = window.drop_image(tile.image);
+            cx.drop_image(tile.image, Some(window));
         }
     }
 
@@ -1027,7 +1027,13 @@ impl Scope {
     }
 
     /// The waterfall as a landscape: the newest row in front, strong signals as hills.
-    fn draw_relief(&mut self, view: View, height: u32, window: &mut Window) -> Arc<RenderImage> {
+    fn draw_relief(
+        &mut self,
+        view: View,
+        height: u32,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Arc<RenderImage> {
         if let Some((count, h, old, image)) = &self.relief_image
             && (*count, *h, *old) == (self.count, height, view)
         {
@@ -1082,7 +1088,7 @@ impl Scope {
             self.relief_image
                 .replace((self.count, height, view, image.clone()))
         {
-            let _ = window.drop_image(old);
+            cx.drop_image(old, Some(window));
         }
         image
     }

@@ -34,6 +34,36 @@ impl Default for Remembered {
     }
 }
 
+/// A window of its own for a part of the app.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Place {
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub height: f32,
+    pub full: bool,
+    /// Identifies the monitor, empty if unknown.
+    pub monitor: String,
+}
+
+impl Place {
+    fn parse(text: &str) -> Option<Self> {
+        let words: Vec<&str> = text.split_whitespace().collect();
+        let number = |i: usize, least: f32| {
+            let n = words.get(i)?.parse::<f32>().ok()?;
+            (least..=20_000.0).contains(&n).then_some(n)
+        };
+        Some(Self {
+            x: number(0, -20_000.0)?,
+            y: number(1, -20_000.0)?,
+            width: number(2, 100.0)?,
+            height: number(3, 100.0)?,
+            full: words.get(4) == Some(&"full"),
+            monitor: words.get(5).unwrap_or(&"").to_string(),
+        })
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Config {
     /// `radio.NUMBER.NAME` in the file, the first one without `radio.1.`.
@@ -48,6 +78,8 @@ pub struct Config {
     pub sizes: BTreeMap<String, f32>,
     /// How spectrum and waterfall look, where it was changed; `view.NAME` in the file.
     pub view: BTreeMap<String, String>,
+    /// The parts that have a window of their own; `window.NAME` in the file.
+    pub windows: BTreeMap<String, Place>,
 }
 
 impl Default for Config {
@@ -61,6 +93,7 @@ impl Default for Config {
             mcp: false,
             sizes: BTreeMap::new(),
             view: BTreeMap::new(),
+            windows: BTreeMap::new(),
         }
     }
 }
@@ -164,6 +197,13 @@ fn format(c: &Config) -> String {
     for (name, value) in &c.view {
         text += &format!("view.{name} = {value}\n");
     }
+    for (name, p) in &c.windows {
+        let state = if p.full { "full" } else { "normal" };
+        text += &format!(
+            "window.{name} = {} {} {} {} {state} {}\n",
+            p.x, p.y, p.width, p.height, p.monitor
+        );
+    }
     text
 }
 
@@ -214,6 +254,9 @@ fn parse(text: &str) -> Config {
                     c.sizes.extend(size.map(|s| (name.to_string(), s as f32)));
                 } else if let Some(name) = name.strip_prefix("view.") {
                     c.view.insert(name.to_string(), value.to_string());
+                } else if let Some(name) = name.strip_prefix("window.") {
+                    let place = Place::parse(value);
+                    c.windows.extend(place.map(|p| (name.to_string(), p)));
                 }
             }
         }
@@ -246,10 +289,23 @@ mod tests {
             mcp: true,
             sizes: BTreeMap::from([("pass map".into(), 301.5)]),
             view: BTreeMap::from([("Style".into(), "Filled".into())]),
+            windows: BTreeMap::from([(
+                "radio 2".into(),
+                Place {
+                    x: -1920.0,
+                    y: 0.0,
+                    width: 1100.0,
+                    height: 640.5,
+                    full: true,
+                    monitor: "abc-1".into(),
+                },
+            )]),
         };
         assert_eq!(parse(&format(&config)), config);
         assert_eq!(
-            parse("frequency = 9e99\nvolume = NaN\nhelp = perhaps\nsize.map = -3\nnonsense"),
+            parse(
+                "frequency = 9e99\nvolume = NaN\nhelp = perhaps\nsize.map = -3\nwindow.map = 1 2 3\nnonsense"
+            ),
             Config::default()
         );
         assert_eq!(

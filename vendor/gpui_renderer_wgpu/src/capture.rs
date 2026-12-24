@@ -17,11 +17,21 @@ type Reply = Sender<Result<Picture, String>>;
 
 static REQUEST: Mutex<Option<Reply>> = Mutex::new(None);
 
-/// Asks for a picture of the next frame that is drawn. It never comes if the window is hidden and draws nothing.
-pub fn capture_next_frame() -> Receiver<Result<Picture, String>> {
+/// Takes the picture for the receiver it came with.
+pub struct Trigger(Reply);
+
+impl Trigger {
+    /// Asks for a picture of the next frame that is drawn. Call it while the wanted window renders, because the
+    /// next frame of any window is taken.
+    pub fn capture_next_frame(self) {
+        *REQUEST.lock() = Some(self.0);
+    }
+}
+
+/// The picture never comes if the window is hidden and draws nothing.
+pub fn picture() -> (Trigger, Receiver<Result<Picture, String>>) {
     let (reply, picture) = channel();
-    *REQUEST.lock() = Some(reply);
-    picture
+    (Trigger(reply), picture)
 }
 
 pub(crate) fn requested() -> Option<Reply> {

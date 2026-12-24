@@ -2,7 +2,7 @@
 
 //! Receives without an interface: writes the audio to a WAV file and prints what it sees.
 //!
-//! cargo run --release -p perfect-sdr-engine --example record -- sdrbox.local:1234 100.0 wfm 10 out.wav [gain step]
+//! cargo run --release -p perfect-sdr-engine --example record -- radio.local:1234 100.0 wfm 10 out.wav [gain step]
 
 use std::time::{Duration, Instant};
 

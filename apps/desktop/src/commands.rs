@@ -6,8 +6,9 @@
 //! `input`, which clicks and types in the window like a hand, so nothing in the app is out of reach.
 
 use gpui::{
-    App, Keystroke, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels,
-    PlatformInput, Point, ScrollDelta, ScrollEvent, WeakEntity, Window, point, px,
+    AnyWindowHandle, App, Keystroke, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent,
+    MouseUpEvent, Pixels, PlatformInput, Point, ScrollDelta, ScrollEvent, WeakEntity, Window,
+    point, px,
 };
 use perfect_sdr_engine::{Recording, usb};
 use serde_json::{Map, Value, json};
@@ -16,6 +17,7 @@ use crate::dialogs::PAGES;
 use crate::orbit::{self, SATELLITES};
 use crate::ribbon;
 use crate::station::*;
+use crate::windows::{Module, Opened, monitors};
 
 pub type Arguments = Map<String, Value>;
 
@@ -57,7 +59,13 @@ const fn tool(
     }
 }
 
-pub const TOOLS: [Tool; 11] = [
+const WINDOW: (&str, &str, &str) = (
+    "window",
+    "string",
+    "Part with its own window, see window. Default: main",
+);
+
+pub const TOOLS: [Tool; 12] = [
     tool(
         "state",
         true,
@@ -147,6 +155,29 @@ pub const TOOLS: [Tool; 11] = [
         ],
     ),
     tool(
+        "window",
+        false,
+        "Gives a part of the app its own window, for example a waterfall on a second monitor, puts it back, or fills \
+         the screen. The parts and monitors are in state with all=true.",
+        &[
+            (
+                "window",
+                "string",
+                "Name of the part, such as 'radio 0' or 'satellite map', or main",
+            ),
+            (
+                "action",
+                "string",
+                "out, back, full (fills the monitor) or normal",
+            ),
+            (
+                "monitor",
+                "integer",
+                "For out and full: number of the monitor. Not for main",
+            ),
+        ],
+    ),
+    tool(
         "signals",
         true,
         "The strongest signals a radio receives right now: frequency, level and distance to the noise in dB.",
@@ -172,8 +203,8 @@ pub const TOOLS: [Tool; 11] = [
     tool(
         "screenshot",
         true,
-        "A picture of the window. Positions in it are those that input takes. The window must be visible.",
-        &[],
+        "A picture of a window. Positions in it are those that input takes. The window must be visible.",
+        &[WINDOW],
     ),
     tool(
         "input",
@@ -185,6 +216,7 @@ pub const TOOLS: [Tool; 11] = [
                 "string",
                 "click, double_click, right_click, drag, scroll, move, key or type",
             ),
+            WINDOW,
             ("x", "number", "Position from the left"),
             ("y", "number", "Position from the top"),
             ("to_x", "number", "End of a drag"),
@@ -352,26 +384,52 @@ pub fn run(
     let given = Given(arguments);
     let gone = |_| "The window is closed".to_string();
 
+    let (module, target) = match tool {
+        "screenshot" | "input" | "window" => target(station, tool, &given, window, cx)?,
+        _ => (None, window.window_handle()),
+    };
+
     #[cfg(target_os = "linux")]
     if tool == "screenshot" {
-        let size = window.viewport_size();
-        let picture = gpui_renderer_wgpu::capture_next_frame();
-        window.refresh();
+        let (trigger, picture) = gpui_renderer_wgpu::picture();
+        station
+            .update(cx, |s, _| s.picture = Some((module, trigger)))
+            .map_err(gone)?;
+        let size = in_window(target, window, cx, |window, _| {
+            window.refresh();
+            window.viewport_size()
+        })?;
         return Ok(Outcome::Picture {
             picture,
             size: (f32::from(size.width) as u32, f32::from(size.height) as u32),
         });
     }
+    let monitors = monitors(cx);
 
     station
         .update(cx, |s, _| {
             s.remote = true;
+            s.monitors = monitors;
             s.notice = None;
         })
         .map_err(gone)?;
     // Clicks reach the station through the window, so it must not be in use here.
     let result = if tool == "input" {
-        input(&given, window, cx).map(|()| Value::Null)
+        in_window(target, window, cx, |window, cx| input(&given, window, cx))
+            .flatten()
+            .map(|()| Value::Null)
+    } else if tool == "window" && module.is_none() {
+        let full = match given.text("action")?.as_deref() {
+            Some("full") => Ok(true),
+            Some("normal") => Ok(false),
+            _ => Err("main can only be full or normal".into()),
+        };
+        full.map(|full| {
+            if window.is_fullscreen() != full {
+                window.toggle_fullscreen();
+            }
+            Value::Null
+        })
     } else {
         station
             .update(cx, |s, cx| {
@@ -398,6 +456,44 @@ pub fn run(
             result.map(|value| Outcome::Done(if value.is_null() { s.summary() } else { value }))
         })
         .map_err(gone)?
+}
+
+/// Runs something with one of the windows, which may be the one that is in use already.
+fn in_window<T>(
+    target: AnyWindowHandle,
+    window: &mut Window,
+    cx: &mut App,
+    run: impl FnOnce(&mut Window, &mut App) -> T,
+) -> Result<T, String> {
+    if target == window.window_handle() {
+        return Ok(run(window, cx));
+    }
+    target
+        .update(cx, |_, window, cx| run(window, cx))
+        .map_err(|_| "The window is closed".into())
+}
+
+/// The part and the window that are meant by the argument `window`.
+fn target(
+    station: &WeakEntity<Station>,
+    tool: &str,
+    given: &Given,
+    window: &Window,
+    cx: &App,
+) -> Result<(Option<Module>, AnyWindowHandle), String> {
+    let main = (None, window.window_handle());
+    let Some(name) = given.text("window")?.filter(|n| n != "main") else {
+        return Ok(main);
+    };
+    let station = station.upgrade().ok_or("The window is closed")?;
+    let station = station.read(cx);
+    let all = station.modules().into_iter().map(|m| (m, m.key()));
+    let module = find("window", &name, all, |m| m.1.as_str())?.0;
+    match station.windows.get(&module) {
+        Some(Opened::Window(handle)) => Ok((Some(module), (*handle).into())),
+        _ if tool == "window" => Ok((Some(module), main.1)),
+        _ => Err(format!("{name} has no window of its own yet")),
+    }
 }
 
 /// A click, a drag, a turn of the wheel or a key.
@@ -479,7 +575,7 @@ fn input(given: &Given, window: &mut Window, cx: &mut App) -> Result<(), String>
                 go(at, None),
                 PlatformInput::Scroll(ScrollEvent {
                     position: at,
-                    delta: ScrollDelta::Lines(point(0.0, steps as f32)),
+                    delta: ScrollDelta::Lines(point(0.0, steps as f32 * LINES_PER_NOTCH)),
                     modifiers,
                     touch_phase: Default::default(),
                     source: Default::default(),
@@ -488,7 +584,13 @@ fn input(given: &Given, window: &mut Window, cx: &mut App) -> Result<(), String>
         }
         "key" => {
             let name = given.text("text")?.ok_or("key needs text")?;
-            let key = Keystroke::parse(&name).map_err(|_| "There is no such key")?;
+            let system = if cfg!(target_os = "macos") {
+                gpui::OperatingSystem::Mac
+            } else {
+                gpui::OperatingSystem::Linux
+            };
+            let key =
+                Keystroke::parse_with_os(&name, system).map_err(|_| "There is no such key")?;
             window.dispatch_keystroke(key, cx);
             return Ok(());
         }
@@ -541,6 +643,7 @@ impl Station {
                 }
             }
             "show" => self.show_command(given)?,
+            "window" => self.window_command(given)?,
             "satellite" => {
                 if let Some(name) = given.text("satellite")? {
                     let all = SATELLITES.iter().enumerate();
@@ -827,6 +930,37 @@ impl Station {
         Ok(())
     }
 
+    fn window_command(&mut self, given: &Given) -> Result<(), String> {
+        let name = given.text("window")?.ok_or("window needs a window")?;
+        let module = Module::from_key(&name.to_lowercase())
+            .filter(|m| self.exists(*m))
+            .ok_or("There is no such part")?;
+        let monitor = match given.whole("monitor")? {
+            Some(number) => {
+                let all = self.monitors.len();
+                let found = number.checked_sub(1).and_then(|n| self.monitors.get(n));
+                Some(found.ok_or(format!("There are {all} monitors"))?.0.clone())
+            }
+            None => None,
+        };
+        let full = self
+            .config
+            .windows
+            .get(&module.key())
+            .is_some_and(|p| p.full);
+        match given.text("action")?.as_deref() {
+            Some("out") if monitor.is_some() => self.place_window(module, full, monitor),
+            Some("out") => self.take_out(module),
+            Some("back") => self.put_back(module),
+            Some("full") if full && monitor.is_none() => {}
+            Some("full") => self.place_window(module, true, monitor),
+            Some("normal") if !full => {}
+            Some("normal") => self.place_window(module, false, None),
+            _ => return Err("action must be out, back, full or normal".into()),
+        }
+        Ok(())
+    }
+
     /// What changes most: radios, receivers and what is on the screen.
     fn summary(&self) -> Value {
         let radios: Vec<Value> = self
@@ -881,6 +1015,7 @@ impl Station {
             }),
             "layout": layout,
             "maximized": self.maximized,
+            "own_windows": self.config.windows.keys().collect::<Vec<_>>(),
             "transmitting": self.transmitting,
             "message": self.notice.as_ref().map(|n| n.0.as_str()),
             "sound": self.audio_error.as_deref().unwrap_or("ok"),
@@ -947,7 +1082,34 @@ impl Station {
                 })
             })
             .collect();
+        let parts: Vec<Value> = self
+            .modules()
+            .into_iter()
+            .map(|m| {
+                let place = self.config.windows.get(&m.key());
+                let monitor = place.and_then(|p| {
+                    let found = self.monitors.iter().position(|o| o.0 == p.monitor);
+                    found.map(|i| i + 1)
+                });
+                json!({
+                    "window": m.key(), "title": self.window_title(m), "own": place.is_some(),
+                    "full": place.is_some_and(|p| p.full), "monitor": monitor,
+                })
+            })
+            .collect();
+        let monitors: Vec<Value> = self
+            .monitors
+            .iter()
+            .enumerate()
+            .map(|(i, (_, b))| {
+                let [x, y, w, h] =
+                    [b.origin.x, b.origin.y, b.size.width, b.size.height].map(f32::from);
+                json!({"monitor": i + 1, "x": x, "y": y, "width": w, "height": h})
+            })
+            .collect();
         json!({
+            "parts": parts,
+            "monitors": monitors,
             "switches": switches,
             "options": options,
             "sliders": sliders,
