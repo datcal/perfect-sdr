@@ -17,13 +17,50 @@ there is no code for it. Developed on Linux; iPad and iPhone are next.
 
 ## Download
 
-Every [release](https://github.com/datcal/perfect-sdr/releases) has these downloads. For a Mac, build it from the source.
+Every [release](https://github.com/datcal/perfect-sdr/releases) has these downloads. Which one is for you:
 
-- **Linux** (x86-64, Ubuntu 24.04 or newer): unpack it and start `bin/perfect-sdr`. To have it in the menu, copy it into your
-  home folder with `cp -r bin share ~/.local/`.
-- **Windows** (x86-64): unpack it and start `perfect-sdr.exe`. It is built and tested automatically, but was not tried with a
-  radio yet. Windows warns about it, because it is not signed. A stick on USB needs the WinUSB driver, for example from
-  [Zadig](https://zadig.akeo.ie).
+| System | File ending |
+|---|---|
+| Windows (x86-64) | `windows-x86_64.zip` |
+| Mac with an Apple chip (M1 or newer), macOS 14.2 or newer | `macos-aarch64.zip` |
+| Debian, Ubuntu, Linux Mint, Raspberry Pi OS | `.deb` |
+| Fedora | `.rpm` |
+| Any Linux with Flatpak | `.flatpak` |
+| Any other Linux, without installing | `.AppImage` |
+| Linux, only the files | `.tar.gz` |
+
+The Linux files exist for `x86_64` (usual PCs) and `aarch64` (64-bit ARM, such as a Raspberry Pi with a 64-bit system).
+They need Ubuntu 22.04, Debian 12, Raspberry Pi OS 12 or anything newer, and a graphics driver with Vulkan. The Mac and Linux
+files are started once automatically before a release, but only Linux on x86-64 was used with a radio so far.
+
+### Linux
+
+- `.deb`: `sudo apt install ./perfect-sdr-*.deb`. `.rpm`: `sudo dnf install ./perfect-sdr-*.rpm`.
+- `.flatpak`: `flatpak install ./perfect-sdr-*.flatpak`. The first time it also loads a runtime from Flathub.
+- `.AppImage`: allow it to run with `chmod +x perfect-sdr-*.AppImage`, then start it.
+- `.tar.gz`: unpack it and start `bin/perfect-sdr`. To have it in the menu, copy it into your home folder with
+  `cp -r bin share ~/.local/`.
+
+For a stick on USB, install the package `rtl-sdr` of your distribution too: its udev rules give access to the stick.
+The `.deb` and `.rpm` usually bring it along.
+
+### Mac
+
+Nobody has used the app on a real Mac yet, so please [report](https://github.com/datcal/perfect-sdr/issues) what you see.
+It is not signed with an Apple developer account, so macOS blocks it the first time:
+
+1. Unpack the download and move Perfect SDR into the Applications folder.
+2. Open it. macOS says that it cannot check the app. Click Done, not Move to Trash.
+3. Within an hour, open System Settings > Privacy & Security, scroll down to Security and click Open Anyway.
+4. Confirm with your password. From then on it opens like any other app.
+
+The steps are [from Apple](https://support.apple.com/guide/mac-help/mh40616/mac). A new version of Perfect SDR needs them again.
+For a radio in your network, macOS also asks whether the app may find devices on the local network: allow it.
+
+### Windows
+
+Unpack it and start `perfect-sdr.exe`. It was not tried with a radio yet. Windows warns about it, because it is not signed.
+A stick on USB needs the WinUSB driver, for example from [Zadig](https://zadig.akeo.ie).
 
 ## Run
 

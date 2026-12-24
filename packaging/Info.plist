@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- SPDX-License-Identifier: MPL-2.0. packaging/package.sh fills in the version. -->
+<plist version="1.0">
+<dict>
+	<key>CFBundleIdentifier</key>
+	<string>io.github.datcal.perfect-sdr</string>
+	<key>CFBundleName</key>
+	<string>Perfect SDR</string>
+	<key>CFBundleDisplayName</key>
+	<string>Perfect SDR</string>
+	<key>CFBundleExecutable</key>
+	<string>perfect-sdr</string>
+	<key>CFBundleIconFile</key>
+	<string>perfect-sdr</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleShortVersionString</key>
+	<string>@VERSION@</string>
+	<key>CFBundleVersion</key>
+	<string>@VERSION@</string>
+	<!-- The audio library, cpal 0.18, needs this version. -->
+	<key>LSMinimumSystemVersion</key>
+	<string>14.2</string>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.utilities</string>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Perfect SDR connects to radios on other computers in your network.</string>
+</dict>
+</plist>

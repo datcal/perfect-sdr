@@ -36,15 +36,20 @@ jobs:
     needs: version
     if: ${{ !cancelled() && (needs.version.outputs.released == 'true' || github.event_name == 'workflow_dispatch') }}
     runs-on: ${{ matrix.os }}
+    container: ${{ matrix.container }}
     timeout-minutes: 90
     permissions:
       contents: read
     strategy:
       fail-fast: false
       matrix:
+        # Standard runners only, as in ci.yml. The Linux downloads work on systems as old as the container or newer.
+        # Privileged, because flatpak checks the icons in a sandbox of its own.
         include:
-          - { platform: linux-x86_64, os: ubuntu-24.04 }
+          - { platform: linux-x86_64, os: ubuntu-24.04, container: { image: 'ubuntu:22.04', options: --privileged } }
+          - { platform: linux-aarch64, os: ubuntu-24.04-arm, container: { image: 'ubuntu:22.04', options: --privileged } }
           - { platform: windows-x86_64, os: windows-2025 }
+          - { platform: macos-aarch64, os: macos-15 }
     env:
       CARGO_INCREMENTAL: 0
       # The draft has a tag already. Tried by hand, there is none.
@@ -54,12 +59,17 @@ jobs:
         with:
           ref: ${{ needs.version.outputs.tag || github.sha }}
           persist-credentials: false
+      # The second line is for packaging/linux.sh.
       - name: Install system libraries
         if: runner.os == 'Linux'
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            build-essential ca-certificates pkg-config \
+            curl dpkg-dev flatpak librsvg2-common patchelf rpm squashfs-tools \
             libasound2-dev libfontconfig-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev
+          curl -fsSL --retry 3 https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
       - name: Install Rust
         shell: bash
         run: |
@@ -72,6 +82,25 @@ jobs:
       - name: Pack
         shell: bash
         run: packaging/package.sh "$VERSION" '${{ matrix.platform }}'
+      # Unpacked from the download, as on a Mac at home. The picture is only kept when tried by hand.
+      - name: Open the Mac app once
+        if: runner.os == 'macOS'
+        run: |
+          ditto -x -k dist/*.zip "$RUNNER_TEMP/try"
+          cd "$RUNNER_TEMP"/try/*
+          codesign --verify --strict "Perfect SDR.app"
+          open --stdout "$RUNNER_TEMP/app.log" --stderr "$RUNNER_TEMP/app.log" "Perfect SDR.app" --args --mute
+          sleep 20
+          screencapture -x "$RUNNER_TEMP/screen.png" || true
+          cat "$RUNNER_TEMP/app.log"
+          pgrep -x perfect-sdr
+          pkill -x perfect-sdr
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: runner.os == 'macOS' && github.event_name == 'workflow_dispatch' && !cancelled()
+        with:
+          name: macos-screen
+          path: ${{ runner.temp }}/screen.png
+          retention-days: 7
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.platform }}
@@ -79,9 +108,44 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  try-linux:
+    name: Try on ${{ matrix.platform }}
+    needs: build
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { platform: linux-x86_64, os: ubuntu-24.04 }
+          - { platform: linux-aarch64, os: ubuntu-24.04-arm }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ matrix.platform }}
+          path: dist
+      - name: Install what the test needs
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            dbus-daemon flatpak imagemagick libasound2t64 libfontconfig1 libwayland-client0 libxcb1 mesa-vulkan-drivers xauth xvfb
+      - run: packaging/try-linux.sh dist
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.event_name == 'workflow_dispatch' && !cancelled()
+        with:
+          name: ${{ matrix.platform }}-pictures
+          path: dist/pictures
+          retention-days: 7
+
   publish:
     name: Publish
-    needs: [version, build]
+    needs: [version, build, try-linux]
     if: needs.version.outputs.released == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
