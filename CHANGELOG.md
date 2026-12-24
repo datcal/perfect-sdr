@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.10.0](https://github.com/datcal/perfect-sdr/compare/v0.9.0...v0.10.0) (2026-12-24)
+
+
+### Features
+
+* **desktop:** choose the receiver on every screen ([b254a08](https://github.com/datcal/perfect-sdr/commit/b254a08e21ba17cdbf89eb3ab6ea11b3fc2d5040))
+
+
+### Bug Fixes
+
+* **desktop:** give the sound to a radio that works ([b1201be](https://github.com/datcal/perfect-sdr/commit/b1201beb9264924b56ba342a1c06dbfedcafb31b))
+* **desktop:** tune the receiver that is selected ([3854a07](https://github.com/datcal/perfect-sdr/commit/3854a07ea5da380447529562dacd06108186eba3))
+
 ## [0.9.0](https://github.com/datcal/perfect-sdr/compare/v0.8.0...v0.9.0) (2026-12-24)
 
 
