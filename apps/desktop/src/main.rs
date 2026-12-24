@@ -20,6 +20,7 @@ mod orbit_data;
 mod panels;
 mod propagation;
 mod propagation_data;
+mod qo100;
 mod records;
 mod rewind;
 mod ribbon;

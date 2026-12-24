@@ -28,6 +28,7 @@ use crate::keep::Defaults;
 use crate::mcp;
 use crate::orbit::{SATELLITES, Sky};
 use crate::propagation::Propagation;
+use crate::qo100::{self, Transponder};
 use crate::records::{Ask, Contact, FileWish, Memory, Records};
 use crate::rewind;
 use crate::sample;
@@ -339,7 +340,7 @@ pub struct Receiver {
     pub device: usize,
     /// What was chosen; for a satellite that is followed, the frequency it sends on.
     pub frequency: f64,
-    /// Added to it because the satellite moves, in Hz.
+    /// Added to it because the satellite moves or the converter drifts, in Hz.
     pub shift: f64,
     pub mode: Mode,
     /// In kHz.
@@ -488,13 +489,14 @@ pub const FORM: [&str; 11] = [
 ];
 
 /// Switches that are on at the start.
-pub const ON: [&str; 25] = [
+pub const ON: [&str; 26] = [
     "Controls",
     "Receivers",
     "Band plan",
     "Level scale",
     "Navigator",
     "Doppler",
+    qo100::LOCK,
     "Footprint",
     "Sky plot",
     "Names",
@@ -636,6 +638,7 @@ pub struct Station {
 
     pub sky: Sky,
     pub propagation: Propagation,
+    pub transponder: Transponder,
     /// Position of the followed satellite in [`SATELLITES`], and whether it was in view a moment ago.
     pub tracked: usize,
     pub was_up: bool,
@@ -761,6 +764,7 @@ impl Station {
                 ("Grid locator", String::new()),
                 ("Height, m", String::new()),
                 ("Correction, ppm", "0".into()),
+                (qo100::LNB, qo100::USUAL_LNB.into()),
                 ("Folder", "Perfect SDR".into()),
                 ("Server address", "https://".into()),
                 ("Server user", String::new()),
@@ -858,6 +862,7 @@ impl Station {
             history: Vec::new(),
             sky: Sky::new(),
             propagation: Propagation::new(),
+            transponder: Transponder::default(),
             tracked: 0,
             was_up: true,
             pass: 0,
@@ -979,6 +984,7 @@ impl Station {
         }
         self.follow_satellites();
         self.follow_transceiver();
+        self.follow_transponder();
         self.follow_propagation(cx);
         if self.ticks.is_multiple_of(20) {
             self.follow_themes();
@@ -1106,10 +1112,10 @@ impl Station {
     /// Tunes to what the followed satellite sends, unless a receiver is there already.
     fn tune_to_satellite(&mut self) {
         let satellite = &SATELLITES[self.tracked];
-        let there = |r: &Receiver| satellite.channel_at(r.frequency / 1e6).is_some();
-        if !self.receiver().is_some_and(there) {
+        if satellite.channel_at(self.listened_mhz()).is_none() {
             let channel = &satellite.channels[0];
-            self.jump_with((channel.down * 1e6).round(), channel.receive_mode());
+            let hz = (channel.down * 1e6 - self.converter()).round();
+            self.jump_with(hz, channel.receive_mode());
         }
     }
 
@@ -1122,10 +1128,16 @@ impl Station {
             .view(self.tracked, now)
             .filter(|v| v.elevation > -5.0 && self.is_on("Doppler"));
         let mut changed = false;
-        for rx in &mut self.receivers {
-            let shift = view
-                .filter(|_| satellite.channel_at(rx.frequency / 1e6).is_some())
-                .map_or(0.0, |v| v.doppler(rx.frequency).round());
+        let beacon: Vec<_> = self
+            .receivers
+            .iter()
+            .map(|r| self.beacon_shift(r))
+            .collect();
+        for (rx, beacon) in self.receivers.iter_mut().zip(beacon) {
+            let shift = beacon.unwrap_or_else(|| {
+                view.filter(|_| satellite.channel_at(rx.frequency / 1e6).is_some())
+                    .map_or(0.0, |v| v.doppler(rx.frequency).round())
+            });
             changed |= rx.shift != shift;
             rx.shift = shift;
         }
@@ -1165,6 +1177,10 @@ impl Station {
                 "Transmitting can only be allowed by hand, in the app".into(),
                 self.ticks,
             ));
+            return;
+        }
+        if on && name == "Allow transmitting" && !self.release_siren() {
+            self.notice = self.siren_words().map(|w| (w.into(), self.ticks));
             return;
         }
         if let Some(index) = RECORDINGS.iter().position(|r| *r == name) {
@@ -1633,7 +1649,7 @@ impl Station {
     }
 
     /// The receiver of a radio that has sound.
-    fn audible(&self, device: usize) -> Option<&Receiver> {
+    pub fn audible(&self, device: usize) -> Option<&Receiver> {
         self.receiver()
             .filter(|r| r.device == device)
             .or_else(|| self.receivers.iter().find(|r| r.device == device))

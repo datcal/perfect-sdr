@@ -12,6 +12,7 @@ mod file;
 mod history;
 mod pace;
 mod pictures;
+mod transponder;
 
 use std::collections::VecDeque;
 use std::path::PathBuf;
@@ -29,6 +30,8 @@ use file::{Early, Recorder};
 pub use file::{Format, Recorded};
 use history::{Block, History, Past, Replay, value};
 use pace::Pace;
+use perfect_sdr_dsp::qo100::Heard;
+pub use perfect_sdr_dsp::qo100::{Lock as BeaconLock, Report as TransponderReport};
 pub use perfect_sdr_dsp::sstv::{Mode as PictureMode, Picture};
 use perfect_sdr_dsp::{AUDIO_RATE, Complex32, Demodulator, OffsetFilter, Spectrum};
 pub use perfect_sdr_dsp::{Agc, Mode, Notch, Processing, Window};
@@ -38,6 +41,8 @@ use perfect_sdr_source::{Control, SampleStream};
 pub use perfect_sdr_source::{DIRECT_BELOW, Gain, ReceiverInfo};
 pub use pictures::ReceivedPicture;
 use pictures::{Order, Television};
+use transponder::{Lookout, Reception};
+pub use transponder::{Refusal, SendGuard};
 
 /// Sample rates that both the RTL2832U can produce exactly and the filters can divide evenly.
 pub const SAMPLE_RATES: [u32; 3] = [960_000, 1_920_000, 2_400_000];
@@ -216,6 +221,7 @@ enum Command {
     PictureMode(Option<PictureMode>),
     History(Duration, Duration),
     Rewind(Option<Instant>),
+    Transponder(Option<f64>),
     Shutdown,
 }
 
@@ -225,6 +231,7 @@ struct Shared {
     spectra: Mutex<VecDeque<SpectrumFrame>>,
     record_error: Mutex<Option<String>>,
     pictures: Arc<pictures::Shared>,
+    transponder: Arc<Mutex<Option<TransponderReport>>>,
 }
 
 /// Handle to a running engine. Dropping it closes the connection and stops the threads.
@@ -265,6 +272,8 @@ impl Engine {
             replay: None,
             television: Television::start(shared.pictures.clone()),
             picture_mode: None,
+            beacon: None,
+            lookout: None,
         };
         let thread = std::thread::Builder::new()
             .name("sdr-dsp".into())
@@ -358,6 +367,17 @@ impl Engine {
     /// How SSTV pictures are sent whose beginning was missed; `None` finds it out. All others say it themselves.
     pub fn set_picture_mode(&self, mode: Option<PictureMode>) {
         self.send(Command::PictureMode(mode));
+    }
+
+    /// Follows the beacon in the middle of the narrow band transponder of QO-100 and listens for LEILA's siren on the
+    /// received channel. The beacon would arrive at this frequency (Hz) if the converter did not drift.
+    pub fn watch_transponder(&self, beacon: Option<f64>) {
+        self.send(Command::Transponder(beacon));
+    }
+
+    /// What [`Engine::watch_transponder`] has found out, while it runs.
+    pub fn transponder(&self) -> Option<TransponderReport> {
+        *lock(&self.shared.transponder)
     }
 
     /// The SSTV picture that is being received, or the last one. They are found in the sound by themselves in
@@ -560,6 +580,9 @@ struct Worker {
     replay: Option<Replay>,
     television: Television,
     picture_mode: Option<PictureMode>,
+    /// Where the beacon of QO-100 is expected, and who looks for it.
+    beacon: Option<f64>,
+    lookout: Option<Lookout>,
 }
 
 impl Worker {
@@ -698,12 +721,52 @@ impl Worker {
                     self.television.give(Order::Mode(mode));
                 }
             }
+            Command::Transponder(beacon) => self.beacon = beacon,
             Command::Shutdown => {}
         }
         if self.settings.center != before.center && self.replay.take().is_some() {
             self.show_past();
         }
         self.apply(&before);
+        self.look_out();
+    }
+
+    /// Keeps the watch over the transponder up to date.
+    fn look_out(&mut self) {
+        let Some(beacon) = self.beacon else {
+            self.lookout = None;
+            return;
+        };
+        let settings = &self.settings;
+        let width = settings
+            .processing
+            .width
+            .unwrap_or(settings.mode.bandwidth()) as f32;
+        // The siren may be a little beside the voice.
+        const MARGIN: f32 = 500.0;
+        let edges = match settings.mode {
+            Mode::Usb => (-MARGIN, width.min(3000.0) + MARGIN),
+            Mode::Lsb => (-width.min(3000.0) - MARGIN, MARGIN),
+            _ => (
+                -width.min(3000.0) / 2.0 - MARGIN,
+                width.min(3000.0) / 2.0 + MARGIN,
+            ),
+        };
+        let reception = Reception {
+            sample_rate: settings.sample_rate,
+            center: settings.center,
+            beacon,
+            heard: Heard {
+                frequency: settings.frequency,
+                edges,
+            },
+        };
+        match &mut self.lookout {
+            Some(lookout) => lookout.set(reception),
+            None => {
+                self.lookout = Some(Lookout::start(reception, self.shared.transponder.clone()));
+            }
+        }
     }
 
     fn open(&mut self, address: String) {
@@ -740,6 +803,7 @@ impl Worker {
             self.settings.sample_rate = rate;
             self.settings.tune(self.settings.frequency);
             self.apply(&before);
+            self.look_out();
             lock(&self.shared.status).settings = self.settings.clone();
         }
     }
@@ -841,6 +905,9 @@ impl Worker {
         self.record(samples, settling);
         if let Some(block) = block {
             self.history.push(block);
+        }
+        if let Some(lookout) = &mut self.lookout {
+            lookout.give(samples, settling);
         }
         let sound = self.demod.plain();
         if !sound.is_empty() {

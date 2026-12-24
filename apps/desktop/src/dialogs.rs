@@ -11,6 +11,7 @@ use perfect_sdr_engine::usb;
 
 use crate::help;
 use crate::mcp;
+use crate::qo100;
 use crate::records::FileWish;
 use crate::rewind;
 use crate::screen::mhz;
@@ -114,6 +115,7 @@ pub fn items(page: &str, way: &str) -> Vec<(&'static str, Item)> {
             ("Orbit data", Options),
             ("Lowest pass", Options),
             ("Remind me before a pass", Options),
+            (qo100::LNB, Text(qo100::USUAL_LNB)),
         ],
         "Propagation" => vec![("Propagation data", Options)],
         "Recording" => {

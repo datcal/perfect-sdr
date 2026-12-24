@@ -815,6 +815,30 @@ const TEXTS: &[(&str, &str)] = &[
         "Send",
         "Sets the matching send frequency. It does not transmit.",
     ),
+    (
+        "Beacon lock",
+        "The converter at the dish (LNB) drifts by many kHz. This finds the beacon in the middle of the transponder, whose frequency is exact, and moves the receiver along, so stations stay where they are.",
+    ),
+    (
+        "Drift",
+        "How far the beacon arrives beside the place where it should be, because of the converter and the radio.",
+    ),
+    (
+        "Beacon above noise",
+        "How well your dish receives, in the width of a voice channel. Turn the dish until this is highest.",
+    ),
+    (
+        "Here against beacon",
+        "The loudest moments on this channel compared with the beacon. No station may be stronger than the beacon.",
+    ),
+    (
+        "LEILA",
+        "A guard on the ground that puts a siren on stations that are too strong. When it sounds on your signal, sending stops and stays forbidden until you allow it again.",
+    ),
+    (
+        "LNB, MHz",
+        "What the converter at your QO-100 dish takes off the frequency. It is printed on it, usually 9750 or 9.75 GHz. 10489.7 MHz then arrives at 739.7 MHz.",
+    ),
     ("On the map", "What the large map shows."),
     ("Footprint", "The area that can hear the satellite now."),
     ("Names", "Names of the other satellites."),

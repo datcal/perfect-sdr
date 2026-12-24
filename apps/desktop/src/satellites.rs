@@ -190,7 +190,7 @@ impl Station {
         };
 
         // Receivers hear a satellite that comes closer at a higher frequency.
-        let tuned = self.receiver().map_or(0.0, |r| r.frequency / 1e6);
+        let tuned = self.listened_mhz();
         let frequency = match satellite.channel_at(tuned) {
             Some(_) => tuned,
             None => satellite.channels[0].down,
@@ -469,8 +469,12 @@ impl Station {
 
     pub fn frequencies(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         let satellite = &SATELLITES[self.tracked];
-        let tuned = self.receiver().map_or(0.0, |r| r.frequency / 1e6);
-        let received = self.receiver().map_or(0.0, |r| r.received() / 1e6);
+        let (tuned, converter) = (self.listened_mhz(), self.converter());
+        // Behind a converter this is the frequency on the satellite, without the drift.
+        let received = match converter {
+            0.0 => self.receiver().map_or(0.0, |r| r.received() / 1e6),
+            _ => tuned,
+        };
         let current = satellite.channel_at(tuned);
         let line = |cells: [Div; 4]| {
             let [name, down, up, mode] = cells;
@@ -490,7 +494,8 @@ impl Station {
             .iter()
             .enumerate()
             .map(|(i, c)| {
-                let (hz, mode) = ((c.down * 1e6).round(), c.receive_mode());
+                let hz = (c.down * 1e6 - converter).round();
+                let mode = c.receive_mode();
                 line([
                     text(c.name),
                     right_text(format!("{:.3}", c.down)),
@@ -547,7 +552,8 @@ impl Station {
                             .border_color(rgb(hue().line))
                             .child(dim("Listening on"))
                             .child(div().font_weight(MEDIUM).child(listening)),
-                    ),
+                    )
+                    .children(self.beacon_lines(cx)),
             )
     }
 

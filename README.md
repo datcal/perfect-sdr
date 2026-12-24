@@ -124,6 +124,24 @@ a receiver on one of its frequencies moves along with the Doppler shift.
 The orbits come from [CelesTrak](https://celestrak.org), once a day while the app runs, or as chosen in Settings, Satellites. They are
 kept in the settings folder, so everything also works without internet, for about two weeks well. Your location is not sent.
 
+### QO-100
+
+QO-100 sends on 10489.5 to 10490 MHz, which a converter (LNB) at the dish brings down to the reach of the radio. Enter its
+frequency in Settings, Satellites, usually 9750 MHz. Then follow QO-100 on the Satellites screen and press one of its frequencies.
+
+- **Beacon lock** finds the beacon in the middle of the transponder, measures how far converter and radio have drifted, and
+  moves the receiver along. It needs about two seconds and finds the beacon up to 800 kHz beside its place.
+- **Here against beacon** compares the station you hear with the beacon. Nobody may be stronger than that.
+- **LEILA** is a guard on the ground that puts a siren on stations that are too strong. The app recognizes the siren. If it is
+  on your signal, sending is stopped and stays forbidden until you allow it again. The app cannot transmit yet, so for now this
+  only stops the preview of the Transmit screen.
+
+To try it without a dish, let the computer make up the satellite and connect the app to `127.0.0.1:1234`:
+
+```bash
+cargo run --release -p perfect-sdr-engine --example qo100
+```
+
 ### Shortwave conditions
 
 The Propagation screen helps to tell whether a silent shortwave radio is to blame, or the ionosphere. With your grid locator from
@@ -266,7 +284,7 @@ There is no password: any program on this computer can connect while it is on, b
 
 | Crate | Contents |
 |---|---|
-| `crates/dsp` | Filters, demodulators, gain control, noise reduction, spectrum, SSTV decoder. Pure computation |
+| `crates/dsp` | Filters, demodulators, gain control, noise reduction, spectrum, SSTV decoder, beacon and siren of QO-100. Pure computation |
 | `crates/orbit` | Positions, passes and Doppler shift of satellites. Pure computation |
 | `crates/propagation` | Shortwave conditions: beacons, reception reports, sun and magnetic field. Pure computation |
 | `crates/source` | Receivers, behind the traits `SampleStream` and `Control`. `rtl_usb` for sticks on USB, `rtl_tcp` for the network |
@@ -290,7 +308,7 @@ the radios keep playing when the screen changes. In `apps/desktop/src`, `station
 do. `screen.rs` draws the window and puts the screens together from `ribbon.rs`, `controls.rs`, `satellites.rs`,
 `propagation.rs`, `logbook.rs`, `sstv.rs`, `rewind.rs`, `panels.rs` and `dialogs.rs`, with the movable borders from `borders.rs`. `scope.rs` is the spectrum with its waterfall, `draw.rs` holds the drawing tools
 and the world map, and `sample.rs` makes up signals. `update.rs` replaces the app with a newer version. `orbit.rs` knows the satellites and
-their passes, and `orbit_data.rs` loads and keeps their orbits; `propagation_data.rs` does the same for shortwave conditions. `windows.rs` gives parts their own
+their passes, `qo100.rs` follows the beacon of QO-100, and `orbit_data.rs` loads and keeps their orbits; `propagation_data.rs` does the same for shortwave conditions. `windows.rs` gives parts their own
 windows. `records.rs` keeps contacts and memories, `keep.rs` the controls, and `card.rs` draws QSL cards for files. `themes.rs` reads the themes in `themes`, and drawing code asks it for colors by what they are for. `mcp.rs` is the server for other programs and `commands.rs` what they can do; a test there checks that every
 switch and option is known. `search.rs` is the search of Ctrl+K. It asks the ribbon, the settings and the lists in
 `commands.rs` what there is, so new buttons made with `pictures` or `choices` and new settings are found without further
@@ -330,7 +348,9 @@ python3 scripts/check_licenses.py
   the Doppler shift of now, so it can be a little off the frequency. Sample radios have no past.
 - Levels of a real radio are relative to its full scale (dB, not dBm), and the S-meter is not calibrated.
 - Only the seven satellites named above. Their frequencies are part of the app and can be out of date.
-- QO-100 sends on 10 GHz. There is no setting for a converter (LNB) yet, so its frequencies cannot be tuned to.
+- QO-100 was tested with generated signals only, not with a dish. How LEILA's siren sounds exactly is not published: the app
+  listens for any two tones that take turns evenly, and that has to be checked with the real one.
+- The spectrum shows the frequencies that arrive at the radio, so QO-100 is around 740 MHz there, and is not moved by the drift.
 - Passes are not recorded, and there are no reminders.
 - The audio spectrum is only drawn for sample radios.
 - The band plan is a rough one for Europe (IARU region 1). It does not say what you are allowed to use.

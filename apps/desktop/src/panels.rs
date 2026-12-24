@@ -94,15 +94,20 @@ impl Station {
     /// Shows how transmitting will look. There is no code that sends anything.
     pub fn transmit(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         let hz = self.receiver().map_or(0.0, |r| r.frequency);
-        let ham = (144e6..=146e6).contains(&hz) || (430e6..=440e6).contains(&hz);
+        let uplink = self.qo100_uplink();
+        let hz = uplink.unwrap_or(hz);
+        let siren = self.siren_words();
+        let ham =
+            uplink.is_some() || (144e6..=146e6).contains(&hz) || (430e6..=440e6).contains(&hz);
         let (allowed, sending) = (self.is_on("Allow transmitting"), self.transmitting);
-        let locked = !sending && !(allowed && ham);
+        let locked = !sending && !(allowed && ham && siren.is_none());
         let (label, back) = match (sending, locked) {
             (true, _) => ("Stop transmitting", hue().transmit),
             (_, true) => ("Locked", hue().section),
             _ => ("Transmit", hue().transmit_ready),
         };
         let hint = match (ham, allowed) {
+            _ if siren.is_some() => siren.unwrap_or_default(),
             (false, _) => "Tune to a ham band first.",
             (_, true) => "Press to start, press again to stop.",
             _ => "Allow transmitting first.",
