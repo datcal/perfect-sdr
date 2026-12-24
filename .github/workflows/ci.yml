@@ -53,6 +53,7 @@ jobs:
           rustup default stable
       - run: cargo fmt --all --check
       - run: python3 scripts/check_licenses.py
+      - run: python3 scripts/check_release.py
 
   test:
     name: Lint and test
