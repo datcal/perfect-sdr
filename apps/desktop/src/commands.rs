@@ -88,7 +88,14 @@ const WINDOW: (&str, &str, &str) = (
     "Part with its own window, see window. Default: main",
 );
 
-pub const TOOLS: &[Tool] = &[
+/// The tools that work on this system. Pictures of a window can only be taken on Linux so far.
+pub fn tools() -> impl Iterator<Item = &'static Tool> {
+    TOOLS
+        .iter()
+        .filter(|t| cfg!(target_os = "linux") || t.name != "screenshot")
+}
+
+const TOOLS: &[Tool] = &[
     measure::TOOL,
     tool(
         "state",
@@ -761,8 +768,7 @@ pub fn run(
     window: &mut Window,
     cx: &mut App,
 ) -> Result<Outcome, String> {
-    let known = TOOLS
-        .iter()
+    let known = tools()
         .find(|t| t.name == tool)
         .ok_or_else(|| format!("There is no tool \"{tool}\""))?;
     if let Some(name) = arguments

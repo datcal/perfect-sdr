@@ -23,7 +23,7 @@ use rmcp::{ErrorData, RoleServer, ServerHandler};
 use serde_json::{Value, json};
 use tokio::sync::{mpsc, oneshot};
 
-use crate::commands::{Arguments, Outcome, TOOLS};
+use crate::commands::{self, Arguments, Outcome};
 
 /// 73 are the best regards in Morse code.
 pub const PORT: u16 = 7373;
@@ -212,8 +212,7 @@ impl Handler {
 }
 
 fn tools() -> Vec<Tool> {
-    TOOLS
-        .iter()
+    commands::tools()
         .map(|tool| {
             let properties: Arguments = tool
                 .arguments
