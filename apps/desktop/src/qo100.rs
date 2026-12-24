@@ -143,9 +143,11 @@ impl Station {
                 continue;
             };
             let device = radio.device;
-            let wanted = self
-                .audible(device)
-                .is_some_and(|rx| self.is_on_transponder(rx));
+            // A scan moves the radio by itself.
+            let wanted = !self.scans_with(device)
+                && self
+                    .audible(device)
+                    .is_some_and(|rx| self.is_on_transponder(rx));
             if !wanted {
                 if watched.remove(&device).is_some() {
                     engine.watch_transponder(None);

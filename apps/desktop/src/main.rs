@@ -26,6 +26,7 @@ mod rewind;
 mod ribbon;
 mod sample;
 mod satellites;
+mod scan;
 mod scope;
 mod screen;
 mod search;

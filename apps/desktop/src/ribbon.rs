@@ -31,7 +31,7 @@ pub fn tabs(screen: Screen) -> &'static [&'static str] {
         Screen::Satellites => &["Home", "Passes", "Recording", "Data files", "Windows"],
         Screen::Propagation => &["Home", "Web pages", "Windows"],
         Screen::Logbook => &["Home", "QSL cards", "Import and sync", "Windows"],
-        Screen::Sstv | Screen::Transmit => &["Home", "Windows"],
+        Screen::Scan | Screen::Sstv | Screen::Transmit => &["Home", "Windows"],
     }
 }
 
@@ -54,6 +54,7 @@ fn explanation(screen: Screen, tab: &str) -> &'static str {
         ("Web pages", _) => "Web pages tab",
         (_, Screen::Propagation) => "Propagation tab",
         (_, Screen::Satellites) => "Satellites tab",
+        (_, Screen::Scan) => "Scan tab",
         (_, Screen::Sstv) => "SSTV tab",
         (_, Screen::Logbook) => "Logbook tab",
         (_, Screen::Transmit) => "Transmit tab",
@@ -469,6 +470,7 @@ impl Station {
             Screen::Receive => self.receive_ribbon(cx),
             Screen::Satellites => self.satellite_ribbon(cx),
             Screen::Propagation => self.propagation_ribbon(cx),
+            Screen::Scan => self.scan_ribbon(cx),
             Screen::Logbook => self.logbook_ribbon(cx),
             Screen::Sstv => vec![
                 self.pictures("Receiver", vec![RADIOS], cx),

@@ -893,7 +893,8 @@ const TEXTS: &[(&str, &str)] = &[
 ];
 
 pub fn text(key: &str) -> &'static str {
-    TEXTS.iter().find(|t| t.0 == key).map_or("", |t| t.1)
+    let mut all = TEXTS.iter().chain(crate::scan::HELP);
+    all.find(|t| t.0 == key).map_or("", |t| t.1)
 }
 
 /// What stands above the text; a few keys are longer only to tell them apart.
@@ -902,6 +903,7 @@ pub fn title(key: &str) -> &str {
         "Record spectrum" => "Spectrum",
         "Record audio" => "Audio",
         "Rewind 10 s" => "Back 10 s",
+        "Start scan" => "Start",
         _ => key.strip_suffix(" tab").unwrap_or(key),
     }
 }

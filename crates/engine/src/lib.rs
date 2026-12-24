@@ -12,6 +12,7 @@ mod file;
 mod history;
 mod pace;
 mod pictures;
+pub mod scan;
 mod transponder;
 
 use std::collections::VecDeque;

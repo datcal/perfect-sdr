@@ -115,6 +115,22 @@ An RTL-SDR v3 receives from 500 kHz on, on USB and through `rtl_tcp`. Below 24 M
 - The stick mirrors its range at 14.4 MHz. A strong station on 9.6 MHz can also appear on 19.2 MHz (28.8 minus 9.6), and the
   other way around. A filter in front of the stick helps.
 
+### Scan
+
+The Scan screen goes through more frequencies than a radio receives at once: a whole band, such as 430 to 440 MHz, or your
+memories. It looks at all channels of 2 MHz at the same time and then moves on, so the 2 m band takes less than half a second a
+round and 70 cm about two seconds.
+
+- **Whole band** puts the parts together into one spectrum and one waterfall, in which each line is a round. Click in it to listen
+  there, turn the mouse wheel to zoom and drag to move.
+- A new band is first gone through once without a stop. After that, **when something is heard** the scan can only list
+  it, listen until it ends or for a few seconds, or stay there. Go on leaves a signal, and Skip never stops there again.
+- **Found signals** says when and how often each was heard. Press a line to listen to it, or save it as a memory.
+
+There is no sound while it searches, short signals between two rounds are missed, and a line exactly in the middle of a part is
+left out, because radios make one there themselves. On a slow network choose the Scan speed Thorough, or signals can appear
+in the wrong place. The step counts from the first frequency. Listening to some services is not allowed in every country.
+
 ### Satellites
 
 Enter your grid locator, such as JO40 or JO40ab, in Settings, Station. The Satellites screen then shows the passes of the ISS,
@@ -254,7 +270,7 @@ In this folder Claude Code finds it by itself (`.mcp.json`), elsewhere:
 claude mcp add --transport http perfect-sdr http://127.0.0.1:7373/mcp
 ```
 
-An assistant can read the state, update the app, use radios, receivers, screens, switches and options, search and change the logbook and the memories, find and run every function that Ctrl+K knows, look at SSTV pictures, measure and record the sound of
+An assistant can read the state, update the app, scan bands, use radios, receivers, screens, switches and options, search and change the logbook and the memories, find and run every function that Ctrl+K knows, look at SSTV pictures, measure and record the sound of
 each side, and take pictures of the window (Linux only so far). For everything else it can click and type in the window.
 There is no password: any program on this computer can connect while it is on, but no other computer and no web page.
 "Allow transmitting" can only be switched on by hand.
@@ -288,7 +304,7 @@ There is no password: any program on this computer can connect while it is on, b
 | `crates/orbit` | Positions, passes and Doppler shift of satellites. Pure computation |
 | `crates/propagation` | Shortwave conditions: beacons, reception reports, sun and magnetic field. Pure computation |
 | `crates/source` | Receivers, behind the traits `SampleStream` and `Control`. `rtl_usb` for sticks on USB, `rtl_tcp` for the network |
-| `crates/engine` | Connection, tuning, audio output, recordings and the threads. Everything an interface needs |
+| `crates/engine` | Connection, tuning, scanning, audio output, recordings and the threads. Everything an interface needs |
 | `crates/rig` | Frequency and mode of a transceiver, through rigctld or the network port of an Icom. Cannot transmit |
 | `crates/logbook` | Contacts, how they are kept on the disk, and ADIF files |
 | `crates/sync` | Copies those files between devices: a shared folder, WebDAV, Google Drive |
@@ -303,10 +319,10 @@ One `Engine` is one radio. Several can run at the same time, each with its own r
 together. The desktop app connects up to four, for example `perfect-sdr usb radio.local:1234`, and remembers
 address, frequency, mode and volume of each. Of several receivers on one radio, only the selected one has sound.
 
-The desktop app has one full screen per job: Receive, Satellites, Propagation, SSTV, Logbook, Transmit. Each has its own ribbon, and
+The desktop app has one full screen per job: Receive, Scan, Satellites, Propagation, SSTV, Logbook, Transmit. Each has its own ribbon, and
 the radios keep playing when the screen changes. In `apps/desktop/src`, `station.rs` holds the state and what the controls
 do. `screen.rs` draws the window and puts the screens together from `ribbon.rs`, `controls.rs`, `satellites.rs`,
-`propagation.rs`, `logbook.rs`, `sstv.rs`, `rewind.rs`, `panels.rs` and `dialogs.rs`, with the movable borders from `borders.rs`. `scope.rs` is the spectrum with its waterfall, `draw.rs` holds the drawing tools
+`propagation.rs`, `logbook.rs`, `scan.rs`, `sstv.rs`, `rewind.rs`, `panels.rs` and `dialogs.rs`, with the movable borders from `borders.rs`. `scope.rs` is the spectrum with its waterfall, `draw.rs` holds the drawing tools
 and the world map, and `sample.rs` makes up signals. `update.rs` replaces the app with a newer version. `orbit.rs` knows the satellites and
 their passes, `qo100.rs` follows the beacon of QO-100, and `orbit_data.rs` loads and keeps their orbits; `propagation_data.rs` does the same for shortwave conditions. `windows.rs` gives parts their own
 windows. `records.rs` keeps contacts and memories, `keep.rs` the controls, and `card.rs` draws QSL cards for files. `themes.rs` reads the themes in `themes`, and drawing code asks it for colors by what they are for. `mcp.rs` is the server for other programs and `commands.rs` what they can do; a test there checks that every
@@ -343,6 +359,7 @@ python3 scripts/check_licenses.py
   a real radio yet. The RTL-SDR Blog V4 is not supported on shortwave.
 - The SSTV decoder was tested with generated signals, but not with a real radio yet. It cannot send pictures.
 - AM, USB, LSB, CW, the noise controls and recording were tested with generated signals, but not with a real radio yet.
+- Scanning was tested with generated signals, but not with a real radio yet.
 - Recordings cannot be played in the app yet, and passes are not recorded by themselves.
 - Rewinding was tested with generated signals, but not with a real radio yet. Of a satellite that moves fast, the past is heard with
   the Doppler shift of now, so it can be a little off the frequency. Sample radios have no past.

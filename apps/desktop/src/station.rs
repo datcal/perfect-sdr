@@ -32,6 +32,7 @@ use crate::qo100::{self, Transponder};
 use crate::records::{Ask, Contact, FileWish, Memory, Records};
 use crate::rewind;
 use crate::sample;
+use crate::scan::Scan;
 use crate::scope::{Mark, Palette, ROW_TIME, Scope};
 use crate::search::Search;
 use crate::sync::{self, Sync};
@@ -79,7 +80,7 @@ impl Mode {
     }
 
     /// Usual width in kHz.
-    fn width(self) -> f64 {
+    pub fn width(self) -> f64 {
         match self {
             Mode::Wfm => 180.0,
             Mode::Nfm => 15.0,
@@ -218,6 +219,8 @@ pub struct Radio {
     /// Middle of the wider part of the band in the navigator below.
     pub around: Cell<f64>,
     pub running: bool,
+    /// Jumps from one frequency to the next to find signals, see `scan.rs`. Its picture stands still then.
+    pub searching: bool,
     /// 0 to 100, 0 is automatic.
     pub gain: f32,
     pub scope: Rc<RefCell<Scope>>,
@@ -285,6 +288,9 @@ impl Radio {
         };
         let old = (status.settings.center, status.settings.sample_rate);
         *status = engine.status();
+        if self.searching {
+            return;
+        }
         let new = (status.settings.center, status.settings.sample_rate);
         if old == new {
             return;
@@ -305,6 +311,7 @@ impl Radio {
     pub fn info(&self) -> String {
         match &self.source {
             _ if !self.running => "Stopped".into(),
+            _ if self.searching => "Scanning, without sound".into(),
             Source::Sample { .. } => "2.4 MS/s, sample signals".into(),
             Source::Live { status, .. } => match &status.connection {
                 Connection::Connected if status.delivery < 0.9 => {
@@ -405,12 +412,15 @@ pub enum Slider {
     Microphone,
     /// Moment in the selected pass.
     PassTime,
+    /// How far above the noise a signal is, to be found by a scan.
+    Threshold,
 }
 
 /// The tabs at the top. Each one is a whole screen for one job; the radios keep running when it changes.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Screen {
     Receive,
+    Scan,
     Satellites,
     Propagation,
     Sstv,
@@ -419,8 +429,9 @@ pub enum Screen {
 }
 
 impl Screen {
-    pub const ALL: [Screen; 6] = [
+    pub const ALL: [Screen; 7] = [
         Screen::Receive,
+        Screen::Scan,
         Screen::Satellites,
         Screen::Propagation,
         Screen::Sstv,
@@ -431,6 +442,7 @@ impl Screen {
     pub fn label(self) -> &'static str {
         match self {
             Screen::Receive => "Receive",
+            Screen::Scan => "Scan",
             Screen::Satellites => "Satellites",
             Screen::Propagation => "Propagation",
             Screen::Sstv => "SSTV",
@@ -639,6 +651,7 @@ pub struct Station {
     pub sky: Sky,
     pub propagation: Propagation,
     pub transponder: Transponder,
+    pub scan: Scan,
     /// Position of the followed satellite in [`SATELLITES`], and whether it was in view a moment ago.
     pub tracked: usize,
     pub was_up: bool,
@@ -863,6 +876,7 @@ impl Station {
             sky: Sky::new(),
             propagation: Propagation::new(),
             transponder: Transponder::default(),
+            scan: Scan::new(),
             tracked: 0,
             was_up: true,
             pass: 0,
@@ -888,6 +902,7 @@ impl Station {
             requests,
             remote: false,
         };
+        station.prepare_scan();
         station.defaults = station.defaults();
         station.restore();
         station.load_accounts();
@@ -955,14 +970,15 @@ impl Station {
             let mut scope = radio.scope.borrow_mut();
             match &mut radio.source {
                 Source::Live { engine, .. } => {
-                    engine
-                        .take_spectra()
+                    self.scan
+                        .share(radio.device, radio.searching, engine.take_spectra())
                         .into_iter()
                         .for_each(|frame| scope.push(frame));
                 }
                 // Three ticks are a little more than the time of one row.
                 Source::Sample { step }
                     if radio.running
+                        && !radio.searching
                         && self
                             .ticks
                             .is_multiple_of(scope.row_time().as_millis() as u64 / 23) =>
@@ -982,6 +998,7 @@ impl Station {
         if self.notice.as_ref().is_some_and(|n| self.ticks > n.1 + 160) {
             self.notice = None;
         }
+        self.follow_scan();
         self.follow_satellites();
         self.follow_transceiver();
         self.follow_transponder();
@@ -1142,7 +1159,7 @@ impl Station {
             rx.shift = shift;
         }
         if changed {
-            for radio in &self.radios {
+            for radio in self.radios.iter().filter(|r| !r.searching) {
                 if let (Source::Live { engine, .. }, Some(rx)) =
                     (&radio.source, self.audible(radio.device))
                 {
@@ -1233,6 +1250,10 @@ impl Station {
 
     /// Records the radio of the selected receiver, until it is stopped or that radio stops.
     fn start_recording(&mut self, index: usize) {
+        // A radio that jumps around has nothing to record. On a signal it stays there.
+        if let Some(device) = self.current().map(|r| r.device) {
+            self.leave_scan(device);
+        }
         let folder = self.recordings_folder();
         let format = match self.option("Audio format") {
             "WAV" => Format::Wav,
@@ -1271,6 +1292,10 @@ impl Station {
         }
         let folder = self.recordings_folder();
         self.notice = Some((format!("Saved in {}", folder.display()), self.ticks));
+    }
+
+    pub fn is_recording(&self, device: usize) -> bool {
+        self.recording.contains(&Some(device))
     }
 
     /// Ends the recordings of radios that are gone or stopped, and tells if one failed.
@@ -1680,7 +1705,10 @@ impl Station {
                 "2.4 MHz" => engine.set_sample_rate(2_400_000, false),
                 _ => engine.set_sample_rate(2_400_000, true),
             }
-            engine.set_frequency(rx.received());
+            // While it scans, `scan.rs` moves it.
+            if !radio.searching {
+                engine.set_frequency(rx.received());
+            }
             engine.set_analysis(
                 match self.option("Resolution") {
                     "Low" => 4096,
@@ -1693,7 +1721,8 @@ impl Station {
                     _ => Shape::BlackmanHarris,
                 },
             );
-            let quiet = self.silent || rx.muted;
+            let away = radio.searching || self.scan.is_quiet(radio.device);
+            let quiet = self.silent || rx.muted || away;
             engine.set_volume(if quiet { 0.0 } else { rx.volume / 100.0 });
             if let Some(side) = side {
                 side.set([Ear::Both, Ear::Left, Ear::Right][rx.output]);
@@ -1795,6 +1824,7 @@ impl Station {
             },
             around: Cell::new(frequency),
             running: true,
+            searching: false,
             gain: match DEVICES[device].sample {
                 Some(_) => 58.0,
                 None => self.config.radios[device].gain,
@@ -1940,6 +1970,7 @@ impl Station {
         let Some(device) = self.receiver().map(|r| r.device) else {
             return;
         };
+        self.leave_scan(device);
         let limits = match self.radio(device).map(|r| &r.source) {
             Some(Source::Live { status, .. }) => {
                 let known = status.receiver.as_ref().map(|r| r.range);
@@ -2215,13 +2246,17 @@ impl Station {
     /// come along; else the picture stays inside of what it receives.
     pub fn show_center(&mut self, device: usize, center: f64, least: f64) {
         let locked = self.is_on("Center lock");
-        let Some(radio) = self.radio_mut(device) else {
+        if self.radio(device).is_none() {
             return;
-        };
+        }
         if locked {
             self.notice = Some(("The center is locked".into(), self.ticks));
             return;
         }
+        self.leave_scan(device);
+        let Some(radio) = self.radio_mut(device) else {
+            return;
+        };
         let center = center.max(radio.span / 2.0);
         radio.center = center;
         let (rate, span) = (radio.rate(), radio.span);

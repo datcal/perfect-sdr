@@ -36,6 +36,9 @@ pub enum Part {
     /// What is below the propagation map.
     Space,
     Magnetic,
+    ScanControls,
+    /// The list of found signals.
+    Found,
 }
 
 /// What a border divides.
@@ -64,6 +67,8 @@ impl Part {
             Part::Bands => "bands",
             Part::Space => "space",
             Part::Magnetic => "magnetic field",
+            Part::ScanControls => "scan controls",
+            Part::Found => "found signals",
         }
     }
 }
@@ -74,7 +79,12 @@ impl Border {
         match self {
             Border::Part(part) => !matches!(
                 part,
-                Part::Receivers | Part::Map | Part::PassMap | Part::ContactMap | Part::Space
+                Part::Receivers
+                    | Part::Map
+                    | Part::PassMap
+                    | Part::ContactMap
+                    | Part::Space
+                    | Part::Found
             ),
             Border::Rows(_) => false,
             Border::Columns(_) => true,
@@ -129,6 +139,8 @@ impl Station {
             Part::ContactMap => (80.0, 228.0, h - 220.0),
             Part::Bands => (460.0, 520.0, w - 560.0),
             Part::Space => (90.0, 194.0, h - 180.0),
+            Part::ScanControls => (240.0, 286.0, (w - 480.0) / 2.0),
+            Part::Found => (80.0, (h * 0.36).round(), h - 180.0),
             Part::Magnetic => (240.0, 400.0, w - self.extent(Part::Bands) - 420.0),
         }
     }
@@ -263,7 +275,12 @@ impl Station {
                 // These lie left of or above their border.
                 let leads = matches!(
                     part,
-                    Part::Controls | Part::Frequencies | Part::Map | Part::PassMap | Part::Magnetic
+                    Part::Controls
+                        | Part::ScanControls
+                        | Part::Frequencies
+                        | Part::Map
+                        | Part::PassMap
+                        | Part::Magnetic
                 );
                 let (least, _, most) = self.limits(part);
                 let size = if leads {

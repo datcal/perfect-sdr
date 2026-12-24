@@ -728,7 +728,7 @@ impl Station {
             "Resolution" => &["Low", "Medium", "High"],
             "Window" => &["Hann", "Blackman-Harris", "Flat top"],
             "Remind me before a pass" => &["Off", "2 min", "10 min"],
-            _ => &[],
+            _ => return crate::scan::entries(name),
         };
         choices.to_vec()
     }

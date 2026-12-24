@@ -57,11 +57,14 @@ pub enum Module {
     Broadcast,
     Magnetic,
     Beacons,
+    Panorama,
+    Found,
+    ScanControls,
 }
 
 impl Module {
     /// All but the radios.
-    const BOXES: [Module; 15] = [
+    const BOXES: [Module; 18] = [
         Module::Controls,
         Module::Receivers,
         Module::Memories,
@@ -77,6 +80,9 @@ impl Module {
         Module::Broadcast,
         Module::Magnetic,
         Module::Beacons,
+        Module::Panorama,
+        Module::Found,
+        Module::ScanControls,
     ];
 
     /// The name in the settings file and for MCP.
@@ -113,6 +119,9 @@ impl Module {
             Module::Broadcast => "Shortwave broadcast",
             Module::Magnetic => "Magnetic field",
             Module::Beacons => "Beacons",
+            Module::Panorama => "Whole band",
+            Module::Found => "Found signals",
+            Module::ScanControls => "Scan controls",
         }
     }
 
@@ -133,6 +142,9 @@ impl Module {
             Module::Broadcast => "listen",
             Module::Magnetic => "dish",
             Module::Beacons => "tx",
+            Module::Panorama => "wf",
+            Module::Found => "tag",
+            Module::ScanControls => "dsp",
         }
     }
 
@@ -148,6 +160,7 @@ impl Module {
                 Module::Magnetic,
                 Module::Beacons,
             ],
+            Screen::Scan => &[Module::Panorama, Module::Found, Module::ScanControls],
             Screen::Sstv => &[Module::Picture],
             Screen::Logbook => &[Module::Card, Module::ContactMap],
             Screen::Transmit => &[Module::Transmit],
@@ -173,6 +186,9 @@ impl Module {
             Module::Broadcast => (460.0, 320.0),
             Module::Magnetic => (620.0, 300.0),
             Module::Beacons => (620.0, 300.0),
+            Module::Panorama => (1100.0, 640.0),
+            Module::Found => (900.0, 420.0),
+            Module::ScanControls => (320.0, 760.0),
         }
     }
 
@@ -191,6 +207,8 @@ impl Module {
             Part::ContactMap => Module::ContactMap,
             Part::Bands => Module::Bands,
             Part::Magnetic => Module::Magnetic,
+            Part::ScanControls => Module::ScanControls,
+            Part::Found => Module::Found,
             Part::PassMap | Part::Space => return None,
         })
     }
@@ -652,6 +670,9 @@ impl Station {
             Module::Broadcast => self.broadcast_bands(cx).into_any_element(),
             Module::Magnetic => self.magnetic_field(cx).flex_1().into_any_element(),
             Module::Beacons => self.beacon_table(cx).into_any_element(),
+            Module::Panorama => self.panorama(cx).into_any_element(),
+            Module::Found => self.found_table(cx).flex_1().into_any_element(),
+            Module::ScanControls => self.scan_controls(cx).flex_1().into_any_element(),
         }
     }
 

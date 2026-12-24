@@ -86,6 +86,9 @@ impl Station {
     /// Listens to what this radio received at a moment; `None` or one that is hardly over is the present.
     pub fn rewind(&mut self, device: usize, time: Option<Instant>) {
         let shown = self.scroll_to(device, time);
+        if shown.is_some() {
+            self.leave_scan(device);
+        }
         let Some(Source::Live { engine, .. }) = self.radio(device).map(|r| &r.source) else {
             return;
         };
