@@ -12,14 +12,17 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let [address, mhz, mode, seconds, file, rest @ ..] = args.as_slice() else {
         eprintln!(
-            "usage: record <host:port> <MHz> <wfm|nfm> <seconds> <file.wav> [gain step] [sample rate]"
+            "usage: record <host:port> <MHz> <wfm|nfm|am|usb|lsb|cw> <seconds> <file.wav> [gain step] [sample rate]"
         );
         std::process::exit(2);
     };
     let mhz: f64 = mhz.parse().expect("frequency");
     let seconds: f32 = seconds.parse().expect("seconds");
     let settings = Settings {
-        mode: if mode == "nfm" { Mode::Nfm } else { Mode::Wfm },
+        mode: Mode::ALL
+            .into_iter()
+            .find(|m| m.label().eq_ignore_ascii_case(mode))
+            .expect("mode"),
         gain: rest
             .first()
             .map_or(Gain::Auto, |g| Gain::Step(g.parse().expect("gain step"))),
