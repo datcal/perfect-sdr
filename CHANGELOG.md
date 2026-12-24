@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.11.0](https://github.com/datcal/perfect-sdr/compare/v0.10.1...v0.11.0) (2026-12-24)
+
+
+### Features
+
+* **desktop:** give QO-100 a screen of its own ([bd26775](https://github.com/datcal/perfect-sdr/commit/bd26775594a0bd93e2589b5ff25f6d8236f65524))
+* give every screen a receiver of its own ([9260626](https://github.com/datcal/perfect-sdr/commit/9260626dd4baab0bbf9352de6527cc7b1ceaf07f))
+
 ## [0.10.1](https://github.com/datcal/perfect-sdr/compare/v0.10.0...v0.10.1) (2026-12-24)
 
 
