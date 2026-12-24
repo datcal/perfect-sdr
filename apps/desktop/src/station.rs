@@ -7,6 +7,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -15,12 +16,13 @@ use gpui::{
     Pixels, Point, ScrollDelta, Window, px,
 };
 use perfect_sdr_engine::{
-    AudioOutput, Connection, Ear, Engine, Gain, Mode as Demodulation, Settings, Side, Status,
-    Window as Shape, usb,
+    Agc, AudioOutput, Connection, Ear, Engine, Format, Gain, Mode as Demodulation, Notch,
+    Processing, Recorded, Settings, Side, Status, Window as Shape, usb,
 };
 
 use crate::borders::{Border, Pull};
 use crate::config::{self, Config};
+use crate::files::{self, Folder};
 use crate::keep::Defaults;
 use crate::mcp;
 use crate::orbit;
@@ -90,12 +92,31 @@ impl Mode {
         }
     }
 
-    /// What the engine can turn into sound so far.
-    fn demodulation(self) -> Option<Demodulation> {
+    /// The same for the engine.
+    fn demodulation(self) -> Demodulation {
         match self {
-            Mode::Wfm => Some(Demodulation::Wfm),
-            Mode::Nfm => Some(Demodulation::Nfm),
-            _ => None,
+            Mode::Wfm => Demodulation::Wfm,
+            Mode::Nfm => Demodulation::Nfm,
+            Mode::Am => Demodulation::Am,
+            Mode::Usb => Demodulation::Usb,
+            Mode::Lsb => Demodulation::Lsb,
+            Mode::Cw => Demodulation::Cw,
+        }
+    }
+
+    fn from_engine(mode: Demodulation) -> Self {
+        Mode::ALL
+            .into_iter()
+            .find(|m| m.demodulation() == mode)
+            .unwrap_or(Mode::Nfm)
+    }
+
+    /// Step in Hz to which a click in the spectrum is rounded.
+    fn raster(self) -> f64 {
+        match self {
+            Mode::Usb | Mode::Lsb => 100.0,
+            Mode::Cw => 10.0,
+            _ => 2.5e3,
         }
     }
 }
@@ -426,10 +447,9 @@ pub const FORM: [&str; 11] = [
 ];
 
 /// Switches that are on at the start.
-pub const ON: [&str; 26] = [
+pub const ON: [&str; 25] = [
     "Controls",
     "Receivers",
-    "Reduction",
     "Band plan",
     "Level scale",
     "Navigator",
@@ -456,14 +476,10 @@ pub const ON: [&str; 26] = [
 ];
 
 /// Switches that do nothing yet but look as if they did.
-const EMPTY: [&str; 6] = [
-    "Record audio",
-    "Record spectrum",
-    "Repeat",
-    "Follow receive",
-    "Follow send",
-    "Automatic",
-];
+const EMPTY: [&str; 4] = ["Repeat", "Follow receive", "Follow send", "Automatic"];
+
+/// What can be recorded: the sound and the raw signal.
+pub const RECORDINGS: [&str; 2] = ["Record audio", "Record spectrum"];
 
 /// The choice that leaves something to the theme.
 pub const FROM_THEME: &str = "From theme";
@@ -520,6 +536,10 @@ pub struct Station {
     pub notice: Option<(String, u64)>,
     /// The folder with the themes is to be opened.
     pub open_themes: bool,
+    /// The folder with the recordings is to be opened.
+    pub open_recordings: bool,
+    /// Device of the radio that is being recorded, for each of [`RECORDINGS`].
+    recording: [Option<usize>; 2],
     /// What is plugged in, looked up while the list of radios is open.
     pub sticks: Vec<usb::Stick>,
     /// The preview of the transmit button. Nothing is ever sent.
@@ -646,6 +666,9 @@ impl Station {
         // Quitting does not release the views.
         cx.on_app_quit(|this, _| {
             this.save();
+            // Completes the files. Quitting does not drop the engines.
+            (0..RECORDINGS.len()).for_each(|i| this.stop_recording(i));
+            this.radios.clear();
             async {}
         })
         .detach();
@@ -685,11 +708,13 @@ impl Station {
             notice: None,
             sticks: usb::list(),
             open_themes: false,
+            open_recordings: false,
+            recording: [None; 2],
             transmitting: false,
             values: HashMap::from([
                 (Slider::Reduction, 45.0),
                 (Slider::Blanker, 30.0),
-                (Slider::Notch, 50.0),
+                (Slider::Notch, 0.0),
                 (Slider::Floor, 50.0),
                 (Slider::Contrast, 50.0),
                 (Slider::Power, 35.0),
@@ -858,6 +883,14 @@ impl Station {
         if self.ticks.is_multiple_of(80) {
             self.follow_records();
         }
+        if std::mem::take(&mut self.open_recordings) {
+            let folder = self.recordings_folder();
+            match std::fs::create_dir_all(&folder) {
+                Ok(()) => cx.open_with_system(&folder),
+                Err(e) => self.notice = Some((format!("{}: {e}", folder.display()), self.ticks)),
+            }
+        }
+        self.follow_recordings();
         self.arrange_windows(cx);
         if self.unsaved && self.ticks.is_multiple_of(40) {
             self.unsaved = false;
@@ -912,6 +945,9 @@ impl Station {
             "Signal names" => self.config.names,
             "Show info buttons" => self.config.help,
             "Control through MCP" => self.server.is_some(),
+            _ if RECORDINGS.contains(&name) => {
+                (0..RECORDINGS.len()).any(|i| RECORDINGS[i] == name && self.recording[i].is_some())
+            }
             _ => self.on.contains(name),
         }
     }
@@ -923,6 +959,14 @@ impl Station {
                 "Transmitting can only be allowed by hand, in the app".into(),
                 self.ticks,
             ));
+            return;
+        }
+        if let Some(index) = RECORDINGS.iter().position(|r| *r == name) {
+            if on {
+                self.start_recording(index);
+            } else {
+                self.stop_recording(index);
+            }
             return;
         }
         match name {
@@ -946,12 +990,126 @@ impl Station {
             }
         }
         self.unsaved = true;
+        if matches!(name, "Reduction" | "Blanker" | "Notch") {
+            self.sync();
+        }
         if VIEW_SWITCHES.contains(&name) {
             self.config.view.insert(name.into(), on.to_string());
             self.save();
         }
         if on && EMPTY.contains(&name) {
             self.not_yet(name);
+        }
+    }
+
+    /// Where recordings are saved: the folder of the settings, inside the music folder unless it says where it is.
+    pub fn recordings_folder(&self) -> PathBuf {
+        files::desktop(Folder::Music)
+            .unwrap_or_default()
+            .join(self.text("Folder").trim())
+    }
+
+    /// Records the radio of the selected receiver, until it is stopped or that radio stops.
+    fn start_recording(&mut self, index: usize) {
+        let folder = self.recordings_folder();
+        let format = match self.option("Audio format") {
+            "WAV" => Format::Wav,
+            _ => Format::Flac,
+        };
+        let problem = match self.current() {
+            Some(radio) if !radio.running => "The radio is stopped, there is nothing to record",
+            Some(Radio {
+                device,
+                source: Source::Live { engine, .. },
+                ..
+            }) => {
+                let _ = engine.take_record_error();
+                match index {
+                    0 => engine.record_sound(Some((folder, format))),
+                    _ => engine.record_signal(Some(folder)),
+                }
+                self.recording[index] = Some(*device);
+                return;
+            }
+            Some(_) => "Sample radios have nothing to record",
+            None => "There is no radio to record",
+        };
+        self.notice = Some((problem.into(), self.ticks));
+    }
+
+    fn stop_recording(&mut self, index: usize) {
+        let Some(device) = self.recording[index].take() else {
+            return;
+        };
+        if let Some(Source::Live { engine, .. }) = self.radio(device).map(|r| &r.source) {
+            match index {
+                0 => engine.record_sound(None),
+                _ => engine.record_signal(None),
+            }
+        }
+        let folder = self.recordings_folder();
+        self.notice = Some((format!("Saved in {}", folder.display()), self.ticks));
+    }
+
+    /// Ends the recordings of radios that are gone or stopped, and tells if one failed.
+    fn follow_recordings(&mut self) {
+        for index in 0..RECORDINGS.len() {
+            let Some(device) = self.recording[index] else {
+                continue;
+            };
+            let radio = self.radio(device).filter(|r| r.running);
+            match radio.map(|r| &r.source) {
+                Some(Source::Live { engine, .. }) => {
+                    if let Some(error) = engine.take_record_error() {
+                        self.stop_recording(index);
+                        self.notice = Some((format!("Not recorded: {error}"), self.ticks));
+                    }
+                }
+                _ => self.stop_recording(index),
+            }
+        }
+    }
+
+    /// Files being recorded now: which of [`RECORDINGS`], the device and what the engine says about it.
+    pub fn recordings(&self) -> impl Iterator<Item = (&'static str, usize, &Recorded)> {
+        self.radios.iter().flat_map(|radio| {
+            let files = match &radio.source {
+                Source::Live { status, .. } => [&status.sound_file, &status.signal_file],
+                Source::Sample { .. } => [&None, &None],
+            };
+            RECORDINGS
+                .into_iter()
+                .zip(files)
+                .filter_map(|(name, file)| Some((name, radio.device, file.as_ref()?)))
+        })
+    }
+
+    /// The tone the notch removes in Hz; 0 if it finds whistles by itself.
+    pub fn notch_frequency(&self) -> f32 {
+        self.value(Slider::Notch) * 50.0
+    }
+
+    /// Filter, gain control and what is done against noise, for the engine.
+    fn processing(&self, rx: &Receiver) -> Processing {
+        Processing {
+            width: Some(rx.width * 1e3),
+            agc: match self.option("AGC") {
+                "Off" => Agc::Off,
+                "Fast" => Agc::Fast,
+                "Slow" => Agc::Slow,
+                _ => Agc::Medium,
+            },
+            reduction_db: self
+                .is_on("Reduction")
+                .then(|| self.value(Slider::Reduction) * 0.3),
+            // From 20 times as strong as usual down to twice.
+            blanker: self
+                .is_on("Blanker")
+                .then(|| 20.0 * 0.1f32.powf(self.value(Slider::Blanker) / 100.0)),
+            notch: self.is_on("Notch").then(|| match self.notch_frequency() {
+                0.0 => Notch::Auto,
+                hz => Notch::At(hz),
+            }),
         }
     }
 
@@ -1054,6 +1212,7 @@ impl Station {
                     .iter()
                     .for_each(|r| r.scope.borrow_mut().set_row_time(time));
             }
+            "AGC" => self.sync(),
             "Bandwidth" | "Resolution" | "Window" => {
                 self.sync();
                 if self.radios.iter().all(Radio::is_sample) {
@@ -1117,7 +1276,8 @@ impl Station {
                 radio.volume = rx.volume;
                 radio.squelch = rx.squelch;
                 radio.output = rx.output;
-                radio.mode = rx.mode.demodulation().unwrap_or(radio.mode);
+                radio.width = rx.width;
+                radio.mode = rx.mode.demodulation();
             }
             if let Some(connected) = self.radios.iter().find(|r| r.device == device) {
                 self.config.radios[device].gain = connected.gain;
@@ -1202,10 +1362,8 @@ impl Station {
                 engine.set_volume(0.0);
                 continue;
             };
-            let demodulation = rx.mode.demodulation();
-            if let Some(mode) = demodulation {
-                engine.set_mode(mode);
-            }
+            engine.set_mode(rx.mode.demodulation());
+            engine.set_processing(self.processing(rx));
             match self.option("Bandwidth") {
                 "0.96 MHz" => engine.set_sample_rate(960_000, false),
                 "1.92 MHz" => engine.set_sample_rate(1_920_000, false),
@@ -1225,7 +1383,7 @@ impl Station {
                     _ => Shape::BlackmanHarris,
                 },
             );
-            let quiet = self.silent || rx.muted || demodulation.is_none();
+            let quiet = self.silent || rx.muted;
             engine.set_volume(if quiet { 0.0 } else { rx.volume / 100.0 });
             if let Some(side) = side {
                 side.set([Ear::Both, Ear::Left, Ear::Right][rx.output]);
@@ -1285,11 +1443,7 @@ impl Station {
                     return;
                 }
                 let c = &self.config.radios[device];
-                let mode = if c.mode == Demodulation::Nfm {
-                    Mode::Nfm
-                } else {
-                    Mode::Wfm
-                };
+                let mode = Mode::from_engine(c.mode);
                 let settings = Settings {
                     sample_rate: 2_400_000,
                     mode: c.mode,
@@ -1339,6 +1493,9 @@ impl Station {
             rx.muted = muted;
             if let Some(kept) = self.config.radios.get(device) {
                 (rx.squelch, rx.output) = (kept.squelch, kept.output);
+                if (0.2..=rx.mode.widest()).contains(&kept.width) {
+                    rx.width = kept.width;
+                }
             }
             if muted {
                 self.notice = Some((
@@ -1686,7 +1843,12 @@ impl Station {
             .frequency_at(position, radio.center, radio.span)?
             .0;
         // Fine enough for every mode, coarse enough to hit a channel.
-        let raster = if radio.span > 1e6 { 25e3 } else { 2.5e3 };
+        let mode = self.receiver().filter(|r| r.device == device);
+        let fine = mode.map_or(2.5e3, |r| r.mode.raster());
+        let raster = match radio.span {
+            span if span > 1e6 && fine == 2.5e3 => 25e3,
+            _ => fine,
+        };
         Some((hz / raster).round() * raster)
     }
 
@@ -1810,8 +1972,12 @@ impl Station {
                 if let (Some((hz, _)), Some(rx)) = (hz, self.receivers.get_mut(self.selected)) {
                     let one_sided = matches!(rx.mode, Mode::Usb | Mode::Lsb);
                     let width = (hz - rx.frequency).abs() / 1e3 * if one_sided { 1.0 } else { 2.0 };
-                    rx.width = ((width * 2.0).round() / 2.0).clamp(0.5, rx.mode.widest());
+                    // Steps of 0.1 kHz where the filters are narrow.
+                    let steps = if rx.mode.widest() > 6.0 { 2.0 } else { 10.0 };
+                    rx.width = ((width * steps).round() / steps).clamp(0.2, rx.mode.widest());
                 }
+                self.unsaved = true;
+                self.sync();
             }
         }
         cx.notify();

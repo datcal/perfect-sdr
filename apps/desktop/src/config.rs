@@ -27,6 +27,8 @@ pub struct Remembered {
     pub squelch: f32,
     /// 0 both ears, 1 left, 2 right.
     pub output: usize,
+    /// Width of the filter in kHz, 0 is the usual one of the mode.
+    pub width: f64,
 }
 
 impl Default for Remembered {
@@ -39,6 +41,7 @@ impl Default for Remembered {
             gain: 0.0,
             squelch: 0.0,
             output: 0,
+            width: 0.0,
         }
     }
 }
@@ -213,8 +216,8 @@ fn format(c: &Config) -> String {
             r.volume
         );
         text += &format!(
-            "{start}gain = {}\n{start}squelch = {}\n{start}output = {}\n",
-            r.gain, r.squelch, r.output
+            "{start}gain = {}\n{start}squelch = {}\n{start}output = {}\n{start}width = {}\n",
+            r.gain, r.squelch, r.output, r.width
         );
     }
     text += &format!(
@@ -283,6 +286,11 @@ fn parse(text: &str) -> Config {
             "gain" => r.gain = percent(r.gain),
             "squelch" => r.squelch = percent(r.squelch),
             "output" => r.output = value.parse().ok().filter(|o| *o < 3).unwrap_or(r.output),
+            "width" => {
+                r.width = number(value)
+                    .filter(|w| (0.0..=1000.0).contains(w))
+                    .unwrap_or(r.width)
+            }
             // Before there were themes, "palette" was always there, with Thermal if nobody had chosen.
             "palette" if value == "Thermal" => {}
             "palette" | "colors" => {
@@ -331,6 +339,7 @@ mod tests {
                     gain: 58.0,
                     squelch: 18.0,
                     output: 2,
+                    width: 12.5,
                 },
                 Remembered::default(),
                 Remembered::default(),

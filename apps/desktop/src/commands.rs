@@ -5,6 +5,8 @@
 //! The tools call the same methods of [`Station`] as the buttons. What has no tool of its own can be done with
 //! `input`, which clicks and types in the window like a hand, so nothing in the app is out of reach.
 
+use std::path::PathBuf;
+
 use gpui::{
     AnyWindowHandle, App, Context, Keystroke, Modifiers, MouseButton, MouseDownEvent,
     MouseMoveEvent, MouseUpEvent, Pixels, PlatformInput, Point, ScrollDelta, ScrollEvent,
@@ -31,7 +33,8 @@ pub enum Outcome {
     Sound {
         recording: Recording,
         seconds: f32,
-        save: bool,
+        /// The folder in which to keep it.
+        save: Option<PathBuf>,
     },
     #[cfg(target_os = "linux")]
     Picture {
@@ -126,7 +129,10 @@ pub const TOOLS: &[Tool] = &[
         "set",
         false,
         "Sets switches (true or false), options (one of their choices), sliders (0 to 100) and text fields by the \
-         names that state with all=true lists. Transmitting can only be allowed by hand.",
+         names that state with all=true lists. Transmitting can only be allowed by hand. For the sound: the option AGC, the \
+         switches Reduction, Blanker and Notch with the sliders Noise reduction (0.3 dB per step), Noise blanker and Notch \
+         frequency (50 Hz per step, 0 finds whistles by itself). Record audio and Record spectrum record the radio of the \
+         selected receiver into files; state shows them.",
         &[(
             "values",
             "object",
@@ -201,7 +207,11 @@ pub const TOOLS: &[Tool] = &[
          completely silent, and how alike they are (1 is the same). With save=true it also keeps a WAV file.",
         &[
             ("seconds", "number", "0.1 to 120, default 3"),
-            ("save", "boolean", "Keep a WAV file in the music folder"),
+            (
+                "save",
+                "boolean",
+                "Keep a WAV file in the folder of the recordings",
+            ),
         ],
     ),
     tool(
@@ -356,7 +366,7 @@ const CHANGED_CONTACT: &[(&str, &str, &str)] = contact_arguments!(
 );
 
 /// The switches that are off at the start; [`ON`] has the others.
-const OFF: [&str; 20] = [
+const OFF: [&str; 21] = [
     "Peak hold",
     "Signal names",
     "Show info buttons",
@@ -371,6 +381,7 @@ const OFF: [&str; 20] = [
     "Record spectrum",
     "Repeat",
     "Follow send",
+    "Reduction",
     "Blanker",
     "Notch",
     "Start with the program",
@@ -554,7 +565,10 @@ pub fn run(
                 return Ok(Outcome::Sound {
                     recording: audio.record(seconds),
                     seconds,
-                    save: given.truth("save")?.unwrap_or(false),
+                    save: given
+                        .truth("save")?
+                        .unwrap_or(false)
+                        .then(|| s.recordings_folder()),
                 });
             }
             result.map(|value| Outcome::Done(if value.is_null() { s.summary() } else { value }))
@@ -1269,10 +1283,20 @@ impl Station {
                 })
             })
             .collect();
+        let recordings: Vec<Value> = self
+            .recordings()
+            .map(|(what, radio, file)| {
+                json!({
+                    "what": what, "radio": radio, "file": file.path, "seconds": file.seconds.round(),
+                    "parts_lost": file.lost,
+                })
+            })
+            .collect();
         let layout = LAYOUTS.iter().find(|l| l.1 == self.layout).map(|l| l.0);
         json!({
             "radios": radios,
             "receivers": receivers,
+            "recordings": recordings,
             "screen": self.screen.label(),
             "tab": self.tab(),
             "window": self.dialog.map(|d| match d {

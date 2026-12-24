@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 
-//! The whole chain against a small `rtl_tcp` server that transmits FM.
+//! The whole chain against a small `rtl_tcp` server that makes up the signals.
 
 use std::f64::consts::TAU;
 use std::io::{ErrorKind, Read, Write};
@@ -11,7 +11,8 @@ use std::sync::mpsc::{Sender, channel};
 use std::time::{Duration, Instant};
 
 use perfect_sdr_engine::{
-    AudioReceiver, Connection, Engine, Gain, Mode, SPECTRUM_BINS, Settings, Status,
+    AudioReceiver, Connection, Engine, Format, Gain, Mode, Processing, SPECTRUM_BINS, Settings,
+    Status,
 };
 
 /// Connections are slow (a fifth of the samples) until number `good`. Returns the address and the connection count.
@@ -315,4 +316,111 @@ fn two_radios_run_independently() {
     std::thread::sleep(Duration::from_millis(700));
     assert!((298..=302).contains(&periods(&mut second_audio)));
     assert_eq!(second.status().connection, Connection::Connected);
+}
+
+/// Serves one connection with an AM station and a neighbour 3 kHz above it that is only a carrier.
+fn am_server() -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap().to_string();
+    std::thread::spawn(move || {
+        let (mut socket, _) = listener.accept().unwrap();
+        socket.write_all(b"RTL0\0\0\0\x05\0\0\0\x1d").unwrap();
+        let rate = 960_000.0;
+        // The band of the first setting: the station is 240 kHz above its middle. Repeats after 10 ms.
+        let block: Vec<u8> = (0..9_600)
+            .flat_map(|i| {
+                let angle = |hz: f64| TAU * hz * i as f64 / rate;
+                let strength = 0.2 * (1.0 + 0.5 * angle(1_000.0).sin());
+                let (station, neighbour) = (angle(240_000.0), angle(243_000.0));
+                [
+                    strength * station.cos() + 0.1 * neighbour.cos(),
+                    strength * station.sin() + 0.1 * neighbour.sin(),
+                ]
+                .map(|x| (x * 127.5 + 127.5).round() as u8)
+            })
+            .collect();
+        let mut next = Instant::now();
+        while socket.write_all(&block).is_ok() {
+            next += Duration::from_millis(10);
+            std::thread::sleep(next.saturating_duration_since(Instant::now()));
+        }
+    });
+    address
+}
+
+#[test]
+fn hears_am_and_records_sound_and_signal() {
+    let folder = std::env::temp_dir().join(format!("perfect-sdr-engine-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    let (engine, mut audio) = Engine::start(Settings {
+        mode: Mode::Am,
+        volume: 1.0,
+        processing: Processing {
+            width: Some(4_000.0),
+            ..Default::default()
+        },
+        ..Default::default()
+    });
+    engine.connect(&am_server());
+    wait(&engine, "connected", |s| {
+        s.connection == Connection::Connected
+    });
+    std::thread::sleep(Duration::from_millis(600));
+    while audio.pop().is_ok() {}
+    // Recordings are not affected by the volume.
+    engine.record_sound(Some((folder.clone(), Format::Wav)));
+    engine.record_signal(Some(folder.clone()));
+    std::thread::sleep(Duration::from_millis(900));
+    let heard = periods(&mut audio);
+    assert!((498..=502).contains(&heard), "{heard}");
+    engine.set_volume(0.0);
+    let status = engine.status();
+    let (sound, signal) = (status.sound_file.unwrap(), status.signal_file.unwrap());
+    assert!(sound.seconds > 0.6 && signal.seconds > 0.6);
+    // Another band ends the file and starts the next one.
+    engine.set_center(100_100_000.0);
+    std::thread::sleep(Duration::from_millis(600));
+    engine.record_sound(None);
+    engine.record_signal(None);
+    wait(&engine, "stopped", |s| {
+        s.sound_file.is_none() && s.signal_file.is_none()
+    });
+    assert_eq!(engine.take_record_error(), None);
+
+    let read = |path: &std::path::Path| -> Vec<i16> {
+        let bytes = std::fs::read(path).unwrap();
+        let size = u32::from_le_bytes(bytes[76..80].try_into().unwrap()) as usize;
+        assert_eq!(bytes.len(), 80 + size);
+        let values = bytes[80..].chunks(2);
+        values.map(|b| i16::from_le_bytes([b[0], b[1]])).collect()
+    };
+    let recorded = read(&sound.path);
+    let loudest = recorded[..24_000].iter().map(|x| x.unsigned_abs()).max();
+    assert!((6_000..20_000).contains(&loudest.unwrap()), "{loudest:?}");
+    let signals: Vec<_> = std::fs::read_dir(&folder)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.to_string_lossy().ends_with("_IQ.wav"))
+        .collect();
+    assert_eq!(signals.len(), 2, "{signals:?}");
+    assert!(signal.path.to_string_lossy().contains("_99760000Hz_IQ"));
+    // I and Q are not mixed up: the station lies above the middle, so the phase grows.
+    let values = read(&signal.path);
+    let turn = values[..4_000]
+        .chunks(2)
+        .collect::<Vec<_>>()
+        .windows(2)
+        .map(|w| w[0][0] as i64 * w[1][1] as i64 - w[0][1] as i64 * w[1][0] as i64)
+        .sum::<i64>();
+    assert!(turn > 0);
+
+    engine.record_sound(Some((sound.path.join("no folder"), Format::Flac)));
+    let start = Instant::now();
+    while engine.take_record_error().is_none() {
+        assert!(start.elapsed() < Duration::from_secs(2));
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(engine.status().sound_file.is_none());
+    drop(engine);
+    std::fs::remove_dir_all(folder).unwrap();
 }

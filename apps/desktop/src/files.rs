@@ -7,13 +7,20 @@ use std::path::{Path, PathBuf};
 #[derive(Clone, Copy)]
 pub enum Folder {
     Documents,
+    Music,
     Pictures,
 }
 
-/// The folder of the desktop, whatever it is called in the person's language, and in it one for the app.
+/// The app's own folder in one of the folders of the desktop.
 pub fn folder(folder: Folder) -> Result<PathBuf, String> {
+    Ok(desktop(folder)?.join("Perfect SDR"))
+}
+
+/// A folder of the desktop, whatever it is called in the person's language.
+pub fn desktop(folder: Folder) -> Result<PathBuf, String> {
     let (key, name) = match folder {
         Folder::Documents => ("XDG_DOCUMENTS_DIR", "Documents"),
+        Folder::Music => ("XDG_MUSIC_DIR", "Music"),
         Folder::Pictures => ("XDG_PICTURES_DIR", "Pictures"),
     };
     let home = std::env::home_dir().ok_or("There is no home folder")?;
@@ -23,7 +30,7 @@ pub fn folder(folder: Folder) -> Result<PathBuf, String> {
     let named = std::fs::read_to_string(settings)
         .ok()
         .and_then(|text| named(&text, key, &home));
-    Ok(named.unwrap_or_else(|| home.join(name)).join("Perfect SDR"))
+    Ok(named.unwrap_or_else(|| home.join(name)))
 }
 
 fn named(text: &str, key: &str, home: &Path) -> Option<PathBuf> {
