@@ -69,6 +69,12 @@ impl Folder {
 
 impl Remote for Folder {
     fn list(&mut self, folders: &[&str]) -> Result<BTreeMap<String, String>, String> {
+        if !self.outside.is_dir()
+            && let Some(now) = crate::kio::reopen(&self.outside)
+        {
+            self.outside = now?;
+            self.folder = self.outside.join("Perfect SDR");
+        }
         // It is not made if it is missing: a disk that is not mounted must not look like an empty one.
         if !self.outside.is_dir() {
             return Err(format!(

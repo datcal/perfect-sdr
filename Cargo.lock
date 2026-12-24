@@ -4104,6 +4104,7 @@ dependencies = [
  "roxmltree",
  "serde_json",
  "ureq",
+ "zbus 5.19.0",
 ]
 
 [[package]]

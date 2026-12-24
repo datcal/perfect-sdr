@@ -36,6 +36,9 @@ In a folder there is also `files.txt` with the names of all files. An iPad shows
 but opens every file whose name it knows. It finds the data of the other devices as soon as one of them has written this list,
 which version 0.12.0 and older do not do. If it knows one file of a device, it also looks for the others of that device.
 
+A network folder that you open in the file manager of KDE gets a new path after every sign-in. The app asks KDE for it again,
+so it does not have to be chosen again.
+
 The files are not encrypted by the app. Whoever runs the service can read them, as with your other files there.
 
 The password for the server and the access to Google are in `accounts.json` beside `desktop.conf`. On Linux and macOS only
