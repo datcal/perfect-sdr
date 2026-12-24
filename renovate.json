@@ -1,6 +1,37 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": [
-    "config:recommended"
+    "config:recommended",
+    ":semanticCommits",
+    ":semanticCommitTypeAll(chore)"
+  ],
+  "separateMajorMinor": false,
+  "schedule": ["before 6am on monday"],
+  "packageRules": [
+    {
+      "description": "One pull request for everything that should work without changes to our code",
+      "matchPackageNames": ["*"],
+      "groupName": "all compatible updates",
+      "groupSlug": "compatible"
+    },
+    {
+      "description": "One for everything that may need changes. Before 1.0 a new minor version may break too",
+      "matchUpdateTypes": ["major"],
+      "groupName": "all breaking updates",
+      "groupSlug": "breaking"
+    },
+    {
+      "matchUpdateTypes": ["minor"],
+      "matchCurrentVersion": "/^[~^=]?0\\./",
+      "groupName": "all breaking updates",
+      "groupSlug": "breaking"
+    },
+    {
+      "description": "Has to be updated by hand together with the changed copies in vendor, so only on request in the dashboard",
+      "matchPackageNames": ["gpui", "gpui_*"],
+      "dependencyDashboardApproval": true,
+      "groupName": "GPUI",
+      "groupSlug": "gpui"
+    }
   ]
 }
