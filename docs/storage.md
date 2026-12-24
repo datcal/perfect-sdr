@@ -9,7 +9,7 @@ on a Mac and `%APPDATA%\perfect-sdr` on Windows.
 | `logbook/DEVICE.jsonl` | Contacts that were written on this device |
 | `memories/DEVICE.jsonl` | Memories that were written on this device |
 | `settings/DEVICE.jsonl` | Settings for all devices that were changed on this device, only with sync |
-| `accounts.json` | Password and access for sync. Never copied |
+| `accounts.json` | Passwords for sync and the transceiver, and access for sync. Never copied |
 | `themes/` | Your own themes |
 
 `DEVICE` is a random name that a computer gets at its first start. It is the line `device` in `desktop.conf`.

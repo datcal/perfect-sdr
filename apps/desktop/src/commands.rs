@@ -29,6 +29,7 @@ use crate::ribbon;
 use crate::station::*;
 use crate::sync;
 use crate::themes;
+use crate::transceiver;
 use crate::windows::{Module, Opened, monitors};
 
 pub type Arguments = Map<String, Value>;
@@ -407,6 +408,24 @@ pub const TOOLS: &[Tool] = &[
         )],
     ),
     tool(
+        "transceiver",
+        false,
+        "Reads and sets frequency and mode of the transceiver beside the computer, such as an Icom, Kenwood or Yaesu. \
+         Choose the way with set: Transceiver connection, Transceiver address, and for an Icom on the network Transceiver \
+         user and Transceiver password. The option Follow transceiver keeps it and the selected receiver on the same \
+         frequency. It cannot make the radio transmit. New values show in the state a moment later.",
+        &[
+            (
+                "action",
+                "string",
+                "state (default), connect, disconnect, take_over (tunes the selected receiver like the transceiver) or \
+                 send (tunes the transceiver like the selected receiver)",
+            ),
+            ("frequency_hz", "number", "Tunes the transceiver, in Hz"),
+            ("mode", "string", "AM, NFM, WFM, USB, LSB or CW"),
+        ],
+    ),
+    tool(
         "memory",
         false,
         "Saves a frequency in the memories, changes, tunes to or deletes one. The memories are in state with all=true.",
@@ -462,7 +481,8 @@ const CHANGED_CONTACT: &[(&str, &str, &str)] = contact_arguments!(
 );
 
 /// The switches that are off at the start; [`ON`] has the others.
-const OFF: [&str; 24] = [
+const OFF: [&str; 25] = [
+    transceiver::SWITCH,
     "Peak hold",
     "Signal names",
     "Show info buttons",
@@ -936,6 +956,15 @@ impl Station {
             "contact" => return self.contact_command(given),
             "logbook" => return self.logbook_command(given, cx),
             "memory" => return self.memory_command(given),
+            "transceiver" => {
+                let mode = match given.text("mode")? {
+                    Some(name) => Some(find("mode", &name, Mode::ALL, |m| m.label())?),
+                    None => None,
+                };
+                let action = given.text("action")?;
+                let frequency = given.number("frequency_hz")?;
+                return self.transceiver_command(action.as_deref(), frequency, mode);
+            }
             "sync" => {
                 match given.text("action")?.as_deref() {
                     None | Some("state") => {}
@@ -1468,6 +1497,7 @@ impl Station {
             "receivers": receivers,
             "recordings": recordings,
             "sstv": self.picture_state(),
+            "transceiver": self.transceiver_state(),
             "screen": self.screen.label(),
             "tab": self.tab(),
             "window": self.dialog.map(|d| match d {
@@ -1511,8 +1541,10 @@ impl Station {
             .map(|(name, slider)| (name.into(), self.value(slider).into()))
             .collect();
         let mut texts = self.texts.clone();
-        if texts.remove(sync::PASSWORD).is_some_and(|t| !t.is_empty()) {
-            texts.insert(sync::PASSWORD, "(set)".into());
+        for name in [sync::PASSWORD, transceiver::PASSWORD] {
+            if let Some(text) = texts.get_mut(name).filter(|t| !t.is_empty()) {
+                *text = "(set)".into();
+            }
         }
         let known: Vec<Value> = DEVICES
             .iter()

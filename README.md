@@ -137,6 +137,23 @@ Your location is not sent: everybody asks for the whole world, and the app picks
 are our own estimate from how many parts of the world were reached. **wspr.live does not allow commercial use**, so
 whoever sells an app made from this one needs another source.
 
+### Transceiver
+
+The app can read and set the frequency and the mode of the radio beside your computer, and show its signal meter. It is in the tab
+Receive > Transceiver, and is set up in Settings, Transceiver. **It cannot make the radio transmit.**
+
+- **Icom, Kenwood, Yaesu and several hundred others** on a USB or serial cable, through [Hamlib](https://hamlib.github.io). Install it
+  (on Ubuntu the package `libhamlib-utils`), look up the number of your radio with `rigctl -l`, and start its server, for example for an
+  IC-7300: `rigctld -m 3073 -r /dev/ttyUSB0`. Leave the address empty if it runs on the same computer. rigctld has no login, so use it
+  only in a trusted network.
+- **Icom radios with a network port**, such as IC-705, IC-7610, IC-9700 and IC-905, without another program. Switch on network
+  control in the menu of the radio and set up a user there. The radio serves one program at a time.
+
+Follow transceiver keeps the radio and the selected receiver together: turn the knob and the app goes along, click in the spectrum
+and the radio does, or both. Connecting never changes what the radio is tuned to. With a satellite, the radio gets the
+frequency with the Doppler shift. **Neither way was tried with a real radio yet**: Hamlib only with its built-in dummy radio, the
+Icom network with an imitation of our own. Please [report](https://github.com/datcal/perfect-sdr/issues) how yours does.
+
 ### Parts in windows of their own
 
 Every part, for example a waterfall, the satellite map or the receivers, can be taken out of the main window: with the
@@ -243,6 +260,7 @@ There is no password: any program on this computer can connect while it is on, b
 | `crates/propagation` | Shortwave conditions: beacons, reception reports, sun and magnetic field. Pure computation |
 | `crates/source` | Receivers, behind the traits `SampleStream` and `Control`. `rtl_usb` for sticks on USB, `rtl_tcp` for the network |
 | `crates/engine` | Connection, tuning, audio output, recordings and the threads. Everything an interface needs |
+| `crates/rig` | Frequency and mode of a transceiver, through rigctld or the network port of an Icom. Cannot transmit |
 | `crates/logbook` | Contacts, how they are kept on the disk, and ADIF files |
 | `crates/sync` | Copies those files between devices: a shared folder, WebDAV, Google Drive |
 | `apps/desktop` | The desktop app: the GPUI interface and the settings file |

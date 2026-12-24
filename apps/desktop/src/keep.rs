@@ -12,6 +12,7 @@ use crate::orbit::SATELLITES;
 use crate::panels::CHOICES;
 use crate::station::*;
 use crate::sync;
+use crate::transceiver;
 
 /// Switches that start the same way every time. Whoever wants to transmit has to allow it by hand after every start.
 const NEVER: [&str; 5] = [
@@ -45,6 +46,7 @@ fn is_kept(name: &str) -> bool {
         && !FORM.contains(&name)
         && !ADDRESSES.contains(&name)
         && name != sync::PASSWORD
+        && name != transceiver::PASSWORD
         && name != "Moment in the pass"
 }
 

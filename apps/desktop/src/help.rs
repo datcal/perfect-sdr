@@ -33,6 +33,52 @@ const TEXTS: &[(&str, &str)] = &[
     ),
     ("Data", "Where the values come from."),
     (
+        "Transceiver tab",
+        "Reads and sets the frequency and the mode of the radio beside your computer, such as an Icom, Kenwood or Yaesu. It cannot make it transmit.",
+    ),
+    (
+        "Transceiver",
+        "What the radio is tuned to, its mode and its signal meter.",
+    ),
+    ("Connection", "Connects your radio, and how that is done."),
+    (
+        "Connect transceiver",
+        "Connects the radio that is set up in the settings, also after the next start. Press again to disconnect.",
+    ),
+    (
+        "Transceiver settings",
+        "How the radio is connected and at which address it is.",
+    ),
+    (
+        "Transceiver connection",
+        "Hamlib is a free program that knows several hundred radios; its part rigctld has to run. Icom network is for Icom radios with a network port and needs no other program.",
+    ),
+    (
+        "Transceiver address",
+        "For Hamlib the computer on which rigctld runs, with its port if it is not 4532. Empty is this computer. For an Icom the address that its network menu shows.",
+    ),
+    (
+        "Transceiver user",
+        "The name of the user that is set up in the network menu of the radio.",
+    ),
+    (
+        "Transceiver password",
+        "The password of that user. It is kept on this computer only, in a file that only you can read.",
+    ),
+    (
+        "Follow transceiver",
+        "Keeps your radio and the selected receiver on the same frequency and mode. Receiver follows: turn the knob of the radio and the app goes along. Transceiver follows: a click in the spectrum tunes the radio. Both ways does both.",
+    ),
+    ("Once", "Copies frequency and mode a single time."),
+    (
+        "Take over",
+        "Tunes the selected receiver to the frequency and mode of your radio.",
+    ),
+    (
+        "Send to radio",
+        "Tunes your radio to the frequency and mode of the selected receiver.",
+    ),
+    (
         "Refresh",
         "Loads what can be newer by now from NOAA and wspr.live.",
     ),
