@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.12.0](https://github.com/datcal/perfect-sdr/compare/v0.11.0...v0.12.0) (2026-12-24)
+
+
+### Features
+
+* **audio:** choose the speaker and what happens to the sound ([e0551b4](https://github.com/datcal/perfect-sdr/commit/e0551b4c04dbdf92b098a981875084a10ca3015a))
+* **audio:** draw what is heard by tone for real radios ([0efa6d0](https://github.com/datcal/perfect-sdr/commit/0efa6d06224aa3b0df5d51655117bf6e98915fda))
+* **desktop:** run on an iPad ([8401fc7](https://github.com/datcal/perfect-sdr/commit/8401fc7c90fd0891a9d6e63a3f621cc6e96d5aa0))
+* **desktop:** save layouts, take screenshots and print cards ([fc0ef13](https://github.com/datcal/perfect-sdr/commit/fc0ef13c03d841ebe4246f0a69b0be5f79a7b04d))
+* **radio:** correct the frequency and obey the reconnect switch ([971dad6](https://github.com/datcal/perfect-sdr/commit/971dad699328debcffec93df3a5bdde05e2be183))
+* **recording:** play recordings back ([73ebd5c](https://github.com/datcal/perfect-sdr/commit/73ebd5c5ff6bcc9496bf380cdc15b5eeb3fd6b16))
+* **satellites:** add CubeSats, where to send, and fuller settings pages ([4848349](https://github.com/datcal/perfect-sdr/commit/484834965c5472c44c8186cb4e1c47ea06d9af34))
+* **satellites:** record passes by themselves and remind of them ([e222902](https://github.com/datcal/perfect-sdr/commit/e2229026aa2353611880220ae71644169a252c9e))
+
+
+### Bug Fixes
+
+* **desktop:** move along the band without changing the frequency ([5fbe585](https://github.com/datcal/perfect-sdr/commit/5fbe5851d76bb9b2387cb547cdeeaefdbb2d833c))
+* **desktop:** open printed cards on an iPad as well ([310c889](https://github.com/datcal/perfect-sdr/commit/310c8897bfcd1a50c13916220252ec0a02e39e5b))
+* **scan:** say why a scan ended when recording or rewinding ([9bbb2a6](https://github.com/datcal/perfect-sdr/commit/9bbb2a619af44258e51276e1a8a0d2b49ca6cc5a))
+* **source:** notice a stick that has hung up ([8b7890d](https://github.com/datcal/perfect-sdr/commit/8b7890d35e923fdfd38cd6d7f9a4f58ea10a7a47))
+
 ## [0.11.0](https://github.com/datcal/perfect-sdr/compare/v0.10.1...v0.11.0) (2026-12-24)
 
 
