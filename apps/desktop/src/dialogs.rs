@@ -637,7 +637,7 @@ impl Station {
             position,
             time,
         } = menu;
-        let height = if time.is_some() { 158.0 } else { 134.0 };
+        let height = if time.is_some() { 182.0 } else { 158.0 };
         let (x, y) = Self::inside(position, 200.0, height, window);
         let entry = |name: &'static str| flat(name, name).w_full();
         let content = column()
@@ -682,6 +682,12 @@ impl Station {
                 }
                 s.save_memory();
             })))
+            .child(
+                entry("What is this signal?").on_click(Self::act(cx, move |s| {
+                    s.menu = None;
+                    s.identify_at(device, position);
+                })),
+            )
             .child(entry("Log contact").on_click(Self::act(cx, move |s| {
                 s.tune_radio(device, frequency);
                 s.show(Screen::Logbook);

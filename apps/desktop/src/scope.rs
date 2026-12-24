@@ -5,6 +5,8 @@
 //! The history is kept as levels and drawn as images of a few rows each. A finished image never changes, so only the
 //! newest one has to be sent to the graphics card for a new row. Zooming or other colors draw them again.
 
+mod area;
+
 use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -15,6 +17,8 @@ use gpui::{
 };
 use image::{Frame, RgbaImage};
 use perfect_sdr_engine::SpectrumFrame;
+
+pub use area::{Area, Spot};
 
 use crate::theme::{clear, hue, small, theme};
 use crate::themes::{Signal, blend, mix, version};
@@ -323,6 +327,8 @@ pub struct Scope {
     /// Lowest level on the scale.
     bottom: f32,
     follow: (f32, f32),
+    /// Highest level in the spectrum and how many dB it shows, as last drawn.
+    shown_levels: (f32, f32),
     pub bounds: Bounds<Pixels>,
     /// Width of the level scale at the right, 0 without one.
     levels: f32,
@@ -397,6 +403,7 @@ impl Scope {
             part: SPECTRUM,
             bottom: -122.0,
             follow: (0.5, 0.28),
+            shown_levels: (0.0, 90.0),
             bounds: Bounds::default(),
             levels: 0.0,
             pointer: None,
@@ -771,6 +778,7 @@ impl Scope {
         let most = if look.unit == "dB" { 5.0 } else { f32::MAX };
         let highest = (self.bottom + look.range).min(most.max(self.bottom + 40.0));
         let range = highest - self.bottom + below_noise;
+        self.shown_levels = (highest, range);
         let y_of = |db: f32| (highest - db) / range * spectrum;
         let mut pen = Pen {
             left,

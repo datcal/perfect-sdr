@@ -15,6 +15,7 @@ mod icons;
 mod keep;
 mod logbook;
 mod mcp;
+mod measure;
 mod orbit;
 mod orbit_data;
 mod panels;

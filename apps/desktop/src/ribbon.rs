@@ -284,6 +284,17 @@ impl Station {
         )
     }
 
+    fn signal_group(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+        let measure: Entry = ("Measure", "ruler", "Measure", Do(Self::toggle_measuring));
+        let identify: Entry = ("Identify", "what", "Identify", Do(Self::identify));
+        let buttons = [
+            self.lit(measure, self.measuring.on, cx),
+            self.picture(identify, cx),
+        ];
+        let buttons = row().items_stretch().gap(px(2.0)).children(buttons);
+        self.group("Inspect", buttons, cx)
+    }
+
     /// Small buttons in two rows, filled column by column.
     fn small(
         &self,
@@ -822,6 +833,7 @@ impl Station {
                     ),
                     self.pictures("Record", vec![AUDIO, SPECTRUM], cx),
                     self.rewind_group(cx),
+                    self.signal_group(cx),
                     self.pictures(
                         "Extras",
                         vec![("Screenshot", "shot", "Screenshot", Nothing)],

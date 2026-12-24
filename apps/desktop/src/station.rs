@@ -26,6 +26,7 @@ use crate::config::{self, Config, Heard};
 use crate::files::{self, Folder};
 use crate::keep::Defaults;
 use crate::mcp;
+use crate::measure::Measuring;
 use crate::orbit::{SATELLITES, Sky};
 use crate::propagation::Propagation;
 use crate::records::{Ask, Contact, FileWish, Memory, Records};
@@ -111,7 +112,7 @@ impl Mode {
         }
     }
 
-    fn from_engine(mode: Demodulation) -> Self {
+    pub fn from_engine(mode: Demodulation) -> Self {
         Mode::ALL
             .into_iter()
             .find(|m| m.demodulation() == mode)
@@ -649,6 +650,7 @@ pub struct Station {
     /// Where things are on the screen, noted while drawing.
     pub places: Rc<RefCell<HashMap<Place, Bounds<Pixels>>>>,
     dragging: Option<Drag>,
+    pub measuring: Measuring,
     /// Size of the window, of the main one unless another is being drawn.
     pub window: (f32, f32),
     /// The other windows that are open, and those to be opened once more.
@@ -700,6 +702,8 @@ enum Drag {
     Axis(usize),
     /// The seconds beside the waterfall of this device, from this height and with this moment at the top.
     Time(usize, Pixels, Instant),
+    /// A box to measure in, see `measure.rs`.
+    Box,
 }
 
 impl Station {
@@ -864,6 +868,7 @@ impl Station {
             recorded: HashSet::new(),
             entry: String::new(),
             places: Rc::default(),
+            measuring: Measuring::default(),
             dragging: None,
             window: (1440.0, 900.0),
             windows: HashMap::new(),
@@ -2162,7 +2167,7 @@ impl Station {
             .any(|e| *e != 0.0 && (rx.received() + e - hz).abs() < reach)
     }
 
-    fn frequency_at(&self, device: usize, position: Point<Pixels>) -> Option<f64> {
+    pub fn frequency_at(&self, device: usize, position: Point<Pixels>) -> Option<f64> {
         let radio = self.radio(device)?;
         let hz = radio
             .scope
@@ -2268,7 +2273,9 @@ impl Station {
             self.dragging = Some(Drag::Time(device, position.y, time));
             return;
         }
-        if self.on_edge(device, position) {
+        if self.grab_box(device, position) {
+            self.dragging = Some(Drag::Box);
+        } else if self.on_edge(device, position) {
             self.dragging = Some(Drag::Edge(device));
         } else if let Some(hz) = self.frequency_at(device, position) {
             self.tune_radio(device, hz);
@@ -2295,6 +2302,7 @@ impl Station {
         }
         match drag {
             Drag::Slider(slider) => self.slide(slider, event.position),
+            Drag::Box => self.pull_box(event.position),
             Drag::Level(_, from, floor) => {
                 let moved = f32::from(event.position.y - from);
                 self.set_value(
@@ -2338,6 +2346,7 @@ impl Station {
     pub fn released(&mut self) {
         match self.dragging.take() {
             Some(Drag::Border(_) | Drag::Axis(_)) => self.save(),
+            Some(Drag::Box) => self.drop_box(),
             // The sound follows when the waterfall is where it should be.
             Some(Drag::Time(device, ..)) => {
                 let time = self.radio(device).and_then(|r| r.scope.borrow().past());
@@ -2446,6 +2455,7 @@ impl Station {
             if self.hint.take().is_none()
                 && self.menu.take().is_none()
                 && self.popup.take().is_none()
+                && !(self.dialog.is_none() && self.clear_box())
             {
                 self.dialog = None;
                 self.question = None;

@@ -5,6 +5,8 @@
 //! The tools call the same methods of [`Station`] as the buttons. What has no tool of its own can be done with
 //! `input`, which clicks and types in the window like a hand, so nothing in the app is out of reach.
 
+mod measure;
+
 use std::path::PathBuf;
 
 use gpui::{
@@ -82,6 +84,7 @@ const WINDOW: (&str, &str, &str) = (
 );
 
 pub const TOOLS: &[Tool] = &[
+    measure::TOOL,
     tool(
         "state",
         true,
@@ -909,6 +912,7 @@ impl Station {
                 }
                 return Ok(state);
             }
+            "measure" => return self.measure_command(given),
             "signals" => return self.signals(given),
             "rewind" => {
                 let device = self.connected(given.text("radio")?)?;
