@@ -16,6 +16,11 @@ const USABLE: f64 = 0.84;
 const PANORAMA: usize = 8192;
 /// Values beside the middle of the received band that may show a line made by the radio itself.
 const SPIKE: usize = 4;
+/// Some tuners, such as the FC0012, also raise the noise around the middle, less and less further out. How much is
+/// measured between these distances, in Hz.
+const HUMP: (f64, f64) = (15e3, 40e3);
+/// What is higher there is a station, as a factor of the noise.
+const HIGHEST_HUMP: f32 = 7.0;
 /// Without a spectrum for so long the radio is asked again to go there.
 const PATIENCE: Duration = Duration::from_secs(1);
 /// A signal is only over when it is clearly weaker than it had to be at first.
@@ -138,7 +143,7 @@ struct Spectrum {
 }
 
 impl Spectrum {
-    /// Removes the line in the middle.
+    /// Removes the line in the middle, and the noise of the radio around it.
     fn new(frame: &SpectrumFrame, sum: &[f32], count: usize) -> Self {
         let mut levels: Vec<f32> = sum.iter().map(|l| l / count.max(1) as f32).collect();
         let middle = levels.len() / 2;
@@ -149,10 +154,42 @@ impl Spectrum {
                 *level = low + (high - low) * i as f32 / (last - first) as f32;
             }
         }
-        Self {
+        let mut spectrum = Self {
             center: frame.center,
             rate: frame.sample_rate as f64,
             levels,
+        };
+        spectrum.flatten();
+        spectrum
+    }
+
+    /// Takes away the noise that a radio adds around the middle, or it would be found as a signal in every part.
+    fn flatten(&mut self) {
+        let noise = self.noise();
+        let above = |low: f64, high: f64| {
+            let mut part = self.part(self.center + low, self.center + high).to_vec();
+            let place = part.len() / 2;
+            if part.is_empty() {
+                return 0.0;
+            }
+            let middle = *part.select_nth_unstable_by(place, f32::total_cmp).1;
+            10f32.powf((middle - noise) / 10.0) - 1.0
+        };
+        // A signal is mostly on one side only, the noise of the radio is on both.
+        let measured = above(HUMP.0, HUMP.1).min(above(-HUMP.1, -HUMP.0));
+        if !(0.3..HIGHEST_HUMP).contains(&measured) {
+            return;
+        }
+        // It halves with every doubling of the distance.
+        let strength = measured * ((HUMP.0 + HUMP.1) / 2.0) as f32;
+        let bin = (self.rate / self.levels.len() as f64) as f32;
+        let middle = self.levels.len() / 2;
+        for (i, level) in self.levels.iter_mut().enumerate() {
+            let hump = strength / (i.abs_diff(middle).max(SPIKE) as f32 * bin);
+            let power = 10f32.powf((*level - noise) / 10.0);
+            // What is only noise comes down to the rest of it, and strong signals keep their level.
+            let left = (power / (1.0 + hump)).max(power - 4.0 * hump);
+            *level = noise + 10.0 * left.log10();
         }
     }
 
@@ -648,6 +685,8 @@ mod tests {
         heard: Vec<f64>,
         centers: Vec<f64>,
         rate: f64,
+        /// Noise around the middle, as a factor of the rest of it at a distance of 10 kHz.
+        hump: f64,
     }
 
     impl Radio {
@@ -659,6 +698,7 @@ mod tests {
                 heard: Vec::new(),
                 centers: Vec::new(),
                 rate: RATE,
+                hump: 0.0,
             }
         }
 
@@ -671,7 +711,9 @@ mod tests {
                     if i.abs_diff(BINS / 2) < 3 {
                         return -30.0;
                     }
+                    let hump = self.hump * 10e3 / (hz - self.center).abs();
                     let noise = -80.0 + (i * 7919 % 13) as f32 / 6.0 - 1.0;
+                    let noise = noise + 10.0 * (1.0 + hump as f32).log10();
                     self.signals
                         .iter()
                         .filter(|s| (s.0 - hz).abs() <= (s.1 / 2.0).max(bin / 2.0))
@@ -745,6 +787,28 @@ mod tests {
         assert_eq!(found, expected);
         assert!(scanner.rounds().0 >= 1);
         assert!(radio.heard.is_empty());
+    }
+
+    #[test]
+    fn the_noise_of_the_radio_around_the_middle_is_no_signal() {
+        // As an FC0012 has it in the 70 cm band, and at 860 MHz.
+        for hump in [4.0, 10.0] {
+            let mut radio = Radio::new(&[]);
+            radio.hump = hump;
+            let plan = range(430e6, 440e6, 12.5e3, 15e3);
+            let mut scanner = Scanner::new(plan.clone(), never(), RATE).unwrap();
+            assert_eq!(radio.run(&mut scanner, 1.5), []);
+
+            // Signals next to the middles are still found.
+            let mut centers = radio.centers.clone();
+            centers.sort_by(f64::total_cmp);
+            centers.dedup();
+            let channel = |c: &f64| 430e6 + ((c - 430e6) / 12.5e3).round() * 12.5e3;
+            let expected: Vec<f64> = centers.iter().map(channel).collect();
+            radio.signals = expected.iter().map(|f| (*f, 8e3, 25.0)).collect();
+            let mut scanner = Scanner::new(plan, never(), RATE).unwrap();
+            assert_eq!(radio.run(&mut scanner, 1.5), expected);
+        }
     }
 
     #[test]
