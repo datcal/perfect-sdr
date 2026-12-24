@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.12.1](https://github.com/datcal/perfect-sdr/compare/v0.12.0...v0.12.1) (2026-12-24)
+
+
+### Bug Fixes
+
+* **sync:** find the files of other devices on a network drive on an iPad ([96f2632](https://github.com/datcal/perfect-sdr/commit/96f26325c8898f0f16d63b8c05875426942314b6))
+
 ## [0.12.0](https://github.com/datcal/perfect-sdr/compare/v0.11.0...v0.12.0) (2026-12-24)
 
 
