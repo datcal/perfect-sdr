@@ -1,7 +1,6 @@
 [package]
 name = "perfect-sdr-sync"
 description = "Brings the records of several devices together through a folder, a WebDAV server or Google Drive"
-version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish.workspace = true

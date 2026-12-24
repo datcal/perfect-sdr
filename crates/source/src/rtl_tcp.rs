@@ -287,7 +287,7 @@ mod tests {
         let server = std::thread::spawn(move || {
             let (mut s, _) = listener.accept().unwrap();
             s.write_all(b"RTL0\0\0\0\x05\0\0\0\x1d").unwrap();
-            let mut commands = [0u8; 60];
+            let mut commands = [0u8; 75];
             s.read_exact(&mut commands).unwrap();
             s.write_all(&[255, 0].repeat(BLOCK_BYTES / 2)).unwrap();
             commands
@@ -321,6 +321,9 @@ mod tests {
             (1, 14_200_000),
             (8, 1),
             (1, 145_000_000),
+            (9, 0),
+            (8, 0),
+            (3, 0),
         ]
         .map(|(command, argument): (u8, u32)| [&[command][..], &argument.to_be_bytes()].concat())
         .concat();

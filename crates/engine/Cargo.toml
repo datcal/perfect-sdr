@@ -1,7 +1,6 @@
 [package]
 name = "perfect-sdr-engine"
 description = "Connects a receiver to the signal processing and the audio output. No interface."
-version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish.workspace = true

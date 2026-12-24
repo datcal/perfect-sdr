@@ -1,7 +1,8 @@
 name: Release
 
 # Every push to main updates the release pull request: the next version and the changelog, from the commit messages.
-# Merging that pull request makes the tag and a draft release. The draft is published once all downloads are attached.
+# Merging that pull request makes the tag and a draft release. The draft is published once the tests have
+# passed on all systems and all downloads are attached. If something failed by chance, "Re-run failed jobs" goes on.
 # Started by hand, this only builds the downloads and keeps them for a few days, to try them.
 on:
   push:
@@ -31,6 +32,17 @@ jobs:
       - id: release
         uses: googleapis/release-please-action@27f1e904f8f8f51ba798e71484ab92895a74d0dc # v5.0.4
 
+  # At the same time as the builds, but nothing is published without it.
+  tests:
+    name: Tests
+    needs: version
+    if: needs.version.outputs.released == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci.yml
+    with:
+      version: ${{ needs.version.outputs.tag }}
+
   build:
     name: Build for ${{ matrix.platform }}
     needs: version
@@ -59,14 +71,14 @@ jobs:
         with:
           ref: ${{ needs.version.outputs.tag || github.sha }}
           persist-credentials: false
-      # The second line is for packaging/linux.sh.
+      # The second line is for packaging/linux.sh, zstd for the cache.
       - name: Install system libraries
         if: runner.os == 'Linux'
         run: |
           apt-get update
           apt-get install -y --no-install-recommends \
             build-essential ca-certificates pkg-config \
-            curl dpkg-dev flatpak librsvg2-common patchelf rpm squashfs-tools \
+            curl dpkg-dev flatpak librsvg2-common patchelf rpm squashfs-tools zstd \
             libasound2-dev libfontconfig-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev
           curl -fsSL --retry 3 https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
@@ -78,6 +90,10 @@ jobs:
       - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
         with:
           tool: cargo-about@0.9.3
+      # Only the libraries, from the last release. Our own code is always compiled again.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       # Without these secrets the app says that it is not registered at Google yet, see docs/sync.md.
       - run: cargo build --release --locked -p perfect-sdr
         env:
@@ -149,7 +165,7 @@ jobs:
 
   publish:
     name: Publish
-    needs: [version, build, try-linux]
+    needs: [version, tests, build, try-linux]
     if: needs.version.outputs.released == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
