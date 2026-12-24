@@ -258,13 +258,16 @@ const TEXTS: &[(&str, &str)] = &[
     ("Passes", "Coming passes over your station."),
     (
         "SSTV picture",
-        "The picture appears line by line while it is received. A full PD120 picture takes about two minutes.",
+        "The picture appears line by line while it is received, a full PD120 picture takes about two minutes. Slant is corrected by itself. Every picture is saved when it ends, also while another screen is open.",
     ),
     (
         "Picture mode",
-        "Auto recognizes the picture type by itself. Choose one by hand if the start of the picture was missed.",
+        "Auto recognizes the picture type by itself, most of the time even if the start was missed. For a weak signal whose start was missed, choose the type by hand.",
     ),
-    ("Saved pictures", "Pictures you received and kept."),
+    (
+        "Saved pictures",
+        "The newest pictures. Click one to see it large, and once more to go back. Browse opens the folder with all of them.",
+    ),
     (
         "New contact",
         "Type the callsign and press Enter. Date, time, frequency and mode are filled in for you. Through a satellite, the frequency is the one you heard.",

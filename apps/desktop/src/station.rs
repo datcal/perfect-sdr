@@ -554,8 +554,9 @@ pub struct Station {
     pub notice: Option<(String, u64)>,
     /// The folder with the themes is to be opened.
     pub open_themes: bool,
-    /// The folder with the recordings is to be opened.
+    /// The folder with the recordings is to be opened, on the SSTV screen that with the pictures.
     pub open_recordings: bool,
+    pub pictures: crate::sstv::Pictures,
     /// Device of the radio that is being recorded, for each of [`RECORDINGS`].
     recording: [Option<usize>; 2],
     /// What is plugged in, looked up while the list of radios is open.
@@ -688,6 +689,7 @@ impl Station {
             this.save();
             // Completes the files. Quitting does not drop the engines.
             (0..RECORDINGS.len()).for_each(|i| this.stop_recording(i));
+            this.keep_unfinished_pictures(None);
             this.radios.clear();
             async {}
         })
@@ -734,6 +736,7 @@ impl Station {
             sticks: usb::list(),
             open_themes: false,
             open_recordings: false,
+            pictures: Default::default(),
             recording: [None; 2],
             transmitting: false,
             values: HashMap::from([
@@ -914,13 +917,17 @@ impl Station {
             self.follow_records();
         }
         if std::mem::take(&mut self.open_recordings) {
-            let folder = self.recordings_folder();
+            let folder = match self.screen {
+                Screen::Sstv => crate::sstv::folder().unwrap_or_default(),
+                _ => self.recordings_folder(),
+            };
             match std::fs::create_dir_all(&folder) {
                 Ok(()) => cx.open_with_system(&folder),
                 Err(e) => self.notice = Some((format!("{}: {e}", folder.display()), self.ticks)),
             }
         }
         self.follow_recordings();
+        self.follow_pictures(cx);
         self.arrange_windows(cx);
         if self.unsaved && self.ticks.is_multiple_of(40) {
             self.unsaved = false;
@@ -1468,6 +1475,7 @@ impl Station {
                 engine.set_volume(0.0);
                 continue;
             };
+            engine.set_picture_mode(self.picture_mode());
             engine.set_mode(rx.mode.demodulation());
             engine.set_processing(self.processing(rx));
             match self.option("Bandwidth") {
@@ -1620,6 +1628,7 @@ impl Station {
 
     pub fn disconnect(&mut self, device: usize) {
         self.save();
+        self.keep_unfinished_pictures(Some(device));
         self.radios.retain(|r| r.device != device);
         self.receivers.retain(|r| r.device != device);
         self.selected = 0;

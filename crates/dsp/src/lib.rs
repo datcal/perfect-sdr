@@ -10,6 +10,7 @@ mod fir;
 mod noise;
 mod notch;
 mod spectrum;
+pub mod sstv;
 
 pub use agc::Agc;
 pub use demod::{CW_PITCH, Demodulator, Mode, Processing, SquelchState};

@@ -164,6 +164,14 @@ impl Handler {
             .map_err(|_| closed)?;
         match answer.await.map_err(|_| closed)?? {
             Outcome::Done(value) => Ok(vec![ContentBlock::text(value.to_string())]),
+            Outcome::Image(file, about) => {
+                let text = ContentBlock::text(about.to_string());
+                let image = file.map(|file| {
+                    let file = base64::engine::general_purpose::STANDARD.encode(file);
+                    ContentBlock::image(file, "image/png")
+                });
+                Ok(std::iter::once(text).chain(image).collect())
+            }
             Outcome::Sound {
                 mut recording,
                 seconds,

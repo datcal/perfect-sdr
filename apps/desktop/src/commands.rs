@@ -41,6 +41,8 @@ pub enum Outcome {
         /// The folder in which to keep it.
         save: Option<PathBuf>,
     },
+    /// A PNG file, if there is one, and what is known about it.
+    Image(Option<Vec<u8>>, Value),
     #[cfg(target_os = "linux")]
     Picture {
         picture: std::sync::mpsc::Receiver<Result<gpui_renderer_wgpu::Picture, String>>,
@@ -216,6 +218,26 @@ pub const TOOLS: &[Tool] = &[
                 "save",
                 "boolean",
                 "Keep a WAV file in the folder of the recordings",
+            ),
+        ],
+    ),
+    tool(
+        "sstv",
+        false,
+        "The SSTV picture that the radio of the selected receiver is receiving or received last, as a picture and with \
+         its state, or a saved one. Pictures are found by themselves in NFM, AM, USB and LSB on every radio, whatever \
+         screen is open, and saved when they end. The option Picture mode, see set, helps with weak ones whose \
+         beginning was missed.",
+        &[
+            (
+                "picture",
+                "string",
+                "current (default) or the name of a saved one, from saved_pictures in state with all=true",
+            ),
+            (
+                "save",
+                "boolean",
+                "Save the current one now, even if it is not complete",
             ),
         ],
     ),
@@ -405,7 +427,7 @@ const CHANGED_CONTACT: &[(&str, &str, &str)] = contact_arguments!(
 );
 
 /// The switches that are off at the start; [`ON`] has the others.
-const OFF: [&str; 25] = [
+const OFF: [&str; 24] = [
     "Peak hold",
     "Signal names",
     "Show info buttons",
@@ -430,7 +452,6 @@ const OFF: [&str; 25] = [
     "Start with the program",
     "Record every pass",
     "Lower sound while sending",
-    "Picture saved",
 ];
 
 pub const SLIDERS: [(&str, Slider); 8] = [
@@ -599,6 +620,11 @@ pub fn run(
     station
         .update(cx, |s, _| {
             s.remote = false;
+            if tool == "sstv" {
+                let save = given.truth("save")?.unwrap_or(false);
+                let (file, state) = s.picture_file(given.text("picture")?.as_deref(), save)?;
+                return Ok(Outcome::Image(file, state));
+            }
             if tool == "sound" {
                 let seconds = given.percent("seconds")?.unwrap_or(3.0);
                 let audio = s
@@ -1208,6 +1234,7 @@ impl Station {
             let chosen = find(&format!("choice of {name}"), wanted, labels, |l| l.1)?;
             self.choices.insert(name, chosen.0);
             self.unsaved = true;
+            self.sync();
         } else if name.eq_ignore_ascii_case("Step, kHz") {
             self.unsaved = true;
             self.step = value
@@ -1364,6 +1391,7 @@ impl Station {
             "radios": radios,
             "receivers": receivers,
             "recordings": recordings,
+            "sstv": self.picture_state(),
             "screen": self.screen.label(),
             "tab": self.tab(),
             "window": self.dialog.map(|d| match d {
@@ -1479,6 +1507,7 @@ impl Station {
             "memories": memories,
             "contacts_in_logbook": self.contacts.len(),
             "latest_contacts": contacts,
+            "saved_pictures": self.saved_pictures(),
             "logbook_problem": self.records.problem(),
             "passes": passes,
             "satellites": satellites,
@@ -1699,6 +1728,7 @@ mod tests {
             include_str!("dialogs.rs"),
             include_str!("controls.rs"),
             include_str!("panels.rs"),
+            include_str!("sstv.rs"),
         ]
         .concat();
         let quoted = |before: &'static str| {

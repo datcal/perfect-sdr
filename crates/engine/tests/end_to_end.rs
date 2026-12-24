@@ -10,9 +10,10 @@ use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 use std::sync::mpsc::{Sender, channel};
 use std::time::{Duration, Instant};
 
+use perfect_sdr_dsp::sstv::test_signal;
 use perfect_sdr_engine::{
-    AudioReceiver, Connection, Engine, Format, Gain, Mode, Processing, SPECTRUM_BINS, Settings,
-    Status,
+    Agc, AudioReceiver, Connection, Engine, Format, Gain, Mode, Notch, PictureMode, Processing,
+    SPECTRUM_BINS, Settings, Status,
 };
 
 /// Connections are slow (a fifth of the samples) until number `good`. Returns the address and the connection count.
@@ -423,4 +424,88 @@ fn hears_am_and_records_sound_and_signal() {
     assert!(engine.status().sound_file.is_none());
     drop(engine);
     std::fs::remove_dir_all(folder).unwrap();
+}
+
+/// Sends the beginning of an SSTV picture in narrow FM on [`STATION`] - 100 kHz, 3 kHz beside it as a satellite would.
+fn picture_server(mode: PictureMode, seconds: usize) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap().to_string();
+    let sound = test_signal::sound(mode, &test_signal::picture(mode), 0.0, 0.0);
+    std::thread::spawn(move || {
+        let (mut socket, _) = listener.accept().unwrap();
+        socket.write_all(b"RTL0\0\0\0\x05\0\0\0\x1d").unwrap();
+        // The default settings: 960000 samples per second and 99.76 MHz in the middle.
+        let (mut phase, mut next) = (0.0f64, Instant::now());
+        // Half a second of carrier first, until the receiver has settled.
+        let sound = std::iter::repeat_n(0.0, 24_000).chain(sound);
+        let sound: Vec<f32> = sound.take(48_000 * seconds).collect();
+        for part in sound.chunks(480) {
+            let block: Vec<u8> = part
+                .iter()
+                .flat_map(|x| std::iter::repeat_n(*x as f64, 20))
+                .flat_map(|x| {
+                    phase = (phase + TAU * (143_000.0 + 5_000.0 * x) / 960_000.0) % TAU;
+                    [phase.cos(), phase.sin()].map(|x| (127.5 + 60.0 * x).round() as u8)
+                })
+                .collect();
+            if socket.write_all(&block).is_err() {
+                return;
+            }
+            next += Duration::from_millis(10);
+            std::thread::sleep(next.saturating_duration_since(Instant::now()));
+        }
+        std::thread::sleep(Duration::from_secs(60));
+    });
+    address
+}
+
+#[test]
+fn receives_pictures_whatever_is_done_to_the_sound() {
+    let mode = PictureMode::Robot36;
+    let mut settings = Settings {
+        mode: Mode::Nfm,
+        // Neither the volume nor what makes a voice clearer may damage the picture.
+        volume: 0.0,
+        squelch_db: Some(0.0),
+        processing: Processing {
+            agc: Agc::Fast,
+            reduction_db: Some(30.0),
+            notch: Some(Notch::Auto),
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    settings.frequency = STATION - 100_000.0;
+    let (engine, _audio) = Engine::start(settings);
+    engine.connect(&picture_server(mode, 6));
+    let start = Instant::now();
+    let received = loop {
+        if let Some(now) = engine.picture().filter(|p| p.picture.rows >= 20) {
+            break now;
+        }
+        assert!(start.elapsed() < Duration::from_secs(15), "no picture");
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    let picture = &received.picture;
+    assert_eq!(picture.mode, mode);
+    assert!(picture.from_start && !picture.finished);
+    assert_eq!(received.frequency, STATION - 100_000.0);
+    let sent = test_signal::picture(mode);
+    let count = 19 * picture.width * 3;
+    let pairs = picture.pixels[..count].iter().zip(&sent);
+    let sum: u32 = pairs.map(|(a, b)| a.abs_diff(*b) as u32).sum();
+    assert!(sum / (count as u32) < 12, "{}", sum / count as u32);
+
+    // Another station ends it.
+    assert!(engine.take_pictures().is_empty());
+    engine.set_frequency(STATION - 50_000.0);
+    let start = Instant::now();
+    let finished = loop {
+        if let Some(finished) = engine.take_pictures().pop() {
+            break finished;
+        }
+        assert!(start.elapsed() < Duration::from_secs(2));
+        std::thread::sleep(Duration::from_millis(5));
+    };
+    assert!(finished.picture.finished && finished.number == received.number);
 }
