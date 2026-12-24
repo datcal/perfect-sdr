@@ -31,6 +31,7 @@ const PLAN: f32 = 12.0;
 /// Usual time between two rows of the waterfall, which are one pixel high.
 pub const ROW_TIME: Duration = Duration::from_millis(70);
 const TILE_ROWS: u64 = 64;
+/// Fewer are kept only if the past that can be listened to is shorter than they are.
 const MAX_ROWS: usize = 1536;
 /// Frames that leave a trace in the spectrum, about two and a half seconds.
 const TRACES: usize = 60;
@@ -246,6 +247,7 @@ pub struct Look {
 }
 
 struct Row {
+    time: Instant,
     center: f64,
     rate: f64,
     levels: Vec<f32>,
@@ -325,7 +327,26 @@ pub struct Scope {
     /// Width of the level scale at the right, 0 without one.
     levels: f32,
     pub pointer: Option<Point<Pixels>>,
+    max_rows: usize,
+    /// The past that is shown instead of the present, if any.
+    past: Option<Past>,
+    /// Until then the past was chosen by hand and the sound may not have followed yet.
+    chosen_until: Instant,
 }
+
+struct Past {
+    /// Of the top row.
+    time: Instant,
+    /// Number of the top row, and the spectrum there with its band.
+    row: u64,
+    curve: Vec<f32>,
+    band: (f64, f64),
+}
+
+/// How long the sound needs to follow the waterfall.
+const FOLLOWS: Duration = Duration::from_millis(250);
+/// Rows that make up the spectrum of a moment in the past.
+const PAST_ROWS: u64 = 6;
 
 /// Everything the older rows of the ridges depend on.
 #[derive(Clone, Copy, PartialEq)]
@@ -379,6 +400,9 @@ impl Scope {
             bounds: Bounds::default(),
             levels: 0.0,
             pointer: None,
+            max_rows: MAX_ROWS,
+            past: None,
+            chosen_until: Instant::now(),
         }
     }
 
@@ -496,6 +520,7 @@ impl Scope {
         if time != self.row_time {
             self.row_time = time;
             self.rows.clear();
+            self.past = None;
             self.view = None;
             self.relief_image = None;
         }
@@ -518,20 +543,116 @@ impl Scope {
         };
         frame.levels.iter_mut().for_each(|l| *l /= frames);
         self.rows.push_back(Row {
+            time: Instant::now(),
             center: frame.center,
             rate: frame.sample_rate as f64,
             levels: frame.levels,
             colors: None,
         });
         self.count += 1;
-        if self.rows.len() > MAX_ROWS {
+        while self.rows.len() > self.max_rows {
             self.rows.pop_front();
         }
     }
 
+    /// Keeps the rows of at least this time, and one screen more.
+    pub fn keep(&mut self, time: Duration) {
+        let rows = time.as_secs_f64() / self.row_time.as_secs_f64();
+        self.max_rows = MAX_ROWS.max(rows as usize + 256);
+    }
+
+    /// When the top row was received, unless it is the newest one.
+    pub fn past(&self) -> Option<Instant> {
+        self.past.as_ref().map(|p| p.time)
+    }
+
+    /// Shows the rows from this moment on downwards, or the present.
+    pub fn show_past(&mut self, time: Option<Instant>) {
+        self.chosen_until = Instant::now() + FOLLOWS;
+        self.set_past(time);
+    }
+
+    /// The same for the sound that goes on, which does not count right after [`Scope::show_past`].
+    pub fn follow_past(&mut self, time: Option<Instant>) {
+        if Instant::now() > self.chosen_until {
+            self.set_past(time);
+        }
+    }
+
+    fn set_past(&mut self, time: Option<Instant>) {
+        let Some(time) = time.filter(|_| !self.rows.is_empty()) else {
+            self.past = None;
+            return;
+        };
+        let oldest = self.count - self.rows.len() as u64;
+        let at = self.rows.partition_point(|r| r.time <= time).max(1) - 1;
+        let row = oldest + at as u64;
+        if let Some(past) = self.past.as_mut().filter(|p| p.row == row) {
+            past.time = time;
+            return;
+        }
+        let top = &self.rows[at];
+        let band = (top.center, top.rate);
+        let same = |r: &&Row| (r.center, r.rate) == band && r.levels.len() == top.levels.len();
+        let near = self.rows.range(..=at).rev().take(PAST_ROWS as usize);
+        let near: Vec<&Row> = near.take_while(same).collect();
+        let mut curve = vec![0.0; top.levels.len()];
+        for row in &near {
+            curve.iter_mut().zip(&row.levels).for_each(|(c, l)| *c += l);
+        }
+        curve.iter_mut().for_each(|c| *c /= near.len() as f32);
+        self.past = Some(Past {
+            time,
+            row,
+            curve,
+            band,
+        });
+    }
+
+    /// Number of the row after the top one.
+    fn head(&self) -> u64 {
+        let oldest = self.count - self.rows.len() as u64;
+        self.past
+            .as_ref()
+            .map_or(self.count, |p| (p.row + 1).clamp(oldest, self.count))
+    }
+
+    /// The spectrum at the top row with its band.
+    fn curve(&self) -> (&[f32], (f64, f64)) {
+        match &self.past {
+            Some(past) => (&past.curve, past.band),
+            None => (&self.curve, self.band),
+        }
+    }
+
+    /// When the row at this position was received.
+    pub fn time_at(&self, position: Point<Pixels>) -> Option<Instant> {
+        let (y, h) = (
+            f32::from(position.y - self.bounds.origin.y),
+            f32::from(self.bounds.size.height),
+        );
+        let below = (h * self.part).round() + SCALE;
+        if self.relief || !(below..h).contains(&y) {
+            return None;
+        }
+        let oldest = self.count - self.rows.len() as u64;
+        let row = self.head().checked_sub((y - below) as u64 + 1)?;
+        let row = self.rows.get(row.checked_sub(oldest)? as usize)?;
+        Some(row.time)
+    }
+
+    /// Whether the position is on the seconds beside the waterfall.
+    pub fn on_time_scale(&self, position: Point<Pixels>) -> bool {
+        let below = f32::from(self.bounds.size.height) * self.part + SCALE;
+        !self.relief
+            && position.x < self.bounds.origin.x + px(GUTTER)
+            && f32::from(position.y - self.bounds.origin.y) > below
+    }
+
     /// Strongest level between two frequencies and its distance to the noise.
     pub fn level(&self, low: f64, high: f64) -> Option<(f32, f32)> {
-        let level = strongest(&self.curve, self.band, low, high)?;
+        let (curve, band) = self.curve();
+        let level = strongest(curve, band, low, high)?;
         Some((level, level - self.noise?))
     }
 
@@ -713,19 +834,25 @@ impl Scope {
             let at = |x: usize| low + look.span * x as f64 / columns as f64;
             (at(x), at(x + 1))
         };
+        let (now, band) = self.curve();
         let line = |values: &[f32]| -> Vec<Option<f32>> {
             (0..columns)
                 .map(|x| {
-                    shown(values, self.band, edges(x).0, edges(x).1)
+                    shown(values, band, edges(x).0, edges(x).1)
                         .map(|l| y_of(l).clamp(0.0, spectrum))
                 })
                 .collect()
         };
-        let peaks = line(&self.peaks);
+        // The peaks belong to the present.
+        let peaks = line(if self.past.is_some() {
+            now
+        } else {
+            &self.peaks
+        });
         if look.peak_hold && !matches!(look.style, Signal::Bars | Signal::Ridge) {
             pen.curve(&peaks, 1.0, rgb(theme().hold));
         }
-        let curve = line(&self.curve);
+        let curve = line(now);
         let table = look.palette.table();
         let color_of = |db: f32| {
             let [b, g, r, _] = table[((db - floor) / reach * 255.0).clamp(0.0, 255.0) as usize];
@@ -742,7 +869,7 @@ impl Scope {
             Signal::Ridge => {
                 let noise = self.noise.unwrap_or(self.bottom + 11.0);
                 let key = RidgeKey {
-                    newest: self.count / RIDGE_STEP,
+                    newest: self.head() / RIDGE_STEP,
                     band: (look.center, look.span),
                     size: (columns as u32, spectrum as u32),
                     levels: (highest - range, highest, noise),
@@ -773,7 +900,7 @@ impl Scope {
         if let Some(old) = self.trace_image.take() {
             pen.cx.drop_image(old, Some(pen.window));
         }
-        if look.persistence && !self.traces.is_empty() {
+        if look.persistence && self.past.is_none() && !self.traces.is_empty() {
             let size_of = (columns as u32 / 2, spectrum as u32 / 2);
             let lines: Vec<Vec<Option<f32>>> = self
                 .traces
@@ -838,6 +965,7 @@ impl Scope {
         if !look.relief {
             self.draw_tiles(view, (h - below).max(0.0) as u64, pen.window, pen.cx);
         }
+        let head = self.head();
         let area = Bounds {
             origin: point(px(left + GUTTER), px(top + below)),
             size: size(px(width), px(h - below)),
@@ -857,7 +985,7 @@ impl Scope {
         }
         for tile in self.tiles.iter().filter(|_| !look.relief) {
             let newest = tile.number * TILE_ROWS + tile.rows - 1;
-            let y = below + (self.count - 1 - newest) as f32;
+            let y = below + head as f32 - 1.0 - newest as f32;
             let place = Bounds {
                 origin: point(px(left + GUTTER), px(top + y)),
                 size: size(px(width), px(tile.rows as f32)),
@@ -887,8 +1015,10 @@ impl Scope {
         // One row is one pixel. Labels need some distance, whatever the speed.
         let second = 1.0 / self.row_time.as_secs_f32();
         let every = if second * 5.0 > 50.0 { 5 } else { 10 };
-        for n in 1.. {
-            let y = below + second * (n * every) as f32;
+        // The rows between the present and the top one.
+        let hidden = (self.count - head) as f32;
+        for n in (hidden / second / every as f32) as i32 + 1.. {
+            let y = below + second * (n * every) as f32 - hidden;
             if y > h - 6.0 || look.relief {
                 break;
             }
@@ -1041,6 +1171,8 @@ impl Scope {
                 let mut text = format!("{:.4}", hz / 1e6);
                 if y < spectrum {
                     text += &format!("   {:.0} {}", highest - y / spectrum * range, look.unit);
+                } else if y > below && !look.relief {
+                    text += &format!("   {:.0} s ago", (hidden + y - below) / second);
                 }
                 let wide = pen.width(&text) + 12.0;
                 let from = if x + wide + 12.0 > right {
@@ -1069,12 +1201,13 @@ impl Scope {
             self.view = Some(view);
         }
         let oldest = self.count - self.rows.len() as u64;
-        let from = oldest.max(self.count.saturating_sub(height));
+        let head = self.head();
+        let from = oldest.max(head.saturating_sub(height));
         let mut tiles = Vec::new();
-        if self.count > 0 && height > 0 {
-            for number in (from / TILE_ROWS..=(self.count - 1) / TILE_ROWS).rev() {
+        if head > from {
+            for number in (from / TILE_ROWS..=(head - 1) / TILE_ROWS).rev() {
                 let first = (number * TILE_ROWS).max(oldest);
-                let end = ((number + 1) * TILE_ROWS).min(self.count);
+                let end = ((number + 1) * TILE_ROWS).min(head);
                 let rows = end - number * TILE_ROWS;
                 let kept = self
                     .tiles
@@ -1260,8 +1393,9 @@ impl Scope {
         window: &mut Window,
         cx: &mut App,
     ) -> Arc<RenderImage> {
+        let head = self.head();
         if let Some((count, h, old, image)) = &self.relief_image
-            && (*count, *h, *old) == (self.count, height, view)
+            && (*count, *h, *old) == (head, height, view)
         {
             return image.clone();
         }
@@ -1272,7 +1406,14 @@ impl Scope {
         let mut covered = vec![height as usize; w];
         let low = view.center - view.span / 2.0;
         let step = view.span / w as f64;
-        for (r, row) in self.rows.iter().rev().take(DEPTH).enumerate() {
+        for (r, row) in self
+            .rows
+            .iter()
+            .rev()
+            .skip((self.count - head) as usize)
+            .take(DEPTH)
+            .enumerate()
+        {
             let depth = r as f32 / (DEPTH - 1) as f32;
             let far = 1.0 + (FAR - 1.0) * depth;
             // The inverse of `distance`.
@@ -1708,5 +1849,53 @@ mod tests {
         assert_eq!(shown(&levels, band, 105.1, 105.2), None);
         assert_eq!(distance(1.0), 1.0);
         assert!((distance(0.0) - FAR).abs() < 1e-5);
+    }
+
+    #[test]
+    fn shows_the_past_and_finds_moments() {
+        let mut scope = Scope::new();
+        let frame = |level| SpectrumFrame {
+            center: 1e8,
+            sample_rate: 960_000,
+            levels: vec![level; 4096],
+        };
+        let level = |scope: &Scope| scope.level(1e8, 1.001e8).unwrap().0;
+        (0..100).for_each(|_| scope.push_row(frame(-60.0)));
+        let start = Instant::now();
+        // Rows as if they had come one second apart.
+        for (i, row) in scope.rows.iter_mut().enumerate() {
+            row.time = start - Duration::from_secs(100 - i as u64);
+        }
+        (0..100).for_each(|_| scope.push_row(frame(-30.0)));
+        assert_eq!((scope.head(), scope.past()), (200, None));
+        assert!((level(&scope) + 30.0).abs() < 1.0);
+
+        let time = start - Duration::from_millis(49_500);
+        scope.show_past(Some(time));
+        assert_eq!((scope.head(), scope.past()), (51, Some(time)));
+        assert_eq!(level(&scope), -60.0);
+        // The sound that has not followed yet does not move it back.
+        scope.follow_past(None);
+        assert_eq!(scope.head(), 51);
+        scope.bounds = Bounds {
+            origin: point(px(10.0), px(20.0)),
+            size: size(px(500.0), px(400.0)),
+        };
+        let below = 20.0 + (400.0 * SPECTRUM).round() + SCALE;
+        let at = |x: f32, y: f32| point(px(x), px(below + y));
+        assert_eq!(scope.time_at(at(200.0, 3.5)), Some(scope.rows[47].time));
+        assert_eq!(scope.time_at(at(200.0, 51.5)), None);
+        assert_eq!(scope.time_at(at(200.0, -5.0)), None);
+        assert!(scope.on_time_scale(at(20.0, 5.0)) && !scope.on_time_scale(at(200.0, 5.0)));
+
+        // Older than everything is the oldest row, and rows that are gone do no harm.
+        scope.show_past(Some(start - Duration::from_secs(1000)));
+        assert_eq!(scope.head(), 1);
+        (0..MAX_ROWS).for_each(|_| scope.push_row(frame(-30.0)));
+        assert_eq!(scope.head(), scope.count - MAX_ROWS as u64);
+        scope.show_past(None);
+        assert_eq!(scope.head(), scope.count);
+        scope.keep(Duration::from_secs(120));
+        assert_eq!(scope.max_rows, 1970);
     }
 }

@@ -5,7 +5,9 @@
 use std::fs::File;
 use std::io::{self, BufWriter, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::{SyncSender, TrySendError, sync_channel};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+use std::sync::mpsc::{Sender, channel};
 use std::thread::JoinHandle;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -26,28 +28,35 @@ pub struct Recorded {
     pub lost: u64,
 }
 
-/// Blocks of samples that may wait for the disk, a few seconds.
-const WAITING: usize = 512;
+/// So much may wait for the disk, or until the part before the start is written: seconds, and values in memory.
+const WAITING: (f64, f64) = (30.0, 50e6);
+
+/// What a recording begins with, from before it was started.
+pub(crate) type Early = Box<dyn Iterator<Item = Vec<i16>> + Send>;
 
 /// Writes a file in a thread of its own, so that a slow disk does not disturb the sound.
 pub(crate) struct Recorder {
-    blocks: Option<SyncSender<Vec<i16>>>,
+    blocks: Option<Sender<Vec<i16>>>,
     thread: Option<JoinHandle<io::Result<()>>>,
     path: PathBuf,
     /// Values per second, of all channels.
     speed: f64,
     values: u64,
+    /// Values from before the start that are written, and values that wait.
+    early: Arc<AtomicU64>,
+    waiting: Arc<AtomicU64>,
     lost: u64,
 }
 
 impl Recorder {
-    /// Creates the file and its folder. `name` has no ending.
+    /// Creates the file and its folder. `name` has no ending. `past` is written first, while the present waits.
     pub fn start(
         folder: &Path,
         name: &str,
         format: Format,
         channels: u16,
         rate: u32,
+        past: Early,
     ) -> io::Result<Self> {
         std::fs::create_dir_all(folder)?;
         let ending = match format {
@@ -59,11 +68,18 @@ impl Recorder {
             Format::Wav => Box::new(Wav::start(file, channels, rate)?),
             Format::Flac => Box::new(Flac::start(file, rate)?),
         };
-        let (blocks, inbox) = sync_channel::<Vec<i16>>(WAITING);
+        let (blocks, inbox) = channel::<Vec<i16>>();
+        let (early, waiting) = (Arc::<AtomicU64>::default(), Arc::<AtomicU64>::default());
+        let (early2, waiting2) = (early.clone(), waiting.clone());
         let thread = std::thread::Builder::new()
             .name("sdr-record".into())
             .spawn(move || {
+                for block in past {
+                    writer.write(&block)?;
+                    early2.fetch_add(block.len() as u64, Relaxed);
+                }
                 for block in inbox {
+                    waiting2.fetch_sub(block.len() as u64, Relaxed);
                     writer.write(&block)?;
                 }
                 writer.finish()
@@ -74,6 +90,8 @@ impl Recorder {
             path,
             speed: rate as f64 * channels as f64,
             values: 0,
+            early,
+            waiting,
             lost: 0,
         })
     }
@@ -84,20 +102,30 @@ impl Recorder {
             return Ok(());
         };
         let count = block.len() as u64;
-        match blocks.try_send(block) {
-            Ok(()) => self.values += count,
-            Err(TrySendError::Full(_)) => self.lost += 1,
-            Err(TrySendError::Disconnected(_)) => return self.finish(),
+        if self.waiting.load(Relaxed) as f64 > (self.speed * WAITING.0).min(WAITING.1) {
+            self.lost += 1;
+            return Ok(());
         }
+        self.waiting.fetch_add(count, Relaxed);
+        if blocks.send(block).is_err() {
+            return self.finish();
+        }
+        self.values += count;
         Ok(())
     }
 
     pub fn state(&self) -> Recorded {
         Recorded {
             path: self.path.clone(),
-            seconds: self.values as f64 / self.speed,
+            seconds: (self.early.load(Relaxed) + self.values) as f64 / self.speed,
             lost: self.lost,
         }
+    }
+
+    /// Takes no more, and tells whether the file is complete, so that [`Recorder::finish`] does not have to wait.
+    pub fn end(&mut self) -> bool {
+        self.blocks = None;
+        self.thread.as_ref().is_none_or(JoinHandle::is_finished)
     }
 
     /// Completes the file.
@@ -594,7 +622,15 @@ pub(crate) mod tests {
         let folder = folder("flac");
         for count in [700_000, 4_096 * 3, 4_097, 3, 1, 0] {
             let sound = &sound()[..count];
-            let mut recorder = Recorder::start(&folder, "a b", Format::Flac, 1, 48_000).unwrap();
+            let mut recorder = Recorder::start(
+                &folder,
+                "a b",
+                Format::Flac,
+                1,
+                48_000,
+                Box::new(std::iter::empty()),
+            )
+            .unwrap();
             for block in sound.chunks(5_000) {
                 recorder.push(block.to_vec()).unwrap();
             }
@@ -614,7 +650,15 @@ pub(crate) mod tests {
     #[test]
     fn wav_files_have_the_right_sizes() {
         let folder = folder("wav");
-        let mut recorder = Recorder::start(&folder, "x", Format::Wav, 2, 960_000).unwrap();
+        let mut recorder = Recorder::start(
+            &folder,
+            "x",
+            Format::Wav,
+            2,
+            960_000,
+            Box::new(std::iter::empty()),
+        )
+        .unwrap();
         recorder.push(vec![1, -2, 3, -4]).unwrap();
         recorder.finish().unwrap();
         let bytes = std::fs::read(folder.join("x.wav")).unwrap();
@@ -637,7 +681,17 @@ pub(crate) mod tests {
     fn says_why_a_file_cannot_be_made() {
         let folder = folder("none");
         std::fs::write(&folder, "a file, not a folder").unwrap();
-        assert!(Recorder::start(&folder, "x", Format::Wav, 1, 48_000).is_err());
+        assert!(
+            Recorder::start(
+                &folder,
+                "x",
+                Format::Wav,
+                1,
+                48_000,
+                Box::new(std::iter::empty())
+            )
+            .is_err()
+        );
         std::fs::remove_file(folder).unwrap();
     }
 

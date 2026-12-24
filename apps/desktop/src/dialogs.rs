@@ -12,6 +12,7 @@ use perfect_sdr_engine::usb;
 use crate::help;
 use crate::mcp;
 use crate::records::FileWish;
+use crate::rewind;
 use crate::screen::mhz;
 use crate::station::*;
 use crate::sync;
@@ -118,6 +119,8 @@ fn items(page: &str, way: &str) -> Vec<(&'static str, Item)> {
             vec![
                 ("Folder", Text("")),
                 ("Audio format", Options),
+                (rewind::LEAD, Options),
+                (rewind::KEEP, Options),
                 ("Record every pass", Check),
             ]
         }
@@ -566,7 +569,10 @@ impl Station {
                 "By itself loads from NOAA and wspr.live while the screen is open. Your location is not sent."
             }
             ("Satellites", _) => "The reminder is a preview.",
-            ("Recording", _) => "Passes are not recorded by themselves yet.",
+            ("Recording", _) => {
+                "The past is kept in memory, up to 5 MB per second and radio, so a minute takes about 290 MB. \
+                 Passes are not recorded by themselves yet."
+            }
             _ => "Preview. These settings are kept, but not used yet.",
         };
         row()
@@ -618,8 +624,10 @@ impl Station {
             device,
             frequency,
             position,
+            time,
         } = menu;
-        let (x, y) = Self::inside(position, 200.0, 134.0, window);
+        let height = if time.is_some() { 158.0 } else { 134.0 };
+        let (x, y) = Self::inside(position, 200.0, height, window);
         let entry = |name: &'static str| flat(name, name).w_full();
         let content = column()
             .occlude()
@@ -646,6 +654,11 @@ impl Station {
                 entry("Tune here")
                     .on_click(Self::act(cx, move |s| s.tune_radio(device, frequency))),
             )
+            .children(time.map(|time| {
+                entry("Listen from here").on_click(Self::act(cx, move |s| {
+                    s.listen_from(device, frequency, time)
+                }))
+            }))
             .child(
                 entry("New receiver here")
                     .on_click(Self::act(cx, move |s| s.add_receiver(device, frequency))),
@@ -679,6 +692,8 @@ impl Station {
             "Map band" => return BANDS.iter().map(|b| b.name).collect(),
             "Lowest pass" => &["0°", "10°", "20°", "40°"],
             "Audio format" => &["WAV", "FLAC"],
+            rewind::KEEP => rewind::KEEP_CHOICES,
+            rewind::LEAD => rewind::LEAD_CHOICES,
             "Longest transmission" => &["1 min", "3 min", "10 min"],
             sync::PLACE => sync::PLACES,
             transceiver::WAY => transceiver::WAYS,

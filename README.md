@@ -6,7 +6,7 @@
 A software-defined radio application for ham radio operators, written in Rust with [GPUI](https://gpui.rs).
 
 **Status: the interface and a first receiver.** It receives with an RTL-SDR on USB or over the network, shows a live spectrum and
-waterfall, plays FM, AM, SSB and Morse code (CW), and records the sound and the raw signal. It shows where satellites are and
+waterfall, plays FM, AM, SSB and Morse code (CW), and records the sound and the raw signal. It can go back a minute and play a signal you missed. It shows where satellites are and
 when they pass, and follows their Doppler shift. It receives SSTV pictures and saves them. It keeps a logbook with QSL cards,
 memories and your settings. The Transmit screen can be opened, but only shows a preview so far, and says so. Nothing is
 transmitted: there is no code for it. Developed on Linux; iPad and iPhone are next.
@@ -188,6 +188,14 @@ copy, and nothing is lost without a connection. What is copied and how: [docs/sy
   not get louder than with the others.
 - **Noise reduction** lowers steady hiss, the **noise blanker** cuts out clicks, and the **notch** removes whistles: up to four steady
   ones by itself, or the tone chosen with its slider. They apply to all radios.
+- **Rewind**: the app keeps the last minute of everything the radio receives. Click a signal in the waterfall with the right mouse button
+  and choose Listen from here to hear what you missed, or go back with Back 10 s, the left arrow key, or by dragging the seconds
+  beside the waterfall. Any frequency and mode in the band can be tuned in the past too. SSTV and running recordings stay in the
+  present. Another band, End or Back to live ends it. The past is only in memory, up to 290 MB per minute and radio; Settings,
+  Recording changes how much is kept, or switches it off.
+- **Recordings begin earlier**: a recording contains the 5 seconds before the button was pressed (Settings, Recording: 3 to 10 seconds, or
+  off). If you listen to the past, it begins at what you hear instead. The raw signal goes back at most to where the radio moved
+  to this part of the band.
 - **Recording**: Audio records the sound of the selected radio as FLAC or WAV, no matter how loud it is played. Spectrum records
   everything the radio receives as a WAV file with I and Q, about 10 MB per second at 2.4 MHz; when the radio moves to another
   part of the band, a new file begins. The files are in `Perfect SDR` in the music folder, which can be changed in Settings,
@@ -237,6 +245,8 @@ There is no password: any program on this computer can connect while it is on, b
 |---|---|
 | Tune | Click in the spectrum or waterfall |
 | Step to the next channel | Mouse wheel over the spectrum, or the arrow keys |
+| Listen to a signal you missed | Right mouse button on it in the waterfall, Listen from here |
+| Go back and ahead in time | Left and right arrow keys, or drag the seconds beside the waterfall; Shift and the mouse wheel; End for the present |
 | Enter a frequency | Type it in MHz, then Enter |
 | Change one digit | Mouse wheel over the digit, or click its upper or lower half |
 | Change the filter width | Drag an edge of the channel in the spectrum |
@@ -277,7 +287,7 @@ address, frequency, mode and volume of each. Of several receivers on one radio, 
 The desktop app has one full screen per job: Receive, Satellites, Propagation, SSTV, Logbook, Transmit. Each has its own ribbon, and
 the radios keep playing when the screen changes. In `apps/desktop/src`, `station.rs` holds the state and what the controls
 do. `screen.rs` draws the window and puts the screens together from `ribbon.rs`, `controls.rs`, `satellites.rs`,
-`propagation.rs`, `logbook.rs`, `sstv.rs`, `panels.rs` and `dialogs.rs`, with the movable borders from `borders.rs`. `scope.rs` is the spectrum with its waterfall, `draw.rs` holds the drawing tools
+`propagation.rs`, `logbook.rs`, `sstv.rs`, `rewind.rs`, `panels.rs` and `dialogs.rs`, with the movable borders from `borders.rs`. `scope.rs` is the spectrum with its waterfall, `draw.rs` holds the drawing tools
 and the world map, and `sample.rs` makes up signals. `update.rs` replaces the app with a newer version. `orbit.rs` knows the satellites and
 their passes, and `orbit_data.rs` loads and keeps their orbits; `propagation_data.rs` does the same for shortwave conditions. `windows.rs` gives parts their own
 windows. `records.rs` keeps contacts and memories, `keep.rs` the controls, and `card.rs` draws QSL cards for files. `themes.rs` reads the themes in `themes`, and drawing code asks it for colors by what they are for. `mcp.rs` is the server for other programs and `commands.rs` what they can do; a test there checks that every
@@ -313,6 +323,8 @@ python3 scripts/check_licenses.py
 - The SSTV decoder was tested with generated signals, but not with a real radio yet. It cannot send pictures.
 - AM, USB, LSB, CW, the noise controls and recording were tested with generated signals, but not with a real radio yet.
 - Recordings cannot be played in the app yet, and passes are not recorded by themselves.
+- Rewinding was tested with generated signals, but not with a real radio yet. Of a satellite that moves fast, the past is heard with
+  the Doppler shift of now, so it can be a little off the frequency. Sample radios have no past.
 - Levels of a real radio are relative to its full scale (dB, not dBm), and the S-meter is not calibrated.
 - Only the seven satellites named above. Their frequencies are part of the app and can be out of date.
 - QO-100 sends on 10 GHz. There is no setting for a converter (LNB) yet, so its frequencies cannot be tuned to.

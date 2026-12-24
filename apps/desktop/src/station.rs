@@ -9,7 +9,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::rc::Rc;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use gpui::{
     App, Bounds, ClickEvent, Context, FocusHandle, KeyDownEvent, MouseButton, MouseMoveEvent,
@@ -29,6 +29,7 @@ use crate::mcp;
 use crate::orbit::{SATELLITES, Sky};
 use crate::propagation::Propagation;
 use crate::records::{Ask, Contact, FileWish, Memory, Records};
+use crate::rewind;
 use crate::sample;
 use crate::scope::{Mark, Palette, ROW_TIME, Scope};
 use crate::sync::{self, Sync};
@@ -459,6 +460,8 @@ pub struct Menu {
     pub device: usize,
     pub frequency: f64,
     pub position: Point<Pixels>,
+    /// When the row of the waterfall below the pointer was received. The rows move on while the menu is open.
+    pub time: Option<Instant>,
 }
 
 /// The list below a button of the ribbon.
@@ -693,6 +696,8 @@ enum Drag {
     Border(Pull),
     /// The border between spectrum and waterfall of this device.
     Axis(usize),
+    /// The seconds beside the waterfall of this device, from this height and with this moment at the top.
+    Time(usize, Pixels, Instant),
 }
 
 impl Station {
@@ -813,6 +818,8 @@ impl Station {
                 ("Map band", "20 m"),
                 ("Remind me before a pass", "10 min"),
                 ("Audio format", "FLAC"),
+                (rewind::KEEP, "1 min"),
+                (rewind::LEAD, "5 s"),
                 ("Longest transmission", "3 min"),
                 (sync::PLACE, sync::HERE),
                 (transceiver::WAY, transceiver::HAMLIB),
@@ -958,6 +965,7 @@ impl Station {
                 Source::Sample { .. } => {}
             }
         }
+        self.follow_past();
         for index in 0..self.receivers.len() {
             let now = self.fraction(self.level(&self.receivers[index]));
             let rx = &mut self.receivers[index];
@@ -1406,7 +1414,7 @@ impl Station {
                     .iter()
                     .for_each(|r| r.scope.borrow_mut().set_row_time(time));
             }
-            "AGC" => self.sync(),
+            "AGC" | rewind::KEEP | rewind::LEAD => self.sync(),
             "Bandwidth" | "Resolution" | "Window" => {
                 self.sync();
                 if self.radios.iter().all(Radio::is_sample) {
@@ -1644,6 +1652,7 @@ impl Station {
                 continue;
             };
             engine.set_picture_mode(self.picture_mode());
+            self.send_history(engine);
             engine.set_mode(rx.mode.demodulation());
             engine.set_processing(self.processing(rx));
             match self.option("Bandwidth") {
@@ -2230,6 +2239,13 @@ impl Station {
             self.dragging = Some(Drag::Level(device, position.y, self.value(Slider::Floor)));
             return;
         }
+        if let Some(time) = self.shown_time(device).filter(|_| {
+            self.radio(device)
+                .is_some_and(|r| r.scope.borrow().on_time_scale(position))
+        }) {
+            self.dragging = Some(Drag::Time(device, position.y, time));
+            return;
+        }
         if self.on_edge(device, position) {
             self.dragging = Some(Drag::Edge(device));
         } else if let Some(hz) = self.frequency_at(device, position) {
@@ -2239,10 +2255,12 @@ impl Station {
 
     pub fn open_menu(&mut self, device: usize, position: Point<Pixels>) {
         if let Some(frequency) = self.frequency_at(device, position) {
+            let radio = self.radio(device);
             self.menu = Some(Menu {
                 device,
                 frequency,
                 position,
+                time: radio.and_then(|r| r.scope.borrow().time_at(position)),
             });
         }
     }
@@ -2263,6 +2281,7 @@ impl Station {
                 );
             }
             Drag::Navigator(device) => self.move_center(device, event.position),
+            Drag::Time(device, from, time) => self.drag_time(device, time, event.position.y - from),
             Drag::Border(pull) => self.move_border(pull, event.position),
             Drag::Axis(device) => {
                 let bounds = self.radio(device).map(|r| r.scope.borrow().bounds);
@@ -2295,8 +2314,22 @@ impl Station {
     }
 
     pub fn released(&mut self) {
-        if let Some(Drag::Border(_) | Drag::Axis(_)) = self.dragging.take() {
-            self.save();
+        match self.dragging.take() {
+            Some(Drag::Border(_) | Drag::Axis(_)) => self.save(),
+            // The sound follows when the waterfall is where it should be.
+            Some(Drag::Time(device, ..)) => {
+                let time = self.radio(device).and_then(|r| r.scope.borrow().past());
+                self.rewind(device, time);
+            }
+            _ => {}
+        }
+    }
+
+    /// Device whose waterfall is being moved through the time.
+    pub fn dragged_time(&self) -> Option<usize> {
+        match self.dragging {
+            Some(Drag::Time(device, ..)) => Some(device),
+            _ => None,
         }
     }
 
@@ -2401,6 +2434,9 @@ impl Station {
         match key.key.as_str() {
             "up" => self.nudge(1.0),
             "down" => self.nudge(-1.0),
+            "left" => self.jump_back(),
+            "right" => self.jump_ahead(),
+            "end" => self.go_live(),
             "tab" if !self.receivers.is_empty() => {
                 self.select((self.selected + 1) % self.receivers.len())
             }

@@ -486,6 +486,7 @@ impl Station {
                         }
                     })),
             )
+            .children(self.past_label(radio, cx))
             .children(self.info("Spectrum window", cx))
             .child(flat("wider", "\u{2212}").on_click(Self::act(cx, move |s| s.zoom(device, 1))))
             .child(
@@ -554,6 +555,7 @@ impl Station {
         let cursor = match pointer {
             Some(p) if radio.scope.borrow().on_level_scale(p) => CursorStyle::ResizeUpDown,
             Some(p) if radio.scope.borrow().on_axis(p) => CursorStyle::ResizeUpDown,
+            Some(p) if radio.scope.borrow().on_time_scale(p) => CursorStyle::ResizeUpDown,
             Some(p) if self.on_edge(device, p) => CursorStyle::ResizeLeftRight,
             _ => CursorStyle::Crosshair,
         };
@@ -602,6 +604,13 @@ impl Station {
             })
             .on_scroll(cx.listener(move |this, event: &ScrollEvent, _, cx| {
                 let steps = this.scroll_steps(&event.delta);
+                if this.wheel_rewinds(device, event.position, event.modifiers.shift) {
+                    if steps != 0.0 {
+                        this.wheel(device, steps);
+                        cx.notify();
+                    }
+                    return;
+                }
                 if steps != 0.0 && this.receiver().is_some_and(|r| r.device == device) {
                     this.nudge(steps);
                     cx.notify();

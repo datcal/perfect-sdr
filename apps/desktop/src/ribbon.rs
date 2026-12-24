@@ -111,6 +111,9 @@ const BROWSE: Entry = (
     "Browse",
     Do(|s| s.open_recordings = true),
 );
+const BACK: Entry = ("Back 10 s", "back", "Rewind 10 s", Do(Station::jump_back));
+const AHEAD: Entry = ("Ahead 10 s", "fwd", "Ahead 10 s", Do(Station::jump_ahead));
+const LIVE: Entry = ("Live", "play", "Live", Do(Station::go_live));
 const NEW: Entry = ("New RX", "plus", "New RX", Do(|s| s.copy_receiver(25e3)));
 
 impl Station {
@@ -246,6 +249,17 @@ impl Station {
             .relative()
             .child(button)
             .children(self.info(help, cx).map(|i| i.absolute().top_0().right_0()))
+    }
+
+    /// Listens to the past of the radio.
+    fn rewind_group(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+        let buttons = [(BACK, false), (AHEAD, false), (LIVE, self.is_live())];
+        let buttons = buttons.map(|(entry, lit)| self.lit(entry, lit, cx));
+        self.group(
+            "Rewind",
+            row().items_stretch().gap(px(2.0)).children(buttons),
+            cx,
+        )
     }
 
     pub fn pictures(
@@ -677,6 +691,7 @@ impl Station {
             }
             "Recording" => vec![
                 self.pictures("Record", vec![AUDIO, SPECTRUM, BROWSE], cx),
+                self.rewind_group(cx),
                 self.pictures(
                     "Play back",
                     vec![
@@ -774,6 +789,7 @@ impl Station {
                         cx,
                     ),
                     self.pictures("Record", vec![AUDIO, SPECTRUM], cx),
+                    self.rewind_group(cx),
                     self.pictures(
                         "Extras",
                         vec![("Screenshot", "shot", "Screenshot", Nothing)],

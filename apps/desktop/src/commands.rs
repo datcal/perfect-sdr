@@ -150,7 +150,8 @@ pub const TOOLS: &[Tool] = &[
          names that state with all=true lists. Transmitting can only be allowed by hand. For the sound: the option AGC, the \
          switches Reduction, Blanker and Notch with the sliders Noise reduction (0.3 dB per step), Noise blanker and Notch \
          frequency (50 Hz per step, 0 finds whistles by itself). Record audio and Record spectrum record the radio of the \
-         selected receiver into files; state shows them.",
+         selected receiver into files, which begin as long before as the option Begin recordings earlier says; state shows \
+         them.",
         &[(
             "values",
             "object",
@@ -203,6 +204,22 @@ pub const TOOLS: &[Tool] = &[
                 "integer",
                 "For out and full: number of the monitor. Not for main",
             ),
+        ],
+    ),
+    tool(
+        "rewind",
+        false,
+        "Listens to what a radio received a while ago, with the waterfall moving along. The whole band is kept, so any \
+         frequency in it can be tuned and heard in the past, also with another mode. How much is kept is the option \
+         Keep for rewinding. A recording started meanwhile begins at what is heard. Without seconds_ago it only tells \
+         where it is.",
+        &[
+            (
+                "radio",
+                "string",
+                "Id of the radio. Default: the current one",
+            ),
+            ("seconds_ago", "number", "0 is the present"),
         ],
     ),
     tool(
@@ -879,6 +896,13 @@ impl Station {
                 return Ok(state);
             }
             "signals" => return self.signals(given),
+            "rewind" => {
+                let device = self.connected(given.text("radio")?)?;
+                return match given.number("seconds_ago")? {
+                    Some(seconds) => self.rewind_to_seconds(device, seconds),
+                    None => Ok(self.rewind_state(device)),
+                };
+            }
             "themes" => {
                 self.follow_themes();
                 let offers: Vec<Value> = themes::offers()
@@ -1454,6 +1478,7 @@ impl Station {
                     "center_hz": r.center,
                     "span_hz": r.span,
                     "gain": r.gain,
+                    "heard_seconds_ago": r.seconds_ago().map(f64::round),
                     "range_hz": r.range().map(|(low, high)| [low, high]),
                 })
             })

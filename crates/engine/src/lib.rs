@@ -9,6 +9,7 @@
 
 mod audio;
 mod file;
+mod history;
 mod pace;
 mod pictures;
 
@@ -24,8 +25,9 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant, SystemTime};
 
 pub use audio::{AudioOutput, AudioReceiver, Ear, Playback, Recording, Side};
-use file::Recorder;
+use file::{Early, Recorder};
 pub use file::{Format, Recorded};
+use history::{Block, History, Past, Replay, value};
 use pace::Pace;
 pub use perfect_sdr_dsp::sstv::{Mode as PictureMode, Picture};
 use perfect_sdr_dsp::{AUDIO_RATE, Complex32, Demodulator, OffsetFilter, Spectrum};
@@ -153,6 +155,10 @@ pub struct Status {
     pub sound_file: Option<Recorded>,
     /// The raw signal that is being recorded.
     pub signal_file: Option<Recorded>,
+    /// The oldest and the newest moment that [`Engine::rewind`] can go to.
+    pub kept: Option<(Instant, Instant)>,
+    /// When what is heard now was received, if it is not the present.
+    pub past: Option<Instant>,
 }
 
 /// One line of the waterfall.
@@ -208,6 +214,8 @@ enum Command {
     RecordSound(Option<(PathBuf, Format)>),
     RecordSignal(Option<PathBuf>),
     PictureMode(Option<PictureMode>),
+    History(Duration, Duration),
+    Rewind(Option<Instant>),
     Shutdown,
 }
 
@@ -250,6 +258,11 @@ impl Engine {
             sound_file: None,
             signal_file: None,
             signal_folder: None,
+            signal_from: None,
+            ending: Vec::new(),
+            history: History::default(),
+            lead: Duration::ZERO,
+            replay: None,
             television: Television::start(shared.pictures.clone()),
             picture_mode: None,
         };
@@ -329,6 +342,19 @@ impl Engine {
         self.send(Command::RecordSignal(folder));
     }
 
+    /// Keeps this much of the raw signal in memory, up to 4.8 MB per second, and begins every recording `lead` before it
+    /// is started. Both are zero at first.
+    pub fn set_history(&self, keep: Duration, lead: Duration) {
+        self.send(Command::History(keep, lead));
+    }
+
+    /// Plays what was received at this moment and goes on from there, with any frequency that lay in the band then.
+    /// `None` goes back to the present, as does another band. The spectrum, SSTV and running recordings stay in the
+    /// present; a recording started now begins with what is heard.
+    pub fn rewind(&self, time: Option<Instant>) {
+        self.send(Command::Rewind(time));
+    }
+
     /// How SSTV pictures are sent whose beginning was missed; `None` finds it out. All others say it themselves.
     pub fn set_picture_mode(&self, mode: Option<PictureMode>) {
         self.send(Command::PictureMode(mode));
@@ -372,6 +398,12 @@ impl Drop for Engine {
             let _ = thread.join();
         }
     }
+}
+
+/// When a recording with this past began, as it is written in the names of files.
+fn started(past: Option<&Past>) -> String {
+    let earlier = past.map_or(Duration::ZERO, Past::length);
+    file::time_stamp(SystemTime::now() - earlier)
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -491,6 +523,12 @@ fn read_samples(
     }
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum Kind {
+    Sound,
+    Signal,
+}
+
 struct Worker {
     settings: Settings,
     shared: Arc<Shared>,
@@ -511,6 +549,15 @@ struct Worker {
     signal_file: Option<Recorder>,
     /// Where the raw signal is recorded, also between two files.
     signal_folder: Option<PathBuf>,
+    /// Where the next file with the raw signal begins, if it is not the present.
+    signal_from: Option<Instant>,
+    /// Files that take no more but are not complete yet.
+    ending: Vec<(Kind, Recorder)>,
+    history: History,
+    /// How much earlier recordings begin.
+    lead: Duration,
+    /// Plays the past instead of the present.
+    replay: Option<Replay>,
     television: Television,
     picture_mode: Option<PictureMode>,
 }
@@ -518,16 +565,16 @@ struct Worker {
 impl Worker {
     fn run(mut self, commands: MpscReceiver<Command>) {
         loop {
-            // Without a session there is nothing to do but wait for a command.
+            // Without a session there is little to do but wait for a command.
             let first = if self.session.is_some() {
                 None
+            } else if self.replay.is_some() || !self.ending.is_empty() {
+                commands.recv_timeout(Duration::from_millis(20)).ok()
             } else {
-                Some(commands.recv())
-            };
-            let first = match first {
-                Some(Ok(command)) => Some(command),
-                Some(Err(_)) => return,
-                None => None,
+                match commands.recv() {
+                    Ok(command) => Some(command),
+                    Err(_) => return,
+                }
             };
             let mut changed = false;
             for command in first.into_iter().chain(commands.try_iter()) {
@@ -540,6 +587,8 @@ impl Worker {
             if changed {
                 lock(&self.shared.status).settings = self.settings.clone();
             }
+            self.play_past();
+            self.complete_files();
             let Some(session) = &self.session else {
                 continue;
             };
@@ -566,6 +615,7 @@ impl Worker {
             Command::Disconnect => {
                 self.television.give(Order::End);
                 self.session = None;
+                self.replay = None;
                 self.set_connection(Connection::Disconnected);
             }
             Command::Frequency(hz) => self.settings.tune(hz),
@@ -603,18 +653,24 @@ impl Worker {
             Command::Processing(processing) => self.settings.processing = processing,
             Command::RecordSound(None) => {
                 let file = self.sound_file.take();
-                self.finish(file);
+                self.finish(Kind::Sound, file);
             }
             Command::RecordSound(Some((folder, format))) => {
                 let file = self.sound_file.take();
-                self.finish(file);
+                self.finish(Kind::Sound, file);
+                let past = self.recording_start().map(|t| self.history.since(t));
                 let name = format!(
                     "{}_{}Hz_{}",
-                    file::time_stamp(SystemTime::now()),
+                    started(past.as_ref()),
                     self.settings.frequency,
                     self.settings.mode.label()
                 );
-                match Recorder::start(&folder, &name, format, 1, AUDIO_RATE) {
+                let settings = self.settings.clone();
+                let past: Early = match past {
+                    Some(past) => Box::new(past.sound(settings)),
+                    None => Box::new(std::iter::empty()),
+                };
+                match Recorder::start(&folder, &name, format, 1, AUDIO_RATE, past) {
                     Ok(file) => self.sound_file = Some(file),
                     Err(e) => self.record_failed(&e),
                 }
@@ -622,8 +678,18 @@ impl Worker {
             }
             Command::RecordSignal(folder) => {
                 let file = self.signal_file.take();
-                self.finish(file);
+                self.finish(Kind::Signal, file);
+                self.signal_from = folder.as_ref().and_then(|_| self.recording_start());
                 self.signal_folder = folder;
+            }
+            Command::History(keep, lead) => {
+                self.lead = lead;
+                self.history.set_length(keep.max(lead));
+                self.show_past();
+            }
+            Command::Rewind(time) => {
+                self.replay = time.and_then(|t| Replay::start(&self.history, t));
+                self.show_past();
             }
             Command::PictureMode(mode) => {
                 // An interface may send it all the time.
@@ -633,6 +699,9 @@ impl Worker {
                 }
             }
             Command::Shutdown => {}
+        }
+        if self.settings.center != before.center && self.replay.take().is_some() {
+            self.show_past();
         }
         self.apply(&before);
     }
@@ -702,7 +771,7 @@ impl Worker {
             self.spectrum.reset();
             self.settle_until = Instant::now() + SETTLE_TIME;
             let file = self.signal_file.take();
-            self.finish(file);
+            self.finish(Kind::Signal, file);
         }
         let new = &self.settings;
         let Some(control) = self.session.as_mut().and_then(|s| s.control.as_mut()) else {
@@ -752,6 +821,10 @@ impl Worker {
         if settling {
             self.offset.reset();
         }
+        let block = (!settling && self.history.is_on()).then(|| {
+            let (center, rate) = (self.settings.center, self.settings.sample_rate);
+            Block::new(Instant::now(), center, rate, samples)
+        });
         self.offset.process(samples);
         self.samples_audio.clear();
         self.demod.process(samples, &mut self.samples_audio);
@@ -761,11 +834,14 @@ impl Worker {
         } else {
             self.settings.volume * self.settings.volume
         };
-        for sample in &self.samples_audio {
+        for sample in self.samples_audio.iter().filter(|_| self.replay.is_none()) {
             // Full means nobody is listening; then the audio is not needed either.
             let _ = self.audio.push((sample * volume).clamp(-1.0, 1.0));
         }
         self.record(samples, settling);
+        if let Some(block) = block {
+            self.history.push(block);
+        }
         let sound = self.demod.plain();
         if !sound.is_empty() {
             let sound = match settling {
@@ -799,6 +875,7 @@ impl Worker {
         status.delivery = delivery.unwrap_or(status.delivery);
         status.dropped = self.session.as_ref().map_or(0, |s| s.dropped.load(Relaxed));
         drop(status);
+        self.show_past();
         self.show_files();
         if let Some(delivery) = delivery {
             self.check_delivery(delivery);
@@ -807,7 +884,6 @@ impl Worker {
 
     /// Adds the newest samples to the recordings.
     fn record(&mut self, samples: &[Complex32], settling: bool) {
-        let value = |x: f32| (x.clamp(-1.0, 1.0) * 32767.0).round() as i16;
         if let Some(file) = &mut self.sound_file {
             // While settling it is the sound of another frequency.
             let part = if settling { 0.0 } else { 1.0 };
@@ -821,12 +897,15 @@ impl Worker {
             return;
         }
         if let (None, Some(folder)) = (&self.signal_file, &self.signal_folder) {
-            let name = format!(
-                "{}_{}Hz_IQ",
-                file::time_stamp(SystemTime::now()),
-                self.settings.center
-            );
-            match Recorder::start(folder, &name, Format::Wav, 2, self.settings.sample_rate) {
+            let (center, rate) = (self.settings.center, self.settings.sample_rate);
+            let from = self.signal_from.take();
+            let past = from.map(|t| self.history.since_on_this_band(t, center, rate));
+            let name = format!("{}_{center}Hz_IQ", started(past.as_ref()));
+            let past: Early = match past {
+                Some(past) => Box::new(past.signal()),
+                None => Box::new(std::iter::empty()),
+            };
+            match Recorder::start(folder, &name, Format::Wav, 2, rate, past) {
                 Ok(file) => self.signal_file = Some(file),
                 Err(e) => {
                     self.signal_folder = None;
@@ -844,9 +923,54 @@ impl Worker {
         }
     }
 
-    fn finish(&mut self, file: Option<Recorder>) {
-        if let Some(Err(e)) = file.map(|mut f| f.finish()) {
-            self.record_failed(&e);
+    /// Where a recording that is started now begins, if that is not the present.
+    fn recording_start(&self) -> Option<Instant> {
+        match &self.replay {
+            Some(replay) => Some(replay.position()),
+            None if self.lead.is_zero() || !self.history.is_on() => None,
+            None => Instant::now().checked_sub(self.lead),
+        }
+    }
+
+    /// Plays the part of the past that is due.
+    fn play_past(&mut self) {
+        let Some(replay) = &mut self.replay else {
+            return;
+        };
+        let volume = self.settings.volume * self.settings.volume;
+        let goes_on = replay.play(&self.history, &self.settings, |sound| {
+            for sample in sound {
+                let _ = self.audio.push((sample * volume).clamp(-1.0, 1.0));
+            }
+        });
+        if !goes_on {
+            self.replay = None;
+        }
+        self.show_past();
+    }
+
+    fn show_past(&self) {
+        let mut status = lock(&self.shared.status);
+        status.kept = self.history.range();
+        status.past = self.replay.as_ref().map(Replay::position);
+    }
+
+    /// The rest of the file is written while the reception goes on.
+    fn finish(&mut self, kind: Kind, file: Option<Recorder>) {
+        self.ending.extend(file.map(|f| (kind, f)));
+        self.complete_files();
+    }
+
+    fn complete_files(&mut self) {
+        if self.ending.is_empty() {
+            return;
+        }
+        for (kind, mut file) in std::mem::take(&mut self.ending) {
+            if !file.end() {
+                self.ending.push((kind, file));
+            } else if let Err(e) = file.finish() {
+                self.record_failed(&e);
+            }
         }
         self.show_files();
     }
@@ -857,8 +981,11 @@ impl Worker {
 
     fn show_files(&mut self) {
         let mut status = lock(&self.shared.status);
-        status.sound_file = self.sound_file.as_ref().map(Recorder::state);
-        status.signal_file = self.signal_file.as_ref().map(Recorder::state);
+        let ending = |kind| self.ending.iter().find(|e| e.0 == kind).map(|e| &e.1);
+        let sound = self.sound_file.as_ref().or(ending(Kind::Sound));
+        let signal = self.signal_file.as_ref().or(ending(Kind::Signal));
+        status.sound_file = sound.map(Recorder::state);
+        status.signal_file = signal.map(Recorder::state);
     }
 
     fn set_connection(&mut self, connection: Connection) {
