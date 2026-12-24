@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.7.1](https://github.com/datcal/perfect-sdr/compare/v0.7.0...v0.7.1) (2026-12-24)
+
+
+### Bug Fixes
+
+* **dsp:** let the line in the middle disappear sooner after tuning ([112196b](https://github.com/datcal/perfect-sdr/commit/112196b76b81a807f7dfeb31163aa452c0350b96))
+* **dsp:** let the line in the middle disappear sooner after tuning ([2c8bc1a](https://github.com/datcal/perfect-sdr/commit/2c8bc1ae21ed9454ef4f5dc0d58544d986b3f98f))
+
 ## [0.7.0](https://github.com/datcal/perfect-sdr/compare/v0.6.2...v0.7.0) (2026-12-24)
 
 
