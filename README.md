@@ -201,6 +201,23 @@ copy, and nothing is lost without a connection. What is copied and how: [docs/sy
   part of the band, a new file begins. The files are in `Perfect SDR` in the music folder, which can be changed in Settings,
   Recording. Above 4 GB they are RF64 files, which not every program reads.
 
+### Measuring and identifying signals
+
+Measure in the Home tab turns the mouse into a measuring tool: drag a box over a signal in the spectrum or the waterfall. A
+card beside it shows the middle, width, duration and height of the box, and how wide and how strong the signal in it is. The
+edges can be dragged, a click still tunes, and Escape takes the box away. In the waterfall the box moves along with the signal.
+
+"What is this signal?" on the card or in the right mouse button menu, or Identify for the receiver's frequency, listens for
+about three seconds and guesses the kind of signal:
+
+- Bare carrier, Morse code, AM, USB, LSB, narrow FM, FM broadcast, packet radio, SSTV, on-off keyed data, data with 2 or 4
+  frequencies, data with 2 or 4 phases, or something that looks like noise. For data it also measures the changes per second and
+  names a well-known use, if there is one with these values.
+- "Fits well", "Possible" and "Unsure" say how well the signal fits. It is a guess, not a proof: many systems look alike.
+- It only looks at the shape of the signal. Nothing is decoded, and no content is shown.
+- It listens to the present. A box can also measure the past of a rewound waterfall, but not identify it.
+- If the app has a mode for it, "Listen in" tunes to the signal with that mode.
+
 ### SSTV pictures
 
 Tune to a station that sends pictures, for example the ISS on 145.800 MHz in NFM. The SSTV screen draws each picture while it
@@ -237,7 +254,7 @@ claude mcp add --transport http perfect-sdr http://127.0.0.1:7373/mcp
 ```
 
 An assistant can read the state, update the app, use radios, receivers, screens, switches and options, search and change the logbook and the memories, find and run every function that Ctrl+K knows, look at SSTV pictures, measure and record the sound of
-each side, and take pictures of the window (Linux only so far). For everything else it can click and type in the window.
+each side, measure and identify signals, and take pictures of the window (Linux only so far). For everything else it can click and type in the window.
 There is no password: any program on this computer can connect while it is on, but no other computer and no web page.
 "Allow transmitting" can only be switched on by hand.
 
@@ -256,6 +273,8 @@ There is no password: any program on this computer can connect while it is on, b
 | Make a box larger or smaller | Drag the border between two boxes; double-click it for the usual size |
 | Divide spectrum and waterfall | Drag the frequency scale between them |
 | Change the look | View tab: colors, 3D, speed, style, persistence, smoothing, resolution |
+| Measure a signal | Measure in the Home tab, then drag a box over it |
+| Find out what a signal is | Right mouse button on it, What is this signal? |
 | More | Right mouse button in the spectrum |
 | Next receiver, mute, stop, log a contact | Tab, M, Space, Ctrl+L |
 | Explain a control | Settings, Help, Show info buttons |
@@ -266,7 +285,7 @@ There is no password: any program on this computer can connect while it is on, b
 
 | Crate | Contents |
 |---|---|
-| `crates/dsp` | Filters, demodulators, gain control, noise reduction, spectrum, SSTV decoder. Pure computation |
+| `crates/dsp` | Filters, demodulators, gain control, noise reduction, spectrum, SSTV decoder, kinds of signals. Pure computation |
 | `crates/orbit` | Positions, passes and Doppler shift of satellites. Pure computation |
 | `crates/propagation` | Shortwave conditions: beacons, reception reports, sun and magnetic field. Pure computation |
 | `crates/source` | Receivers, behind the traits `SampleStream` and `Control`. `rtl_usb` for sticks on USB, `rtl_tcp` for the network |
@@ -288,7 +307,7 @@ address, frequency, mode and volume of each. Of several receivers on one radio, 
 The desktop app has one full screen per job: Receive, Satellites, Propagation, SSTV, Logbook, Transmit. Each has its own ribbon, and
 the radios keep playing when the screen changes. In `apps/desktop/src`, `station.rs` holds the state and what the controls
 do. `screen.rs` draws the window and puts the screens together from `ribbon.rs`, `controls.rs`, `satellites.rs`,
-`propagation.rs`, `logbook.rs`, `sstv.rs`, `rewind.rs`, `panels.rs` and `dialogs.rs`, with the movable borders from `borders.rs`. `scope.rs` is the spectrum with its waterfall, `draw.rs` holds the drawing tools
+`propagation.rs`, `logbook.rs`, `sstv.rs`, `rewind.rs`, `panels.rs` and `dialogs.rs`, with the movable borders from `borders.rs`. `scope.rs` is the spectrum with its waterfall, `measure.rs` the box to measure in it, `draw.rs` holds the drawing tools
 and the world map, and `sample.rs` makes up signals. `update.rs` replaces the app with a newer version. `orbit.rs` knows the satellites and
 their passes, and `orbit_data.rs` loads and keeps their orbits; `propagation_data.rs` does the same for shortwave conditions. `windows.rs` gives parts their own
 windows. `records.rs` keeps contacts and memories, `keep.rs` the controls, and `card.rs` draws QSL cards for files. `themes.rs` reads the themes in `themes`, and drawing code asks it for colors by what they are for. `mcp.rs` is the server for other programs and `commands.rs` what they can do; a test there checks that every
@@ -325,6 +344,8 @@ python3 scripts/check_licenses.py
   a real radio yet. The RTL-SDR Blog V4 is not supported on shortwave.
 - The SSTV decoder was tested with generated signals, but not with a real radio yet. It cannot send pictures.
 - AM, USB, LSB, CW, the noise controls and recording were tested with generated signals, but not with a real radio yet.
+- Identifying signals was tested with generated signals, but not with a real radio yet. Weak AM can look like a bare carrier, and
+  weak data is often only recognized as data. Signals of sample radios cannot be identified.
 - Recordings cannot be played in the app yet, and passes are not recorded by themselves.
 - Rewinding was tested with generated signals, but not with a real radio yet. Of a satellite that moves fast, the past is heard with
   the Doppler shift of now, so it can be a little off the frequency. Sample radios have no past.
