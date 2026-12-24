@@ -2257,7 +2257,7 @@ impl Station {
         self.receivers[index].frequency = frequency;
         if self.is_in_band(device, frequency, self.receivers[index].mode) {
             self.play_selected();
-        } else {
+        } else if !self.make_room(index) {
             // The radio has to move, and it follows what is heard.
             self.receivers[index].played = next_number();
         }
@@ -2269,6 +2269,35 @@ impl Station {
             radio.fit();
         }
         self.sync();
+    }
+
+    /// Moves the band so that it holds this receiver, which is only there for pictures, and also the one that is heard.
+    /// Returns whether that is possible.
+    fn make_room(&self, index: usize) -> bool {
+        let rx = &self.receivers[index];
+        let Some(radio) = self.radio(rx.device) else {
+            return false;
+        };
+        let Some(heard) = self.audible(rx.device).filter(|r| r.id != rx.id) else {
+            return false;
+        };
+        if self.place() != Screen::Sstv || radio.is_recording() || radio.left.is_some() {
+            return false;
+        }
+        let Source::Live { engine, status, .. } = &radio.source else {
+            return false;
+        };
+        let rate = radio.rate();
+        let both = [rx, heard].map(|r| (r.received(), r.mode.demodulation()));
+        let limits = status.receiver.as_ref().map_or(RANGE, |r| r.range);
+        let center = band_with(both.map(|(hz, mode)| (hz, rate * 0.46 - mode.bandwidth() / 2.0)))
+            .map(|(low, high)| status.settings.center.clamp(low, high))
+            .map(|hz| possible_center(hz.clamp(limits.0, limits.1), rate))
+            .filter(|center| both.iter().all(|r| is_received(r.0, *center, rate, r.1)));
+        if let Some(center) = center {
+            engine.set_center(center);
+        }
+        center.is_some()
     }
 
     /// Tunes a receiver of this radio: the selected one, else its first, else a new one.
@@ -3041,6 +3070,15 @@ fn next_to_hear(receivers: &[Hearing]) -> Option<usize> {
     receivers.iter().position(|r| r.waiting && r.worked)
 }
 
+/// Between which frequencies the middle of a band has to be for two receivers, each with its frequency and its reach.
+fn band_with(both: [(f64, f64); 2]) -> Option<(f64, f64)> {
+    let [a, b] = both;
+    // One Hz less, because it is rounded.
+    let low = (a.0 - a.1).max(b.0 - b.1) + 1.0;
+    let high = (a.0 + a.1).min(b.0 + b.1) - 1.0;
+    (low <= high).then_some((low, high))
+}
+
 /// Where the middle of the received band goes to contain all middles from `part.0` to `part.1`: as near as possible to
 /// where it is, but so that a receiver at `heard.0` with this reach stays in it, if there is such a place.
 fn band_for(part: (f64, f64), band: f64, heard: Option<(f64, f64)>) -> f64 {
@@ -3054,6 +3092,15 @@ fn band_for(part: (f64, f64), band: f64, heard: Option<(f64, f64)>) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_band_holds_two_receivers_if_they_are_near_enough() {
+        assert_eq!(
+            band_with([(100.0, 10.0), (110.0, 5.0)]),
+            Some((106.0, 109.0))
+        );
+        assert_eq!(band_with([(100.0, 10.0), (120.0, 5.0)]), None);
+    }
 
     #[test]
     fn the_band_keeps_the_receiver_if_it_can() {
