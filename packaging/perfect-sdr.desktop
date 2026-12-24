@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Perfect SDR
+Comment=Software-defined radio for ham radio operators
+Exec=perfect-sdr
+Icon=perfect-sdr
+Categories=AudioVideo;Audio;HamRadio;
+Keywords=sdr;radio;ham;waterfall;rtl-sdr;
+StartupWMClass=perfect-sdr

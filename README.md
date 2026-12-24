@@ -14,6 +14,16 @@ there is no code for it. Developed on Linux; iPad and iPhone are next.
 
 *The Receive screen with two real RTL-SDR radios, one on the 2 m band and one on FM broadcast.*
 
+## Download
+
+Every [release](https://github.com/datcal/perfect-sdr/releases) has these downloads. For a Mac, build it from the source.
+
+- **Linux** (x86-64, Ubuntu 24.04 or newer): unpack it and start `bin/perfect-sdr`. To have it in the menu, copy it into your
+  home folder with `cp -r bin share ~/.local/`.
+- **Windows** (x86-64): unpack it and start `perfect-sdr.exe`. It is built and tested automatically, but was not tried with a
+  radio yet. Windows warns about it, because it is not signed. A stick on USB needs the WinUSB driver, for example from
+  [Zadig](https://zadig.akeo.ie).
+
 ## Run
 
 Needs a current stable Rust, a C compiler and the development files of ALSA, fontconfig, Wayland, X11 and xkbcommon. On Ubuntu 24.04:
