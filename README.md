@@ -54,13 +54,31 @@ It is not signed with an Apple developer account, so macOS blocks it the first t
 3. Within an hour, open System Settings > Privacy & Security, scroll down to Security and click Open Anyway.
 4. Confirm with your password. From then on it opens like any other app.
 
-The steps are [from Apple](https://support.apple.com/guide/mac-help/mh40616/mac). A new version of Perfect SDR needs them again.
+The steps are [from Apple](https://support.apple.com/guide/mac-help/mh40616/mac). They are needed once: updates from inside the
+app do not ask again, only a new version loaded with the browser does.
 For a radio in your network, macOS also asks whether the app may find devices on the local network: allow it.
 
 ### Windows
 
 Unpack it and start `perfect-sdr.exe`. It was not tried with a radio yet. Windows warns about it, because it is not signed.
 A stick on USB needs the WinUSB driver, for example from [Zadig](https://zadig.akeo.ie).
+
+### Updates
+
+The app asks GitHub shortly after the start and every six hours whether there is a newer version, and then shows a button at the
+top. One click loads it, a second one restarts the app. The new version takes the place of the old one, which is
+removed; settings, contacts and memories stay. The file or folder keeps its name, even if that has the old number in it.
+Settings, About shows how it goes, and has the switch Look for new versions. The question says nothing about you.
+
+| Installed from | Update |
+|---|---|
+| `macos-aarch64.zip`, `windows-x86_64.zip`, `.AppImage`, `.tar.gz` | In the app |
+| `.deb`, `.rpm`, `.flatpak` | The app says that there is a new version and opens the page to load it |
+| The source | `git pull` and build again |
+
+Before the old version is replaced, the download is compared with the checksum GitHub gives for it, and the new version is
+started once to see that it runs on this computer. The downloads have no signature of their own: whoever controls the
+GitHub project controls the updates.
 
 ## Run
 
@@ -193,7 +211,7 @@ In this folder Claude Code finds it by itself (`.mcp.json`), elsewhere:
 claude mcp add --transport http perfect-sdr http://127.0.0.1:7373/mcp
 ```
 
-An assistant can read the state, use radios, receivers, screens, switches and options, search and change the logbook and the memories, look at SSTV pictures, measure and record the sound of
+An assistant can read the state, update the app, use radios, receivers, screens, switches and options, search and change the logbook and the memories, look at SSTV pictures, measure and record the sound of
 each side, and take pictures of the window (Linux only so far). For everything else it can click and type in the window.
 There is no password: any program on this computer can connect while it is on, but no other computer and no web page.
 "Allow transmitting" can only be switched on by hand.
@@ -214,6 +232,7 @@ There is no password: any program on this computer can connect while it is on, b
 | Next receiver, mute, stop, log a contact | Tab, M, Space, Ctrl+L |
 | Explain a control | Settings, Help, Show info buttons |
 | See the version | Beside the name at the top left, in Settings, About, or `perfect-sdr --version` |
+| Update the app | The button at the top when there is a new version, or Settings, About |
 
 ## Structure
 
@@ -241,7 +260,7 @@ The desktop app has one full screen per job: Receive, Satellites, Propagation, S
 the radios keep playing when the screen changes. In `apps/desktop/src`, `station.rs` holds the state and what the controls
 do. `screen.rs` draws the window and puts the screens together from `ribbon.rs`, `controls.rs`, `satellites.rs`,
 `propagation.rs`, `logbook.rs`, `sstv.rs`, `panels.rs` and `dialogs.rs`, with the movable borders from `borders.rs`. `scope.rs` is the spectrum with its waterfall, `draw.rs` holds the drawing tools
-and the world map, and `sample.rs` makes up signals. `orbit.rs` knows the satellites and
+and the world map, and `sample.rs` makes up signals. `update.rs` replaces the app with a newer version. `orbit.rs` knows the satellites and
 their passes, and `orbit_data.rs` loads and keeps their orbits; `propagation_data.rs` does the same for shortwave conditions. `windows.rs` gives parts their own
 windows. `records.rs` keeps contacts and memories, `keep.rs` the controls, and `card.rs` draws QSL cards for files. `themes.rs` reads the themes in `themes`, and drawing code asks it for colors by what they are for. `mcp.rs` is the server for other programs and `commands.rs` what they can do; a test there checks that every
 switch and option is known.

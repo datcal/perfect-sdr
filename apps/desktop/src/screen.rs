@@ -347,6 +347,13 @@ impl Station {
                     .overflow_hidden()
                     .children(stripes()),
             )
+            .children(self.updates.button().map(|label| {
+                let open = |s: &mut Self| match s.updates.step() {
+                    Some("Update" | "Restart") => s.update_step(),
+                    _ => s.open_settings("About"),
+                };
+                row().child(button("update", label, true).on_click(Self::act(cx, open)))
+            }))
             .child(row().child(format!("{} UTC", clock())))
             .child(
                 row().child(

@@ -4,7 +4,7 @@ Please report security problems privately: open the
 [Security tab](https://github.com/datcal/perfect-sdr/security) and choose "Report a vulnerability". Do not open a public issue.
 
 Say what an attacker can do, how to reproduce it, and which commit you used. This is a spare-time project, so there is no
-promised response time. There are no releases yet; fixes go to `main`.
+promised response time. Fixes come with the next release; older ones get none.
 
 ## What to know when you use it
 
@@ -12,3 +12,5 @@ promised response time. There are no releases yet; fixes go to `main`.
 - The app reads data from radios and `rtl_tcp` servers. A crash or worse caused by such data is a security problem.
 - The control interface for assistants (MCP) is off by default, listens only on this computer and has no password. While it
   is on, any program on the computer can control the app. A way to reach it from another computer or a web page is a security problem.
+- The app can replace itself with a newer release from this project on GitHub, only when you ask for it. It checks the checksum
+  from GitHub's own answer. A way to make it install anything else is a security problem.
