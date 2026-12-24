@@ -7,12 +7,14 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+  # TEMPORARY, only to try this pull request. Taken out before the merge.
+  pull_request:
 
 permissions: {}
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   version:
@@ -34,7 +36,7 @@ jobs:
   build:
     name: Build for ${{ matrix.platform }}
     needs: version
-    if: ${{ !cancelled() && (needs.version.outputs.released == 'true' || github.event_name == 'workflow_dispatch') }}
+    if: ${{ !cancelled() && (needs.version.outputs.released == 'true' || github.event_name != 'push') }}
     runs-on: ${{ matrix.os }}
     container: ${{ matrix.container }}
     timeout-minutes: 90
@@ -96,7 +98,7 @@ jobs:
           pgrep -x perfect-sdr
           pkill -x perfect-sdr
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: runner.os == 'macOS' && github.event_name == 'workflow_dispatch' && !cancelled()
+        if: runner.os == 'macOS' && github.event_name != 'push' && !cancelled()
         with:
           name: macos-screen
           path: ${{ runner.temp }}/screen.png
@@ -137,7 +139,7 @@ jobs:
             dbus-daemon flatpak imagemagick libasound2t64 libfontconfig1 libwayland-client0 libxcb1 mesa-vulkan-drivers xauth xvfb
       - run: packaging/try-linux.sh dist
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: github.event_name == 'workflow_dispatch' && !cancelled()
+        if: github.event_name != 'push' && !cancelled()
         with:
           name: ${{ matrix.platform }}-pictures
           path: dist/pictures
