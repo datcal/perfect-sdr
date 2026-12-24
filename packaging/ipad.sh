@@ -39,10 +39,12 @@ elif [ $# = 2 ]; then
   mkdir -p "$FOLDER"
   information iPhoneOS "$FOLDER"
   plutil -replace CFBundleIdentifier -string "$BUNDLE" "$FOLDER/Info.plist"
+  app="$FOLDER/build/Build/Products/Release-iphoneos/perfect-sdr.app"
+  # Xcode does not notice a new program inside, and would leave it without a signature.
+  rm -rf "$app"
   xcodegen generate --quiet --spec packaging/ipad.yml --project "$FOLDER"
   xcodebuild -quiet -project "$FOLDER/PerfectSDR.xcodeproj" -scheme PerfectSDR -configuration Release \
     -destination "id=$2" -derivedDataPath "$FOLDER/build" -allowProvisioningUpdates build
-  app="$FOLDER/build/Build/Products/Release-iphoneos/perfect-sdr.app"
   codesign --verify --strict "$app"
   xcrun devicectl device install app --device "$2" "$app"
 else

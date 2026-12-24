@@ -138,6 +138,61 @@ fn works_through_a_folder() {
     assert_eq!(remote.list(FOLDERS).unwrap().len(), 2);
 }
 
+/// An iPad shows the folders of some network drives as empty, but opens files whose names it knows.
+#[test]
+fn works_through_a_folder_that_is_not_listed() {
+    let shared = Device::new("shared");
+    std::fs::create_dir_all(&shared.root).unwrap();
+    let (mut ipad, mut mac) = (Folder::new(&shared.root), Folder::new(&shared.root));
+    ipad.lists_nothing = true;
+    let (mut a, mut b) = (Device::new("aaa-1"), Device::new("bbb-2"));
+    // A file from before the list of names, by a version that did not write it.
+    b.put("2", "TA0XYZ");
+    b.round(&mut mac);
+    std::fs::remove_file(shared.root.join("Perfect SDR/files.txt")).unwrap();
+    a.put("1", "DL0ABC");
+    a.round(&mut ipad);
+    a.round(&mut ipad);
+    assert_eq!(a.calls(), ["DL0ABC"]);
+    assert!(ipad.problem().is_some(), "it does not say that all is well");
+    b.round(&mut mac);
+    assert!(mac.problem().is_none());
+    a.round(&mut ipad);
+    assert!(ipad.problem().is_none());
+    assert_eq!(a.calls(), ["DL0ABC", "TA0XYZ"]);
+    assert_eq!(b.calls(), ["DL0ABC", "TA0XYZ"]);
+    // After a new start, an old copy of the file of another device does not replace the newer one.
+    b.put("3", "THREE");
+    b.round(&mut mac);
+    std::fs::remove_file(shared.root.join("Perfect SDR/files.txt")).unwrap();
+    let mut ipad = Folder::new(&shared.root);
+    ipad.lists_nothing = true;
+    for _ in 0..3 {
+        a.round(&mut ipad);
+    }
+    assert_eq!(a.calls(), ["DL0ABC", "TA0XYZ", "THREE"]);
+    assert_eq!(a.round(&mut ipad), Copied::default());
+}
+
+#[test]
+fn names_in_the_list_are_no_paths() {
+    let shared = Device::new("shared");
+    let folder = shared.root.join("Perfect SDR");
+    std::fs::create_dir_all(folder.join("logbook")).unwrap();
+    std::fs::write(shared.root.join("x.jsonl"), "{}\n").unwrap();
+    std::fs::write(
+        folder.join("files.txt"),
+        "logbook/../../x.jsonl\n/etc/hosts\nother/a.jsonl\n\nlogbook/gone.jsonl\n",
+    )
+    .unwrap();
+    let mut remote = Folder::new(&shared.root);
+    assert!(remote.list(FOLDERS).unwrap().is_empty());
+    std::fs::write(folder.join("files.txt"), "\0\0\0\nsettings/b-2.jsonl\n").unwrap();
+    remote.write("logbook/a-1.jsonl", b"{}\n").unwrap();
+    let names = std::fs::read_to_string(folder.join("files.txt")).unwrap();
+    assert_eq!(names, "logbook/a-1.jsonl\nsettings/b-2.jsonl\n");
+}
+
 #[test]
 fn names_from_outside_are_no_paths() {
     let mut remote = Memory::default();

@@ -5,6 +5,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 use gpui::{Pixels, Point, point, px};
 use gpui_platform_ios::{StatusBarContentStyle, ios::set_status_bar_style};
@@ -29,6 +30,9 @@ pub enum Event {
     Pinch(Point<Pixels>, f64),
     /// The window to choose a file was closed, with a file or without.
     Chosen(Option<PathBuf>),
+    /// The folder that was chosen at an earlier start is open again.
+    Reopened(PathBuf),
+    Problem(String),
 }
 
 /// What the window to choose a file is for.
@@ -38,6 +42,8 @@ pub enum Choice<'a> {
     /// Puts a copy of this file where the person wants it.
     Save(&'a Path),
 }
+
+static REOPENED: Mutex<Option<PathBuf>> = Mutex::new(None);
 
 thread_local! {
     static EVENTS: RefCell<Vec<Event>> = const { RefCell::new(Vec::new()) };
@@ -59,8 +65,15 @@ define_class!(
             if let Some(url) = &url {
                 // A folder of another app is only open to this one after asking. It stays open until the app ends.
                 // SAFETY: the address comes from the system.
-                if unsafe { url.startAccessingSecurityScopedResource() } && url.hasDirectoryPath() {
-                    remember(url);
+                let open = unsafe { url.startAccessingSecurityScopedResource() };
+                // Not `hasDirectoryPath`: that is false for the folders of a network drive.
+                if open
+                    && path_of(url).is_some_and(|p| p.is_dir())
+                    && let Err(e) = remember(url)
+                {
+                    tell(Event::Problem(format!(
+                        "The folder has to be chosen again at the next start: {e}"
+                    )));
                 }
             }
             tell(Event::Chosen(url.and_then(|u| path_of(&u))));
@@ -183,7 +196,9 @@ pub fn events() -> Vec<Event> {
     if LISTENER.with_borrow(|l| l.is_none()) {
         listen();
     }
-    EVENTS.take()
+    let reopened = REOPENED.lock().ok().and_then(|mut folder| folder.take());
+    let reopened = reopened.map(Event::Reopened);
+    EVENTS.take().into_iter().chain(reopened).collect()
 }
 
 fn listen() -> Option<()> {
@@ -251,24 +266,30 @@ fn permission() -> Option<PathBuf> {
     Some(crate::config::folder()?.join("sync-folder.bookmark"))
 }
 
-fn remember(url: &NSURL) {
-    let data = url.bookmarkDataWithOptions_includingResourceValuesForKeys_relativeToURL_error(
-        NSURLBookmarkCreationOptions(0),
-        None,
-        None,
-    );
-    let saved = match (data, permission()) {
-        (Ok(data), Some(file)) => std::fs::write(file, data.to_vec()).map_err(|e| e.to_string()),
-        (Err(e), _) => Err(e.to_string()),
-        (_, None) => Err("there is no home folder".into()),
-    };
-    if let Err(e) = saved {
-        eprintln!("the folder has to be chosen again at the next start: {e}");
-    }
+fn remember(url: &NSURL) -> Result<(), String> {
+    let data = url
+        .bookmarkDataWithOptions_includingResourceValuesForKeys_relativeToURL_error(
+            NSURLBookmarkCreationOptions(0),
+            None,
+            None,
+        )
+        .map_err(|e| e.localizedDescription().to_string())?;
+    let file = permission().ok_or("there is no home folder")?;
+    std::fs::write(file, data.to_vec()).map_err(|e| e.to_string())
 }
 
-/// Opens the folder that was chosen at an earlier start. It can have another path now.
-pub fn chosen_folder() -> Option<PathBuf> {
+/// Opens the folder that was chosen at an earlier start. Beside the app, because a drive in the network can be slow or away.
+pub fn reopen_folder() {
+    std::thread::spawn(|| {
+        let folder = chosen_folder();
+        if let Ok(mut reopened) = REOPENED.lock() {
+            *reopened = folder;
+        }
+    });
+}
+
+/// It can have another path now.
+fn chosen_folder() -> Option<PathBuf> {
     let data = NSData::from_vec(std::fs::read(permission()?).ok()?);
     let mut stale = Bool::NO;
     // SAFETY: `stale` outlives the call.
@@ -287,7 +308,11 @@ pub fn chosen_folder() -> Option<PathBuf> {
         return None;
     }
     if stale.as_bool() {
-        remember(&url);
+        // The old permission still worked this time.
+        let _ = remember(&url);
     }
-    path_of(&url)
+    let path = path_of(&url);
+    // The folder stays open until the app ends.
+    std::mem::forget(url);
+    path
 }

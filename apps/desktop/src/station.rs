@@ -1062,16 +1062,15 @@ impl Station {
     /// Zooming with two fingers and chosen files.
     #[cfg(target_os = "ios")]
     fn follow_ipad(&mut self, cx: &mut Context<Self>) {
-        if self.ticks == 1
-            && !self.text("Sync folder").is_empty()
-            && let Some(folder) = crate::ios::chosen_folder()
-        {
-            self.use_sync_folder(&folder);
+        if self.ticks == 1 && !self.text("Sync folder").is_empty() {
+            crate::ios::reopen_folder();
         }
         for event in crate::ios::events() {
             match event {
                 crate::ios::Event::Pinch(place, factor) => self.pinch(place, factor),
                 crate::ios::Event::Chosen(path) => self.chosen(path),
+                crate::ios::Event::Reopened(path) => self.use_sync_folder(&path),
+                crate::ios::Event::Problem(problem) => self.say(problem),
             }
             cx.notify();
         }

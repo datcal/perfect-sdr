@@ -6,7 +6,7 @@ Settings > Sync. Every device keeps a full copy, works without a connection and 
 | Keep data in | What it needs | Where it works |
 |---|---|---|
 | iCloud Drive | iCloud Drive on this computer, on Windows with Apple's program | macOS, Windows |
-| A folder | Any program that copies a folder to your devices, such as Dropbox, Syncthing or OneDrive | Everywhere |
+| A folder | A drive in your network, or any program that copies a folder to your devices, such as Dropbox, Syncthing or OneDrive | Everywhere |
 | My server | A WebDAV address, for example of Nextcloud or a NAS | Everywhere |
 | Google Drive | A Google account, and a build of the app that is registered at Google (see below) | Everywhere |
 
@@ -30,6 +30,10 @@ change the same contact or setting, the later change counts. So keep the clocks 
 Each device only adds lines to its own files, as [storage.md](storage.md) describes. Sync copies the lines that are missing
 on either side and never removes one. A new contact is sent within seconds. News from other devices is looked for every
 15 seconds in a folder and every 60 seconds on a server or in Google Drive. After errors the breaks grow to 15 minutes.
+
+In a folder there is also `files.txt` with the names of all files. An iPad shows the folders of some network drives as empty,
+but opens every file whose name it knows. It finds the data of the other devices as soon as one of them has written this list,
+which version 0.12.0 and older do not do.
 
 The files are not encrypted by the app. Whoever runs the service can read them, as with your other files there.
 

@@ -31,6 +31,10 @@ pub trait Remote: Send {
     fn list(&mut self, folders: &[&str]) -> Result<BTreeMap<String, String>, String>;
     fn read(&mut self, name: &str) -> Result<Vec<u8>, String>;
     fn write(&mut self, name: &str, content: &[u8]) -> Result<(), String>;
+    /// What is wrong although files can be copied.
+    fn problem(&self) -> Option<String> {
+        None
+    }
 }
 
 /// Whether this is a file of a device. Names come from outside, so nothing else may become a path here.

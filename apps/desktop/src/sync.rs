@@ -323,6 +323,10 @@ fn work(target: Target, root: PathBuf, device: &str, asked: &Receiver<()>, statu
                 Place::Other(other) => copier.round(other.as_mut(), &target.folders),
             };
             let lost = matches!(&place, Place::Drive(drive) if drive.lost);
+            let partly = match &place {
+                Place::Drive(_) => None,
+                Place::Other(other) => other.problem(),
+            };
             pause = match &result {
                 Ok(_) => every,
                 Err(_) => (pause * 2).min(PAUSE),
@@ -336,7 +340,7 @@ fn work(target: Target, root: PathBuf, device: &str, asked: &Receiver<()>, statu
             tell(&|s| {
                 s.working = false;
                 s.lost = lost;
-                s.problem = result.as_ref().err().cloned();
+                s.problem = result.as_ref().err().cloned().or_else(|| partly.clone());
                 if result.is_ok() {
                     s.done = Some(now());
                 }
