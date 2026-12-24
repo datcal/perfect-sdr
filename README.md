@@ -6,7 +6,7 @@
 A software-defined radio application for ham radio operators, written in Rust with [GPUI](https://gpui.rs).
 
 **Status: the interface and a first receiver.** It receives with an RTL-SDR on USB or over the network, shows a live spectrum and
-waterfall, and plays broadcast FM and narrow FM. All other screens (satellites, SSTV, logbook, QSL cards, transmit,
+waterfall, plays FM, AM, SSB and Morse code (CW), and records the sound and the raw signal. All other screens (satellites, SSTV, logbook, QSL cards, transmit,
 memories, most settings) can be opened and used, but only show sample data so far, and say so. Nothing is transmitted:
 there is no code for it. Developed on Linux; iPad and iPhone are next.
 
@@ -53,6 +53,19 @@ Every part, for example a waterfall, the satellite map or the receivers, can be 
 small button in its head, or in the tab Windows. F11 or Full screen fills the monitor the window is on, Escape goes back.
 Put back, or closing the window, returns the part to its screen. Windows are opened again at the next start.
 
+### Sound and recordings
+
+- **Modes**: WFM, NFM, AM, USB, LSB and CW. For USB and LSB the frequency is that of the suppressed carrier. In CW a signal on the
+  frequency is heard as a tone of 700 Hz. Steps of 0.1 and 1 kHz in the ribbon help to tune them.
+- **Filter**: drag the slider, or the edges of the channel in the spectrum.
+- **AGC**: makes weak and strong signals equally loud in AM, SSB and CW. Off is a fixed gain of 40 dB.
+- **Noise reduction** lowers steady hiss, the **noise blanker** cuts out clicks, and the **notch** removes whistles: up to four steady
+  ones by itself, or the tone chosen with its slider. They apply to all radios.
+- **Recording**: Audio records the sound of the selected radio as FLAC or WAV, no matter how loud it is played. Spectrum records
+  everything the radio receives as a WAV file with I and Q, about 10 MB per second at 2.4 MHz; when the radio moves to another
+  part of the band, a new file begins. The files are in `Perfect SDR` in the music folder, which can be changed in Settings,
+  Recording. Above 4 GB they are RF64 files, which not every program reads.
+
 ### Themes
 
 Receive > View > Theme changes the look of the whole app, and Signal display how the spectrum is drawn. Four themes come
@@ -94,9 +107,9 @@ There is no password: any program on this computer can connect while it is on, b
 
 | Crate | Contents |
 |---|---|
-| `crates/dsp` | Filters, demodulators, spectrum. Pure computation |
+| `crates/dsp` | Filters, demodulators, gain control, noise reduction, spectrum. Pure computation |
 | `crates/source` | Receivers, behind the traits `SampleStream` and `Control`. `rtl_usb` for sticks on USB, `rtl_tcp` for the network |
-| `crates/engine` | Connection, tuning, audio output and the threads. Everything an interface needs |
+| `crates/engine` | Connection, tuning, audio output, recordings and the threads. Everything an interface needs |
 | `apps/desktop` | The desktop app: the GPUI interface and the settings file |
 | `apps/ios` | The iPad and iPhone app, not started yet |
 
@@ -141,7 +154,8 @@ python3 scripts/check_licenses.py
 
 - Mono only, no RDS.
 - 24 to 1766 MHz; the direct sampling mode for shortwave is not used yet.
-- AM, USB, LSB and CW can be chosen, but have no sound yet. Filter width, AGC, noise controls and recording do nothing yet.
+- AM, USB, LSB, CW, the noise controls and recording were tested with generated signals, but not with a real radio yet.
+- Recordings cannot be played in the app yet, and passes are not recorded by themselves.
 - Levels of a real radio are relative to its full scale (dB, not dBm), and the S-meter is not calibrated.
 - Satellite positions and passes are made up; no orbit data is loaded, and the radio does not follow the Doppler shift.
 - The audio spectrum is only drawn for sample radios.

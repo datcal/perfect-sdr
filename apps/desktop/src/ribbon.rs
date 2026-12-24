@@ -101,7 +101,7 @@ const BROWSE: Entry = (
     "Browse",
     "folder",
     "Browse",
-    Do(|s| s.open_settings("Recording")),
+    Do(|s| s.open_recordings = true),
 );
 const NEW: Entry = ("New RX", "plus", "New RX", Do(|s| s.copy_receiver(25e3)));
 
@@ -296,7 +296,7 @@ impl Station {
     }
 
     fn steps(&self, cx: &mut Context<Self>) -> Stateful<Div> {
-        let buttons = [2.5, 12.5, 5.0, 25.0].map(|khz: f64| {
+        let buttons = [0.1, 1.0, 2.5, 5.0, 12.5, 25.0].map(|khz: f64| {
             let name = SharedString::from(khz.to_string());
             button(name.clone(), name, self.step == khz * 1e3)
                 .on_click(Self::act(cx, move |s| s.step = khz * 1e3))

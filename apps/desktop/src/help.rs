@@ -60,7 +60,7 @@ const TEXTS: &[(&str, &str)] = &[
     ),
     (
         "Step, kHz",
-        "How far the frequency moves per step. 12.5 suits most FM channels. Smaller steps suit SSB and Morse.",
+        "How far the frequency moves per step. 12.5 suits most FM channels. 0.1 and 1 suit SSB and Morse.",
     ),
     (
         "Layout",
@@ -92,14 +92,17 @@ const TEXTS: &[(&str, &str)] = &[
     ),
     ("Transmit", "Power, microphone and the transmit button."),
     ("QSL cards", "Makes a card that confirms a contact."),
-    ("Audio", "Records the sound of the selected receiver."),
+    (
+        "Audio",
+        "Records the sound of the selected receiver's radio, at full volume even if it is muted.",
+    ),
     (
         "Spectrum",
         "Settings for the line graph above the waterfall.",
     ),
     (
         "Record spectrum",
-        "Records the raw signal of the radio, so you can tune and decode it later. This takes a lot of disk space.",
+        "Records the raw signal of the radio, as a WAV file with I and Q, so you can tune and decode it later. This takes about 10 MB per second at 2.4 MHz.",
     ),
     (
         "Controls",
@@ -151,7 +154,7 @@ const TEXTS: &[(&str, &str)] = &[
     ),
     (
         "AGC",
-        "How quickly the volume adapts when signal strength changes. Short suits Morse, long suits voice.",
+        "How quickly weak signals get louder after a strong one, for AM, USB, LSB and CW. Fast suits Morse, slow suits voice. Off keeps a fixed gain. FM is always equally loud.",
     ),
     (
         "Reduction",
@@ -159,9 +162,12 @@ const TEXTS: &[(&str, &str)] = &[
     ),
     (
         "Blanker",
-        "Removes short clicks, such as from engines or electric fences.",
+        "Removes short clicks, such as from engines or electric fences. Too high, it also damages strong signals.",
     ),
-    ("Notch", "Finds steady whistles and removes them."),
+    (
+        "Notch",
+        "Removes whistles. With the slider on the left it finds steady ones by itself, except in CW. Otherwise it removes the tone you choose.",
+    ),
     (
         "Floor",
         "Signals weaker than this level are drawn black. Raise it for a cleaner picture, lower it to find weak signals.",
@@ -324,10 +330,13 @@ const TEXTS: &[(&str, &str)] = &[
         "Remind me before a pass",
         "Shows a reminder before the satellite rises.",
     ),
-    ("Folder", "Where recordings and pictures are saved."),
+    (
+        "Folder",
+        "Where recordings are saved: a folder in your music folder, or a full path.",
+    ),
     (
         "Audio format",
-        "WAV is the simplest. FLAC is about half the size with the same quality.",
+        "WAV is the simplest. FLAC is smaller with the same quality.",
     ),
     (
         "Record every pass",
@@ -487,10 +496,7 @@ const TEXTS: &[(&str, &str)] = &[
     ),
     ("Screenshot", "Saves a picture of the window."),
     ("Extras", "Small helpers."),
-    (
-        "Browse",
-        "Opens the folder with your recordings and pictures.",
-    ),
+    ("Browse", "Opens the folder with your recordings."),
     (
         "Band plan",
         "Shows above the frequencies what each part of the band is used for.",

@@ -148,6 +148,23 @@ pub fn folder() -> Option<PathBuf> {
     Some(folder.join("perfect-sdr"))
 }
 
+/// The folder of the desktop for music.
+pub fn music_folder() -> PathBuf {
+    let home = std::env::home_dir().unwrap_or_default();
+    let named = std::fs::read_to_string(home.join(".config/user-dirs.dirs"))
+        .ok()
+        .and_then(|text| {
+            let line = text
+                .lines()
+                .find_map(|l| l.strip_prefix("XDG_MUSIC_DIR="))?;
+            Some(PathBuf::from(
+                line.trim_matches('"')
+                    .replace("$HOME", &home.to_string_lossy()),
+            ))
+        });
+    named.unwrap_or_else(|| home.join("Music"))
+}
+
 fn path() -> Option<PathBuf> {
     Some(folder()?.join("desktop.conf"))
 }

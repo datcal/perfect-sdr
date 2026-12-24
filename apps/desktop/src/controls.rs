@@ -267,14 +267,17 @@ impl Station {
                     .gap(px(10.0))
                     .child(on)
                     .child(self.slider(slider, cx))
-                    .child(amount(text, 44.0)),
+                    .child(amount(text, 48.0)),
             )
         };
         let state = |key: &str, text: String| if self.is_on(key) { text } else { "Off".into() };
 
         let reduction = format!("{:.0} dB", number(Slider::Reduction) * 0.3);
         let blanker = format!("{:.0}", number(Slider::Blanker));
-        let notch = format!("{:.0}", number(Slider::Notch));
+        let notch = match self.notch_frequency() {
+            0.0 => "Auto".into(),
+            hz => format!("{hz:.0} Hz"),
+        };
         let filter = column()
             .child(self.filter(rx, radio))
             .child(row().child(self.slider(Slider::Width, cx)));
@@ -292,7 +295,7 @@ impl Station {
         );
         let reduction_row = switched("Reduction", Slider::Reduction, reduction.clone(), cx);
         let blanker_row = switched("Blanker", Slider::Blanker, blanker.clone(), cx);
-        let notch_row = switched("Notch", Slider::Notch, notch, cx);
+        let notch_row = switched("Notch", Slider::Notch, notch.clone(), cx);
 
         panel
             .child(
@@ -348,7 +351,7 @@ impl Station {
                 blanker_row,
                 cx,
             ))
-            .child(self.fold("Notch", "Notch", state("Notch", "On".into()), notch_row, cx))
+            .child(self.fold("Notch", "Notch", state("Notch", notch), notch_row, cx))
             .child(self.fold(
                 "Waterfall",
                 "Waterfall",
