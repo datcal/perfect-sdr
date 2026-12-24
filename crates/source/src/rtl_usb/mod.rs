@@ -18,8 +18,10 @@ use num_complex::Complex32;
 use nusb::transfer::{Bulk, ControlIn, ControlOut, ControlType, In, Recipient, TransferError};
 use nusb::{DeviceInfo, Endpoint, ErrorKind, Interface, MaybeFuture};
 
-use crate::{Control, Gain, R82XX_GAINS, Receiver, ReceiverInfo, SampleStream, level};
-use chip::{Bus, Chip};
+use crate::{
+    Control, DIRECT_BELOW, Gain, R82XX_GAINS, Receiver, ReceiverInfo, SampleStream, level,
+};
+use chip::{Bus, Chip, Input};
 use fc0012::Fc0012;
 use r82xx::R82xx;
 
@@ -116,6 +118,10 @@ pub fn connect(address: &str) -> io::Result<Receiver> {
         .find(|info| matches(info, address))
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "the stick is not plugged in"))?;
     let device = info.open().wait().map_err(explain)?;
+    // Successors of the v3 convert shortwave for the tuner instead, which is not supported yet.
+    let converts = info
+        .product_string()
+        .is_some_and(|p| p.trim().starts_with("Blog V4"));
     // An own connection that has just been closed may need a moment to let go.
     let mut attempts = 5;
     let interface = loop {
@@ -129,8 +135,12 @@ pub fn connect(address: &str) -> io::Result<Receiver> {
     let chip = Chip(interface);
     chip.start()?;
     let tuner = chip.with_tuner(|| Tuner::start(&chip))?;
-    chip.set_intermediate(tuner.intermediate())?;
-    let info = tuner.info();
+    chip.set_input(tuner.input())?;
+    let mut info = tuner.info();
+    if converts {
+        info.range.0 = DIRECT_BELOW as f64;
+    }
+    let shortwave = info.range.0 < DIRECT_BELOW as f64;
     endpoint.clear_halt().wait().map_err(explain)?;
     chip.stream(true)?;
     for _ in 0..BLOCKS {
@@ -146,6 +156,9 @@ pub fn connect(address: &str) -> io::Result<Receiver> {
         control: Box::new(UsbControl {
             chip,
             tuner,
+            shortwave,
+            direct: false,
+            gain: Gain::Auto,
             closed,
         }),
     })
@@ -222,10 +235,10 @@ impl Tuner {
         }
     }
 
-    fn intermediate(&self) -> Option<u64> {
+    fn input(&self) -> Input {
         match self {
-            Self::R82xx(_) => Some(r82xx::INTERMEDIATE_HZ),
-            Self::Fc0012(_) => None,
+            Self::R82xx(_) => Input::Intermediate(r82xx::INTERMEDIATE_HZ),
+            Self::Fc0012(_) => Input::Zero,
         }
     }
 
@@ -273,14 +286,44 @@ impl SampleStream for UsbStream {
     }
 }
 
-struct UsbControl {
-    chip: Chip<Interface>,
+struct UsbControl<B: Bus + Send> {
+    chip: Chip<B>,
     tuner: Tuner,
+    /// Whether to use direct sampling on low frequencies.
+    shortwave: bool,
+    /// Whether it is on. The tuner sleeps then.
+    direct: bool,
+    gain: Gain,
     closed: Arc<AtomicBool>,
 }
 
-impl Control for UsbControl {
+impl<B: Bus + Send> UsbControl<B> {
+    fn sleep_tuner(&mut self) -> io::Result<()> {
+        match &mut self.tuner {
+            Tuner::R82xx(tuner) => self.chip.with_tuner(|| tuner.sleep(&self.chip)),
+            Tuner::Fc0012(_) => Ok(()),
+        }
+    }
+}
+
+impl<B: Bus + Send> Control for UsbControl<B> {
     fn set_frequency(&mut self, hz: u64) -> io::Result<()> {
+        if self.shortwave && hz < DIRECT_BELOW {
+            if self.direct {
+                return self.chip.set_mixer(hz);
+            }
+            self.sleep_tuner()?;
+            self.chip.set_input(Input::Direct(hz))?;
+            self.direct = true;
+            return self.set_gain(self.gain);
+        }
+        if self.direct {
+            self.tuner = self.chip.with_tuner(|| Tuner::start(&self.chip))?;
+            self.chip.set_input(self.tuner.input())?;
+            self.chip.set_digital_gain(false)?;
+            self.direct = false;
+            self.set_gain(self.gain)?;
+        }
         let (chip, tuner) = (&self.chip, &mut self.tuner);
         chip.with_tuner(|| match tuner {
             Tuner::R82xx(tuner) => tuner.tune(chip, hz),
@@ -293,6 +336,10 @@ impl Control for UsbControl {
     }
 
     fn set_gain(&mut self, gain: Gain) -> io::Result<()> {
+        self.gain = gain;
+        if self.direct {
+            return self.chip.set_digital_gain(gain == Gain::Auto);
+        }
         let (chip, tuner) = (&self.chip, &mut self.tuner);
         chip.with_tuner(|| match tuner {
             Tuner::R82xx(tuner) => tuner.set_gain(chip, gain, &R82XX_GAINS),
@@ -303,16 +350,71 @@ impl Control for UsbControl {
     fn close(&mut self) {
         if !self.closed.swap(true, Relaxed) {
             // Fails if the stick was unplugged, and then there is nothing to switch off.
-            if let Tuner::R82xx(tuner) = &mut self.tuner {
-                let _ = self.chip.with_tuner(|| tuner.sleep(&self.chip));
-            }
+            let _ = self.sleep_tuner();
             let _ = self.chip.sleep();
         }
     }
 }
 
-impl Drop for UsbControl {
+impl<B: Bus + Send> Drop for UsbControl<B> {
     fn drop(&mut self) {
         self.close();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chip::tests::FakeStick;
+
+    #[test]
+    fn bypasses_the_tuner_on_shortwave() {
+        let stick = FakeStick {
+            address: 0x34,
+            ..Default::default()
+        };
+        // The answers of a tuner that has settled: its number, and the bit for the lock in reverse order.
+        stick.tuner.borrow_mut().extend([(0, 0x69), (2, 0x02)]);
+        let chip = Chip(stick);
+        chip.start().unwrap();
+        let tuner = Tuner::start(&chip).unwrap();
+        chip.set_input(tuner.input()).unwrap();
+        assert_eq!(tuner.info().range.0, 0.5e6);
+        let mut control = UsbControl {
+            chip,
+            tuner,
+            shortwave: true,
+            direct: false,
+            gain: Gain::Auto,
+            closed: Arc::default(),
+        };
+        // Input path, orientation, digital gain and mixer.
+        let state = |control: &UsbControl<FakeStick>| {
+            let demod = control.chip.0.demod.borrow();
+            let get = |page, register| demod[&(page, register)][0];
+            let mixer = [get(1, 0x19), get(1, 0x1a), get(1, 0x1b)];
+            ([get(0, 0x06), get(1, 0x15), get(0, 0x19)], mixer)
+        };
+        let tuner = |control: &UsbControl<FakeStick>, register: u8| {
+            control.chip.0.tuner.borrow()[&register]
+        };
+        control.set_frequency(100_000_000).unwrap();
+        control.set_gain(Gain::Step(20)).unwrap();
+        let on_the_tuner = state(&control);
+        assert_eq!(on_the_tuner.0, [0x80, 1, 0x05]);
+        let gain = tuner(&control, 0x05);
+
+        // A quarter of the clock, negative, in 22 bits.
+        control.set_frequency(7_200_000).unwrap();
+        assert_eq!(state(&control), ([0x90, 0, 0x05], [0x30, 0, 0]));
+        assert_eq!(tuner(&control, 0x05) & 0xa0, 0xa0, "the tuner sleeps");
+        control.set_gain(Gain::Auto).unwrap();
+        control.set_frequency(21_600_000).unwrap();
+        assert_eq!(state(&control), ([0x90, 0, 0x25], [0x10, 0, 0]));
+        control.set_gain(Gain::Step(20)).unwrap();
+
+        control.set_frequency(100_000_000).unwrap();
+        assert_eq!(state(&control), on_the_tuner);
+        assert_eq!(tuner(&control, 0x05), gain, "the gain is back");
     }
 }

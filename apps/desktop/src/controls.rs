@@ -206,6 +206,7 @@ impl Station {
         let gain = match (&radio.source, number(Slider::Gain)) {
             (_, 0.0) => "Auto".into(),
             (Source::Sample { .. }, v) => format!("{:.1} dB", v * 0.496),
+            _ if radio.is_direct() => "Fixed".into(),
             (Source::Live { status, .. }, v) => {
                 let steps = status.receiver.as_ref().map_or(29, |r| r.gain_count) as f32;
                 match (v / 100.0 * steps).round() {

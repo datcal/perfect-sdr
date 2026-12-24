@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2013 Google Inc., 2024 Jacobo Tarrio Barreiro, and the authors of rtlsdr-nusb.
-// Changed for Perfect SDR: rewritten without async, reduced to receiving, tuners without an intermediate frequency.
+// Changed for Perfect SDR: rewritten without async, reduced to receiving, tuners without an intermediate
+// frequency.
 
 //! The RTL2832U: registers over USB, sample rate and digital mixer. Adapted from rtlsdr-nusb.
 
@@ -61,6 +62,17 @@ const START: &[(u8, u8, u8)] = &[
     (1, 0xb1, 0x1b),
     (0, 0x0d, 0x83),
 ];
+
+/// Where the signal comes from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Input {
+    /// The tuner puts it on this frequency on one input, upside down.
+    Intermediate(u64),
+    /// The tuner puts it around zero on both inputs.
+    Zero,
+    /// The antenna itself, on the second input. This frequency is received.
+    Direct(u64),
+}
 
 pub struct Chip<B>(pub B);
 
@@ -143,22 +155,33 @@ impl<B: Bus> Chip<B> {
         self.demod(1, 0x01, &[0x10])
     }
 
-    /// Tells the chip where the tuner puts the signal: on an intermediate frequency on one input, or, without one,
-    /// around zero on both inputs.
-    pub fn set_intermediate(&self, hz: Option<u64>) -> io::Result<()> {
-        let word = (-(((hz.unwrap_or(0) << 22) / CRYSTAL_HZ) as i64) & 0x3f_ffff) as u32;
+    /// Tells the chip where the signal comes from.
+    pub fn set_input(&self, input: Input) -> io::Result<()> {
+        let (hz, mixer, inputs, mirrored, path) = match input {
+            Input::Intermediate(hz) => (hz, 0x1a, 0x4d, 1, 0x80),
+            Input::Zero => (0, 0x1b, 0xcd, 0, 0x80),
+            Input::Direct(hz) => (hz, 0x1a, 0x4d, 0, 0x90),
+        };
+        self.set_mixer(hz)?;
+        self.demod(1, 0xb1, &[mixer])?;
+        self.demod(0, 0x08, &[inputs])?;
+        self.demod(1, 0x15, &[mirrored])?;
+        self.demod(0, 0x06, &[path])
+    }
+
+    /// The frequency that the digital mixer brings to zero. Above half the clock it uses the mirror image of the signal
+    /// below, which has the right orientation again.
+    pub fn set_mixer(&self, hz: u64) -> io::Result<()> {
+        let word = (-(((hz << 22) / CRYSTAL_HZ) as i64) & 0x3f_ffff) as u32;
         let [_, high, middle, low] = word.to_be_bytes();
         self.demod(1, 0x19, &[high])?;
         self.demod(1, 0x1a, &[middle])?;
-        self.demod(1, 0x1b, &[low])?;
-        let (mixer, inputs, mirrored) = if hz.is_some() {
-            (0x1a, 0x4d, 1)
-        } else {
-            (0x1b, 0xcd, 0)
-        };
-        self.demod(1, 0xb1, &[mixer])?;
-        self.demod(0, 0x08, &[inputs])?;
-        self.demod(1, 0x15, &[mirrored])
+        self.demod(1, 0x1b, &[low])
+    }
+
+    /// Lets the chip amplify weak signals after its filters.
+    pub fn set_digital_gain(&self, on: bool) -> io::Result<()> {
+        self.demod(0, 0x19, &[if on { 0x25 } else { 0x05 }])
     }
 }
 
@@ -220,7 +243,7 @@ pub mod tests {
         let chip = Chip(FakeStick::default());
         chip.start().unwrap();
         chip.set_sample_rate(2_400_000).unwrap();
-        chip.set_intermediate(Some(3_600_000)).unwrap();
+        chip.set_input(Input::Intermediate(3_600_000)).unwrap();
         let get = |page, register| chip.0.demod.borrow()[&(page, register)].clone();
         // 28.8 / 2.4 = 12, with 22 bits after the point.
         assert_eq!([get(1, 0x9f), get(1, 0xa1)].concat(), [0x03, 0, 0, 0]);
@@ -229,7 +252,7 @@ pub mod tests {
             [get(1, 0x19), get(1, 0x1a), get(1, 0x1b)].concat(),
             [0x38, 0, 0]
         );
-        chip.set_intermediate(None).unwrap();
+        chip.set_input(Input::Zero).unwrap();
         assert_eq!([get(1, 0x19), get(1, 0xb1)].concat(), [0, 0x1b]);
         for rate in [960_000, 1_920_000, 2_400_000] {
             assert_eq!(ratio(rate) as u64 * rate as u64, CRYSTAL_HZ << 22, "exact");

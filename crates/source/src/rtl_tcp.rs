@@ -13,7 +13,9 @@ use std::time::Duration;
 use dns_lookup::{AddrInfoHints, getaddrinfo};
 use num_complex::Complex32;
 
-use crate::{Control, Gain, R82XX_GAINS, Receiver, ReceiverInfo, SampleStream, level};
+use crate::{
+    Control, DIRECT_BELOW, Gain, R82XX_GAINS, Receiver, ReceiverInfo, SampleStream, level,
+};
 
 pub const DEFAULT_PORT: u16 = 1234;
 
@@ -25,7 +27,12 @@ const BLOCK_BYTES: usize = 16 * 1024;
 const SET_FREQUENCY: u8 = 0x01;
 const SET_SAMPLE_RATE: u8 = 0x02;
 const SET_GAIN_MODE: u8 = 0x03;
+const SET_DIGITAL_GAIN: u8 = 0x08;
+const SET_DIRECT_SAMPLING: u8 = 0x09;
 const SET_GAIN_INDEX: u8 = 0x0d;
+
+/// The second converter, where sticks made for shortwave have their antenna.
+const Q_BRANCH: u32 = 2;
 
 /// Connects to `host`, `host:port` or `[ipv6]:port`.
 pub fn connect(address: &str) -> io::Result<Receiver> {
@@ -46,6 +53,9 @@ pub fn connect(address: &str) -> io::Result<Receiver> {
     let info = parse_header(&header)?;
     let control = RtlTcpControl {
         stream: stream.try_clone()?,
+        shortwave: info.range.0 < DIRECT_BELOW as f64,
+        direct: None,
+        gain: None,
     };
     Ok(Receiver {
         info,
@@ -181,6 +191,11 @@ impl SampleStream for RtlTcpStream {
 
 struct RtlTcpControl {
     stream: TcpStream,
+    /// Whether to use direct sampling on low frequencies.
+    shortwave: bool,
+    /// Whether it is on. Unknown at first: the server keeps what the last program has set.
+    direct: Option<bool>,
+    gain: Option<Gain>,
 }
 
 impl RtlTcpControl {
@@ -189,13 +204,43 @@ impl RtlTcpControl {
         packet[1..].copy_from_slice(&argument.to_be_bytes());
         self.stream.write_all(&packet)
     }
+
+    fn send_gain(&mut self) -> io::Result<()> {
+        match self.gain {
+            None => Ok(()),
+            Some(gain) if self.direct == Some(true) => {
+                self.send(SET_DIGITAL_GAIN, u32::from(gain == Gain::Auto))
+            }
+            Some(Gain::Auto) => self.send(SET_GAIN_MODE, 0),
+            Some(Gain::Step(step)) => {
+                self.send(SET_GAIN_MODE, 1)?;
+                self.send(SET_GAIN_INDEX, step as u32)
+            }
+        }
+    }
 }
 
 impl Control for RtlTcpControl {
     fn set_frequency(&mut self, hz: u64) -> io::Result<()> {
         let hz = u32::try_from(hz)
             .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "frequency too high"))?;
-        self.send(SET_FREQUENCY, hz)
+        let direct = u64::from(hz) < DIRECT_BELOW;
+        if !self.shortwave || self.direct == Some(direct) {
+            return self.send(SET_FREQUENCY, hz);
+        }
+        // With every change of the mode the server tunes to its last frequency again.
+        // It must be one that the tuner can reach when the tuner comes back.
+        if direct {
+            self.send(SET_DIRECT_SAMPLING, Q_BRANCH)?;
+            self.send(SET_FREQUENCY, hz)?;
+        } else {
+            self.send(SET_FREQUENCY, hz)?;
+            self.send(SET_DIRECT_SAMPLING, 0)?;
+            self.send(SET_DIGITAL_GAIN, 0)?;
+        }
+        self.direct = Some(direct);
+        // The tuner starts anew and has forgotten its gain.
+        self.send_gain()
     }
 
     fn set_sample_rate(&mut self, rate: u32) -> io::Result<()> {
@@ -203,16 +248,16 @@ impl Control for RtlTcpControl {
     }
 
     fn set_gain(&mut self, gain: Gain) -> io::Result<()> {
-        match gain {
-            Gain::Auto => self.send(SET_GAIN_MODE, 0),
-            Gain::Step(step) => {
-                self.send(SET_GAIN_MODE, 1)?;
-                self.send(SET_GAIN_INDEX, step as u32)
-            }
-        }
+        self.gain = Some(gain);
+        self.send_gain()
     }
 
     fn close(&mut self) {
+        // For the next program, which may not know about it.
+        if self.direct.take() == Some(true) {
+            let _ = self.send(SET_DIGITAL_GAIN, 0);
+            let _ = self.send(SET_DIRECT_SAMPLING, 0);
+        }
         let _ = self.stream.shutdown(Shutdown::Both);
     }
 }
@@ -242,7 +287,7 @@ mod tests {
         let server = std::thread::spawn(move || {
             let (mut s, _) = listener.accept().unwrap();
             s.write_all(b"RTL0\0\0\0\x05\0\0\0\x1d").unwrap();
-            let mut commands = [0u8; 20];
+            let mut commands = [0u8; 60];
             s.read_exact(&mut commands).unwrap();
             s.write_all(&[255, 0].repeat(BLOCK_BYTES / 2)).unwrap();
             commands
@@ -253,16 +298,31 @@ mod tests {
         receiver.control.set_sample_rate(960_000).unwrap();
         receiver.control.set_frequency(100_000_000).unwrap();
         receiver.control.set_gain(Gain::Step(7)).unwrap();
+        // Shortwave and back.
+        receiver.control.set_frequency(7_100_000).unwrap();
+        receiver.control.set_frequency(14_200_000).unwrap();
+        receiver.control.set_gain(Gain::Auto).unwrap();
+        receiver.control.set_frequency(145_000_000).unwrap();
         let mut samples = Vec::new();
         receiver.stream.read(&mut samples).unwrap();
         assert_eq!(samples.len(), BLOCK_BYTES / 2);
         assert_eq!(samples[0], Complex32::new(1.0, -1.0));
         let expected = [
-            [&[2u8][..], &960_000u32.to_be_bytes()].concat(),
-            [&[1u8][..], &100_000_000u32.to_be_bytes()].concat(),
-            vec![3, 0, 0, 0, 1],
-            vec![13, 0, 0, 0, 7],
+            (2, 960_000),
+            // The server may still be on shortwave from the last program.
+            (1, 100_000_000),
+            (9, 0),
+            (8, 0),
+            (3, 1),
+            (13, 7),
+            (9, 2),
+            (1, 7_100_000),
+            (8, 0),
+            (1, 14_200_000),
+            (8, 1),
+            (1, 145_000_000),
         ]
+        .map(|(command, argument): (u8, u32)| [&[command][..], &argument.to_be_bytes()].concat())
         .concat();
         assert_eq!(server.join().unwrap().to_vec(), expected);
         assert!(

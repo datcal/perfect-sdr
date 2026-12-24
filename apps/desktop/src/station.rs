@@ -17,7 +17,7 @@ use gpui::{
 };
 use perfect_sdr_engine::{
     Agc, AudioOutput, Connection, Ear, Engine, Format, Gain, Mode as Demodulation, Notch,
-    Processing, Recorded, Settings, Side, Status, Window as Shape, usb,
+    Processing, RANGE, Recorded, Settings, Side, Status, Window as Shape, possible_center, usb,
 };
 use perfect_sdr_orbit::Location;
 
@@ -240,6 +240,17 @@ impl Radio {
         }
     }
 
+    /// Whether it receives shortwave past its tuner, whose gain has no effect then.
+    pub fn is_direct(&self) -> bool {
+        match &self.source {
+            Source::Live { status, .. } => status
+                .receiver
+                .as_ref()
+                .is_some_and(|r| r.is_direct(status.settings.center)),
+            Source::Sample { .. } => false,
+        }
+    }
+
     pub fn is_sample(&self) -> bool {
         matches!(self.source, Source::Sample { .. })
     }
@@ -293,6 +304,13 @@ impl Radio {
                         "Network too slow, {:.0} % of the signal arrives",
                         status.delivery * 100.0
                     )
+                }
+                Connection::Connected
+                    if status.receiver.as_ref().is_some_and(|r| {
+                        !(r.range.0..=r.range.1).contains(&status.settings.frequency)
+                    }) =>
+                {
+                    "This frequency is out of the reach of the radio".into()
                 }
                 Connection::Connected => {
                     format!(
@@ -1715,7 +1733,7 @@ impl Station {
         let limits = match self.radio(device).map(|r| &r.source) {
             Some(Source::Live { status, .. }) => {
                 let known = status.receiver.as_ref().map(|r| r.range);
-                let (lowest, highest) = known.unwrap_or((24e6, 1766e6));
+                let (lowest, highest) = known.unwrap_or(RANGE);
                 lowest..=highest
             }
             _ => 1e5..=6e9,
@@ -1991,7 +2009,11 @@ impl Station {
         };
         let room = ((rate - span) / 2.0).max(0.0);
         let band = status.settings.center;
-        let new = band.clamp(center - room, center + room).clamp(24e6, 1766e6);
+        let (lowest, highest) = status.receiver.as_ref().map_or(RANGE, |r| r.range);
+        let new = band
+            .clamp(center - room, center + room)
+            .clamp(lowest, highest);
+        let new = possible_center(new, rate);
         // Every move interrupts the reception for a moment, so not for each pixel.
         if (new - band).abs() < rate / 50.0 {
             radio.fit();

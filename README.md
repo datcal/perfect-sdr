@@ -85,6 +85,17 @@ For a stick on another computer, the other end is `rtl_tcp` from the rtl-sdr pac
 Without an address the app starts with sample radios that make up their signals. Radios in the Home tab lists the sticks
 that are plugged in and takes addresses, which are remembered. `--mute` starts without sound.
 
+### Shortwave
+
+An RTL-SDR v3 receives from 500 kHz on, on USB and through `rtl_tcp`. Below 24 MHz the app switches the stick to direct sampling
+(Q branch) by itself, and back above. Things to know:
+
+- It needs a stick made for this, such as the RTL-SDR v3, and an antenna for shortwave. Other sticks with the same tuner cannot be
+  told apart: they can be tuned there too, but receive nothing.
+- The tuner is bypassed, so RF gain has only two states: Auto lets the chip lift weak signals, anything else does not.
+- The stick mirrors its range at 14.4 MHz. A strong station on 9.6 MHz can also appear on 19.2 MHz (28.8 minus 9.6), and the
+  other way around. A filter in front of the stick helps.
+
 ### Satellites
 
 Enter your grid locator, such as JO40 or JO40ab, in Settings, Station. The Satellites screen then shows the passes of the ISS,
@@ -99,7 +110,7 @@ kept in the settings folder, so everything also works without internet, for abou
 The Propagation screen helps to tell whether a silent shortwave radio is to blame, or the ionosphere. With your grid locator from
 Settings, Station it shows how far each band reached around you in the last hour, the state of the closest amateur band for the
 broadcast bands, the sun and the magnetic field, and which of the 18 beacons of the NCDXF and the IARU sends right now. The beacons
-work without internet; those on 24.930 and 28.200 MHz can be heard with an RTL-SDR as it is.
+work without internet; those on 24.930 and 28.200 MHz can be heard with any RTL-SDR, the other three with one made for shortwave.
 
 Reception reports of [WSPR](https://en.wikipedia.org/wiki/WSPR_(amateur_radio_software)) come from [wspr.live](https://wspr.live), space weather
 from [NOAA](https://www.swpc.noaa.gov), every half hour while the screen is open, or only with Refresh, as chosen in Settings, Propagation.
@@ -248,7 +259,8 @@ python3 scripts/check_licenses.py
 ## Known limits
 
 - Mono only, no RDS.
-- 24 to 1766 MHz; the direct sampling mode for shortwave is not used yet. SSTV on 14.230 MHz therefore cannot be received yet.
+- 0.5 to 1766 MHz with an RTL-SDR v3, 24 to 1766 MHz with most others. Shortwave was tested with generated signals, but not with
+  a real radio yet. The RTL-SDR Blog V4 is not supported on shortwave.
 - The SSTV decoder was tested with generated signals, but not with a real radio yet. It cannot send pictures.
 - AM, USB, LSB, CW, the noise controls and recording were tested with generated signals, but not with a real radio yet.
 - Recordings cannot be played in the app yet, and passes are not recorded by themselves.
