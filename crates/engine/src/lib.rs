@@ -28,7 +28,7 @@ use file::Recorder;
 pub use file::{Format, Recorded};
 use pace::Pace;
 pub use perfect_sdr_dsp::sstv::{Mode as PictureMode, Picture};
-use perfect_sdr_dsp::{AUDIO_RATE, Complex32, Demodulator, Spectrum};
+use perfect_sdr_dsp::{AUDIO_RATE, Complex32, Demodulator, OffsetFilter, Spectrum};
 pub use perfect_sdr_dsp::{Agc, Mode, Notch, Processing, Window};
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 pub use perfect_sdr_source::rtl_usb as usb;
@@ -235,6 +235,7 @@ impl Engine {
         lock(&shared.status).settings = settings.clone();
         let worker = Worker {
             demod: demodulator(&settings),
+            offset: OffsetFilter::new(settings.sample_rate),
             spectrum: spectrum(&settings),
             settings,
             shared: shared.clone(),
@@ -494,6 +495,7 @@ struct Worker {
     settings: Settings,
     shared: Arc<Shared>,
     demod: Demodulator,
+    offset: OffsetFilter,
     spectrum: Spectrum,
     audio: rtrb::Producer<f32>,
     samples_audio: Vec<f32>,
@@ -690,6 +692,7 @@ impl Worker {
             self.demod.set_processing(new.processing);
         }
         if rate_changed {
+            self.offset = OffsetFilter::new(new.sample_rate);
             self.delivery = Delivery::new();
         }
         if rate_changed || (new.bins, new.window) != (before.bins, before.window) {
@@ -740,14 +743,18 @@ impl Worker {
                 }
                 self.set_connection(Connection::Retrying(reason));
             }
-            Event::Samples(samples) => self.samples(&samples),
+            Event::Samples(mut samples) => self.samples(&mut samples),
         }
     }
 
-    fn samples(&mut self, samples: &[Complex32]) {
+    fn samples(&mut self, samples: &mut [Complex32]) {
+        let settling = Instant::now() < self.settle_until;
+        if settling {
+            self.offset.reset();
+        }
+        self.offset.process(samples);
         self.samples_audio.clear();
         self.demod.process(samples, &mut self.samples_audio);
-        let settling = Instant::now() < self.settle_until;
         // A perceived loudness that follows the slider evenly.
         let volume = if settling {
             0.0
