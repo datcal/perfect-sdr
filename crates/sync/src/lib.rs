@@ -16,7 +16,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-use perfect_sdr_logbook::write_safely;
+use perfect_sdr_logbook::{settle, write_safely};
 
 pub use folder::Folder;
 pub use google::{Addresses, Client, Drive, SignIn};
@@ -201,7 +201,7 @@ fn append(path: &Path, old: &[u8], new: &[u8]) -> std::io::Result<()> {
     let mut file = OpenOptions::new().create(true).append(true).open(path)?;
     let text = &joined(old, new)[old.len()..];
     file.write_all(text)?;
-    file.sync_all()
+    settle(&file)
 }
 
 /// The text of an answer, or what went wrong in words.

@@ -191,7 +191,7 @@ impl Accounts {
         std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
         let mut file = options.open(&new)?;
         file.write_all(text.as_bytes())?;
-        file.sync_all()?;
+        perfect_sdr_logbook::settle(&file)?;
         drop(file);
         std::fs::rename(&new, path)
     }
