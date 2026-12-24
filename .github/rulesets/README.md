@@ -13,4 +13,5 @@ To change a rule later, edit the file and send it with `-X PUT` to `repos/{owner
 - `main` cannot be deleted or force-pushed.
 - Admins can bypass all of this.
 
-The required checks are job names in `.github/workflows/ci.yml` and `commits.yml`. Change both together.
+The required checks are job names in `.github/workflows/ci.yml` and `commits.yml`. Change both together,
+and `release-pr.yml`, which reports them for the pull request of the release bot.

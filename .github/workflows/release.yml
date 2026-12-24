@@ -22,6 +22,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
+      actions: write
       contents: write
       issues: write
       pull-requests: write
@@ -42,6 +43,12 @@ jobs:
           gh pr list --head release-please--branches--main--components--perfect-sdr --json number,labels,isCrossRepository \
             --jq '.[] | select(.isCrossRepository | not) | select(all(.labels[]; .name != "autorelease: pending")) | .number' |
             xargs -rn 1 gh pr close --comment "Opened by mistake: this version has just been released."
+      - name: Test the release pull request
+        if: steps.release.outputs.prs_created == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh workflow run release-pr.yml --ref main
 
   # At the same time as the builds, but nothing is published without it.
   tests:

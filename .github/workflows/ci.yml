@@ -1,7 +1,7 @@
 name: CI
 
 # Pull requests and pushes to main are only tested on Linux. Windows and macOS take longer, so they are tested for a new
-# version: in the pull request of the release bot, and by release.yml before anything is published.
+# version: by release-pr.yml for the pull request of the release bot, and by release.yml before anything is published.
 # Without a change to code only the format and the licenses are checked. Started by hand: everything.
 on:
   push:
@@ -11,7 +11,7 @@ on:
   workflow_call:
     inputs:
       version:
-        description: Tag of the version to test, on all systems
+        description: Tag or commit of the version to test, on all systems
         type: string
         required: true
 
@@ -47,7 +47,7 @@ jobs:
           # When in doubt, for example after a force push, it counts as code. A new version always does.
           code=true
           if [ -z "$VERSION" ] && [ -n "$BEFORE" ] && files=$(gh api "repos/$GITHUB_REPOSITORY/compare/$BEFORE...$AFTER" --jq '.files[].filename') &&
-            [ -n "$files" ] && ! grep -qvE '\.md$|^docs/|^LICENSE|^packaging/|^renovate\.json$|^\.github/(rulesets/|ISSUE_TEMPLATE/|workflows/(commits|release)\.yml$)' <<< "$files"; then
+            [ -n "$files" ] && ! grep -qvE '\.md$|^docs/|^LICENSE|^packaging/|^renovate\.json$|^\.github/(rulesets/|ISSUE_TEMPLATE/|workflows/(commits|release|release-pr)\.yml$)' <<< "$files"; then
             code=false
           fi
           echo "code=$code" | tee -a "$GITHUB_OUTPUT"
