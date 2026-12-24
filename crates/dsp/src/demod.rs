@@ -718,9 +718,7 @@ mod tests {
             );
             let audio = receive(&mut demod, &input);
             let loudest = audio.iter().fold(0.0f32, |m, x| m.max(x.abs()));
-            if agc != Agc::Off {
-                assert!(loudest < 0.75, "{agc:?}: starts with {loudest}");
-            }
+            assert!(loudest < 0.75, "{agc:?}: starts with {loudest}");
             let at = ((0.5 + seconds) * AUDIO_RATE as f32) as usize;
             rms(&audio[at..at + 2_400]) * 2f32.sqrt()
         };
@@ -728,7 +726,33 @@ mod tests {
         assert!(after(Agc::Medium, 0.7) < 0.1);
         assert!(after(Agc::Medium, 2.4) > 0.3);
         assert!(after(Agc::Slow, 2.0) < 0.05);
-        assert!((after(Agc::Off, 1.0) - 0.5).abs() < 0.05, "40 dB");
+    }
+
+    #[test]
+    fn without_agc_weak_signals_stay_weak_and_strong_ones_do_not_hurt() {
+        for (strength, expected) in [(0.0005, 0.05), (0.002, 0.2), (0.05, 0.5), (0.9, 0.5)] {
+            for mode in [Mode::Usb, Mode::Cw] {
+                let mut demod = with(
+                    mode,
+                    Processing {
+                        agc: Agc::Off,
+                        ..Default::default()
+                    },
+                );
+                let at = if mode == Mode::Usb { 1_000.0 } else { 0.0 };
+                // It begins in the middle of silence, where the gain is highest.
+                let mut input = carrier(at, 0.5, 0.0);
+                input.extend(carrier(at, 1.0, strength));
+                let audio = receive(&mut demod, &input);
+                let loudest = audio.iter().fold(0.0f32, |m, x| m.max(x.abs()));
+                assert!(loudest < expected * 1.3, "{mode:?} {strength}: {loudest}");
+                let level = rms(end(&audio)) * 2f32.sqrt();
+                assert!(
+                    (level / expected - 1.0).abs() < 0.12,
+                    "{mode:?} {strength}: {level}"
+                );
+            }
+        }
     }
 
     #[test]

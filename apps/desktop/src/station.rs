@@ -288,7 +288,9 @@ impl Radio {
             self.span = new.1 as f64;
         }
         let frequency = status.settings.frequency;
-        if (frequency - self.center).abs() > self.span * 0.48 {
+        // Where the picture was asked to be it stays, as long as the new band has it.
+        let inside = (self.center - new.0).abs() <= (new.1 as f64 - self.span) / 2.0 + 1.0;
+        if !inside && (frequency - self.center).abs() > self.span * 0.48 {
             self.center = frequency;
         }
         self.fit();
@@ -2124,20 +2126,31 @@ impl Station {
     /// Shows another part of the band. A real radio moves there, and its receiver comes along.
     fn move_center(&mut self, device: usize, position: Point<Pixels>) {
         let place = self.places.borrow().get(&Place::Navigator(device)).copied();
+        let (Some(place), Some(radio)) = (place, self.radio(device)) else {
+            return;
+        };
+        let part = f64::from(
+            f32::from(position.x - place.origin.x) / f32::from(place.size.width).max(1.0),
+        )
+        .clamp(0.0, 1.0);
+        let center = radio.around.get() + (part - 0.5) * radio.span * AROUND;
+        // Every move interrupts the reception for a moment, so not for each pixel.
+        let least = radio.rate() / 50.0;
+        self.show_center(device, (center / 5e3).round() * 5e3, least);
+    }
+
+    /// Shows the band around this frequency. If a real radio has to move for it by at least so many Hz, its receivers
+    /// come along; else the picture stays inside of what it receives.
+    pub fn show_center(&mut self, device: usize, center: f64, least: f64) {
         let locked = self.is_on("Center lock");
-        let (Some(place), Some(radio)) = (place, self.radio_mut(device)) else {
+        let Some(radio) = self.radio_mut(device) else {
             return;
         };
         if locked {
             self.notice = Some(("The center is locked".into(), self.ticks));
             return;
         }
-        let part = f64::from(
-            f32::from(position.x - place.origin.x) / f32::from(place.size.width).max(1.0),
-        )
-        .clamp(0.0, 1.0);
-        let center = radio.around.get() + (part - 0.5) * radio.span * AROUND;
-        let center = ((center / 5e3).round() * 5e3).max(radio.span / 2.0);
+        let center = center.max(radio.span / 2.0);
         radio.center = center;
         let (rate, span) = (radio.rate(), radio.span);
         let Source::Live { engine, status, .. } = &radio.source else {
@@ -2150,8 +2163,7 @@ impl Station {
             .clamp(center - room, center + room)
             .clamp(lowest, highest);
         let new = possible_center(new, rate);
-        // Every move interrupts the reception for a moment, so not for each pixel.
-        if (new - band).abs() < rate / 50.0 {
+        if (new - band).abs() < least {
             radio.fit();
             return;
         }
