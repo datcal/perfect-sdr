@@ -67,7 +67,7 @@ A stick on USB needs the WinUSB driver, for example from [Zadig](https://zadig.a
 ### iPad
 
 There is no download for the iPad yet. With a Mac, Xcode and [Rust](https://rustup.rs) you can build the app and install it on
-your own iPad with iPadOS 17 or newer. The first lines of [packaging/ipad.sh](packaging/ipad.sh) say how. With a free Apple
+your own iPad with iPadOS 17 or newer. The first lines of [apps/ios/build.sh](apps/ios/build.sh) say how. With a free Apple
 account the app runs for 7 days, then it has to be installed again.
 
 Swipe over the waterfall to move along the band, zoom with two fingers, tap a signal to listen to it, and rest the finger for
@@ -369,6 +369,7 @@ There is no password: any program on this computer can connect while it is on, b
 | `crates/logbook` | Contacts, how they are kept on the disk, and ADIF files |
 | `crates/sync` | Copies those files between devices: a shared folder, WebDAV, Google Drive |
 | `apps/desktop` | The app for computers and the iPad: the GPUI interface and the settings file |
+| `apps/ios` | What only the iPad needs: how the app is built, signed and installed there |
 
 The radio receives 2.4 MHz at once if the network carries it (about 5 MB/s), else 1.92 or 0.96 MHz. When the connection was
 good for half a minute it tries more again, and less often each time that fails. Bandwidth in the ribbon

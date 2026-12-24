@@ -2,14 +2,14 @@
 # SPDX-License-Identifier: MPL-2.0
 # Builds the app for an iPad, on a Mac with Xcode. Prints the path of the finished app.
 #
-#   packaging/ipad.sh simulator        for the iPad simulator
-#   packaging/ipad.sh TEAM DEVICE      for an iPad that is connected, and installs it there
+#   apps/ios/build.sh simulator        for the iPad simulator
+#   apps/ios/build.sh TEAM DEVICE      for an iPad that is connected, and installs it there
 #
 # TEAM is the ID of the Apple team in Xcode, DEVICE the one that "xcrun devicectl list devices" shows. A free Apple
 # account is enough, but then the app runs for 7 days and has to be installed again.
 # Needs: rustup target add aarch64-apple-ios aarch64-apple-ios-sim, and for a real iPad: brew install xcodegen
 set -euo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/../.."
 
 # Shaders are compiled when the app starts, so that Xcode's separate Metal toolchain is not needed.
 options=(--locked -p perfect-sdr --features gpui_platform/runtime_shaders)
@@ -19,7 +19,7 @@ version=$(cargo pkgid -p perfect-sdr)
 version=${version##*[#@]}
 
 information() {
-  sed -e "s/@VERSION@/$version/" -e "s/@PLATFORM@/$1/" packaging/Info-ios.plist > "$2/Info.plist"
+  sed -e "s/@VERSION@/$version/" -e "s/@PLATFORM@/$1/" apps/ios/Info.plist > "$2/Info.plist"
   plutil -lint -s "$2/Info.plist"
 }
 
@@ -42,7 +42,7 @@ elif [ $# = 2 ]; then
   app="$FOLDER/build/Build/Products/Release-iphoneos/perfect-sdr.app"
   # Xcode does not notice a new program inside, and would leave it without a signature.
   rm -rf "$app"
-  xcodegen generate --quiet --spec packaging/ipad.yml --project "$FOLDER"
+  xcodegen generate --quiet --spec apps/ios/project.yml --project "$FOLDER"
   xcodebuild -quiet -project "$FOLDER/PerfectSDR.xcodeproj" -scheme PerfectSDR -configuration Release \
     -destination "id=$2" -derivedDataPath "$FOLDER/build" -allowProvisioningUpdates build
   codesign --verify --strict "$app"
