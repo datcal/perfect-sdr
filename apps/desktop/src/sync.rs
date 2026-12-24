@@ -12,6 +12,7 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use perfect_sdr_engine::full_address;
 use perfect_sdr_sync::{Addresses, Client, Copier, Drive, Folder, Remote, SignIn, WebDav, looks};
 use serde_json::{Value, json};
 
@@ -128,8 +129,9 @@ fn shared(config: &Config) -> BTreeMap<String, String> {
     }
     let set = config.set.iter().map(|(n, v)| (format!("set.{n}"), v));
     let view = config.view.iter().map(|(n, v)| (format!("view.{n}"), v));
-    let radios = config.radios.iter().filter(|r| is_reachable(&r.address));
-    all.extend(radios.map(|r| (format!("{RADIO}{}", r.address), "true".into())));
+    let radios = config.radios.iter().map(|r| full_address(&r.address));
+    let radios = radios.filter(|address| is_reachable(address));
+    all.extend(radios.map(|address| (format!("{RADIO}{address}"), "true".into())));
     let named = set.chain(view).filter(|(name, _)| is_shared(name));
     all.extend(named.map(|(name, value)| (name, value.clone())));
     all
@@ -779,7 +781,9 @@ mod tests {
         config.names = false;
         config.set.insert("Callsign".into(), "TA0ABC".into());
         config.set.insert("Speaker".into(), "Headphones".into());
-        let now = shared(&config);
+        config.radios[0].address = "NAS.local".into();
+        let mut now = shared(&config);
+        assert!(now.remove("radio nas.local:1234").is_some());
         assert_eq!(now.len(), 2);
         assert_eq!(now["names"], "false");
         let old = BTreeMap::from([("help".to_string(), "true".to_string())]);

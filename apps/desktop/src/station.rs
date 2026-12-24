@@ -1649,7 +1649,7 @@ impl Station {
 
     /// Shows a radio on the network in the list of radios without connecting it, if there is a place for it.
     pub fn offer_radio(&mut self, address: &str) {
-        let known = (0..SAMPLES).any(|d| self.address(d) == address);
+        let known = (0..SAMPLES).any(|d| config::is_same(self.address(d), address));
         let free = |d: &usize| self.radio(*d).is_none() && self.address(*d).is_empty();
         if let Some(device) = (0..SAMPLES).find(free).filter(|_| !known) {
             self.config.radios[device] = config::Remembered {
@@ -1669,13 +1669,13 @@ impl Station {
     pub fn connect_address(&mut self, address: &str) {
         let free = |d: &usize| self.radio(*d).is_none();
         let place = (0..SAMPLES)
-            .find(|d| self.address(*d) == address)
+            .find(|d| config::is_same(self.address(*d), address))
             .or_else(|| (0..SAMPLES).find(|d| free(d) && self.address(*d).is_empty()))
             .or_else(|| (0..SAMPLES).rev().find(free));
         let Some(device) = place else {
             return;
         };
-        if self.address(device) != address {
+        if !config::is_same(self.address(device), address) {
             self.config.radios[device] = Default::default();
             self.texts.insert(ADDRESSES[device], address.to_string());
         }
@@ -1786,10 +1786,19 @@ impl Station {
         };
         // A server serves one program at a time, so a second connection would wait forever.
         let same = |d: &usize| {
-            *d != device && self.radio(*d).is_some() && self.address(*d) == self.address(device)
+            *d != device
+                && !self.address(device).is_empty()
+                && config::is_same(self.address(*d), self.address(device))
         };
-        if device < SAMPLES && (0..SAMPLES).any(|d| same(&d)) {
-            self.notice = Some(("This radio is already connected".into(), self.ticks));
+        if let Some(known) = (0..SAMPLES).find(same).filter(|_| device < SAMPLES) {
+            // It was typed in once more. The first one has its settings, so that one is used.
+            self.config.radios[device] = Default::default();
+            self.texts.insert(ADDRESSES[device], String::new());
+            if self.radio(known).is_some() {
+                self.notice = Some(("This radio is already connected".into(), self.ticks));
+            } else {
+                self.connect(known);
+            }
             return;
         }
         // Two stations at once are only noise, so the first one keeps the sound.

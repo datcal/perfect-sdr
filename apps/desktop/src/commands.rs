@@ -22,6 +22,7 @@ use perfect_sdr_propagation::reports::{BANDS, BROADCAST};
 use perfect_sdr_propagation::space;
 use serde_json::{Map, Value, json};
 
+use crate::config;
 use crate::dialogs::PAGES;
 use crate::orbit::{Outlook, SATELLITES, Satellite};
 use crate::panels::{CHOICES, GROUPS};
@@ -1284,7 +1285,7 @@ impl Station {
                 .map(|r| r.device)
                 .find(|d| {
                     d.to_string() == wanted
-                        || self.address(*d) == wanted
+                        || config::is_same(self.address(*d), &wanted)
                         || (wanted == "usb" && usb::is_address(self.address(*d)))
                 })
                 .ok_or(format!("The radio \"{wanted}\" is not connected")),

@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use perfect_sdr_engine::{Mode, RANGE};
+use perfect_sdr_engine::{Mode, RANGE, full_address};
 
 use crate::scope::Palette;
 
@@ -237,12 +237,31 @@ impl Default for Config {
 }
 
 impl Config {
+    /// Keeps one of several radios with the same address: the connected one, otherwise the first.
+    fn merge_doubles(&mut self) {
+        for first in 0..RADIOS {
+            for second in first + 1..RADIOS {
+                let [a, b] = [first, second].map(|i| &self.radios[i]);
+                if a.address.is_empty() || !is_same(&a.address, &b.address) {
+                    continue;
+                }
+                let gone = if b.connected && !a.connected {
+                    first
+                } else {
+                    second
+                };
+                self.radios[gone] = Remembered::default();
+                self.receivers.retain(|r| r.radio != gone);
+            }
+        }
+    }
+
     /// Finds places for the addresses, each at its old one if it is known, and returns them in the same order.
     /// An address that finds no place is left out.
     pub fn place(&mut self, addresses: &[String]) -> Vec<usize> {
         let mut places: Vec<usize> = Vec::new();
         for address in addresses {
-            let known = |r: &Remembered| r.address == *address;
+            let known = |r: &Remembered| is_same(&r.address, address);
             if self
                 .radios
                 .iter()
@@ -252,7 +271,11 @@ impl Config {
                 continue;
             }
             let free = |i: &usize| !places.contains(i);
-            let given = |i: &usize| addresses.contains(&self.radios[*i].address);
+            let given = |i: &usize| {
+                addresses
+                    .iter()
+                    .any(|a| is_same(a, &self.radios[*i].address))
+            };
             let place = self
                 .radios
                 .iter()
@@ -260,7 +283,7 @@ impl Config {
                 .or_else(|| (0..RADIOS).find(|i| free(i) && self.radios[*i].address.is_empty()))
                 .or_else(|| (0..RADIOS).rev().find(|i| free(i) && !given(i)));
             if let Some(place) = place {
-                if self.radios[place].address != *address {
+                if !known(&self.radios[place]) {
                     self.radios[place] = Remembered {
                         address: address.clone(),
                         ..Default::default()
@@ -271,6 +294,11 @@ impl Config {
         }
         places
     }
+}
+
+/// Whether two addresses mean the same radio, also if only one of them names the usual port.
+pub fn is_same(a: &str, b: &str) -> bool {
+    a == b || full_address(a) == full_address(b)
 }
 
 /// Where everything the app keeps is.
@@ -458,6 +486,7 @@ fn parse(text: &str) -> Config {
     for (r, told) in c.radios.iter_mut().zip(told) {
         r.connected = !r.address.is_empty() && (r.connected || !told);
     }
+    c.merge_doubles();
     c
 }
 
@@ -588,6 +617,25 @@ mod tests {
     fn radios_of_an_older_version_are_connected() {
         let c = parse("address = a:1\nradio.2.address = b:1\nradio.2.connected = false");
         assert_eq!(c.radios.map(|r| r.connected), [true, false, false, false]);
+    }
+
+    #[test]
+    fn a_radio_is_there_only_once() {
+        let mut c = parse(
+            "address = nas.local\nconnected = false\nradio.2.address = nas.local:1234\nradio.2.frequency = 7100000\n\
+             radio.3.address = nas.local:1235\nradio.4.address = usb:1\nreceiver = 2 7100000 LSB 2.7 50 0 0",
+        );
+        // The connected one stays, with its receivers.
+        let addresses = c.radios.clone().map(|r| r.address);
+        assert_eq!(addresses, ["", "nas.local:1234", "nas.local:1235", "usb:1"]);
+        assert_eq!(c.radios[1].frequency, 7.1e6);
+        assert_eq!(c.receivers.len(), 1);
+        assert_eq!(c.place(&["NAS.local".to_string()]), [1]);
+        let c = parse(
+            "address = nas.local\nradio.2.address = nas.local:1234\nreceiver = 2 7100000 LSB 2.7 50 0 0",
+        );
+        assert_eq!(c.radios[0].address, "nas.local");
+        assert!(c.radios[1].address.is_empty() && c.receivers.is_empty());
     }
 
     #[test]

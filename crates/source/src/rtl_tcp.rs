@@ -67,6 +67,22 @@ pub fn connect(address: &str) -> io::Result<Receiver> {
     })
 }
 
+/// The address with its port, written the same way for everybody who means the same server: `Radio.local` and
+/// `rtl_tcp://radio.local:1234` are both `radio.local:1234`. Other texts, such as sticks on USB, stay as they are.
+pub fn full_address(address: &str) -> String {
+    let address = address.trim();
+    if crate::rtl_usb::is_address(address) {
+        return address.into();
+    }
+    match split_address(address) {
+        Ok((host, port)) if host.contains(':') => {
+            format!("[{}]:{port}", host.to_ascii_lowercase())
+        }
+        Ok((host, port)) => format!("{}:{port}", host.to_ascii_lowercase()),
+        Err(_) => address.into(),
+    }
+}
+
 fn split_address(address: &str) -> io::Result<(String, u16)> {
     let invalid = || {
         io::Error::new(
@@ -266,6 +282,18 @@ impl Control for RtlTcpControl {
 mod tests {
     use super::*;
     use std::net::TcpListener;
+
+    #[test]
+    fn the_same_server_has_one_full_address() {
+        for address in ["radio.local", " Radio.local:1234 ", "rtl_tcp://radio.local"] {
+            assert_eq!(full_address(address), "radio.local:1234");
+        }
+        assert_eq!(full_address("radio.local:1235"), "radio.local:1235");
+        assert_eq!(full_address("fe80::1"), "[fe80::1]:1234");
+        for same in ["[fe80::1]:1234", "usb:00000001", "", "host:"] {
+            assert_eq!(full_address(same), same);
+        }
+    }
 
     #[test]
     fn addresses() {
