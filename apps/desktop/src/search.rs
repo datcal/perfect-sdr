@@ -543,11 +543,6 @@ impl Station {
 
         // Whatever programs can set and has not been found yet.
         all.extend(switches().map(|name| match name {
-            // A lock is worth nothing if a key too many opens it.
-            "Allow transmitting" => {
-                let run = |s: &mut Self| s.show(Screen::Transmit);
-                Function::new(name, "Transmit", name, Kind::Do, run)
-            }
             "Reduction" | "Blanker" => switch(name, name, "Receiver, Noise"),
             "Notch" => switch(name, name, "Receiver"),
             _ => switch(name, name, "Switch"),
@@ -562,7 +557,6 @@ impl Station {
             let screen = match name {
                 "Card design" => Screen::Logbook,
                 "Picture mode" => Screen::Sstv,
-                "Send through" => Screen::Transmit,
                 _ => Screen::Receive,
             };
             for (i, label) in labels.iter().enumerate() {

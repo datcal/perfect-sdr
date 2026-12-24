@@ -107,10 +107,6 @@ const TEXTS: &[(&str, &str)] = &[
         "Your contacts, your QSL cards and where they are kept.",
     ),
     (
-        "Transmit tab",
-        "Everything needed to send. Transmitting stays locked until you allow it.",
-    ),
-    (
         "Windows tab",
         "Gives parts of the app a window of their own, for example a waterfall on a second monitor. F11 fills the screen.",
     ),
@@ -371,27 +367,6 @@ const TEXTS: &[(&str, &str)] = &[
         "Card actions",
         "Saves the card in the folder Perfect SDR in your pictures, or marks it as sent so the logbook stays correct.",
     ),
-    (
-        "Send through",
-        "The radio that transmits. It can be a different radio from the one you listen with.",
-    ),
-    (
-        "Allow transmitting",
-        "A safety lock. While it is off, nothing can be sent by accident.",
-    ),
-    (
-        "Transmit button",
-        "Starts and stops sending. It works only when transmitting is allowed and the frequency is inside a ham band.",
-    ),
-    (
-        "Power",
-        "Output power as a share of what the radio can give. Use only as much as you need.",
-    ),
-    (
-        "Mic gain",
-        "How strong your voice drives the transmitter. Too much sounds distorted.",
-    ),
-    ("Output", "The power being sent right now."),
     ("Memory groups", "Shows only one kind of saved frequency."),
     (
         "Memory list",
@@ -458,14 +433,6 @@ const TEXTS: &[(&str, &str)] = &[
         "How often the sound of a radio broke off since the start, because the network or the computer was too slow. If it goes up while you listen, choose a longer delay. Stopping a radio counts too.",
     ),
     (
-        "Microphone",
-        "The microphone that will be used to transmit.",
-    ),
-    (
-        "Lower sound while sending",
-        "Turns the receivers down while you transmit, so your voice does not echo.",
-    ),
-    (
         "Delay",
         "How much sound is kept in reserve. Low is heard 0.1 seconds later, Normal 0.3 and Safe 0.6. A longer reserve bridges a slow network or computer.",
     ),
@@ -520,14 +487,6 @@ const TEXTS: &[(&str, &str)] = &[
     (
         "Record passes as",
         "Sound is small. Spectrum is everything the radio receives, so you can tune to all signals of the satellite later, but takes about 10 MB per second. Weather satellites are always recorded as spectrum.",
-    ),
-    (
-        "Longest transmission",
-        "Stops sending after this time, in case the button gets stuck.",
-    ),
-    (
-        "Only inside ham bands",
-        "Blocks transmitting outside ham bands. The rules differ by country and license, so you remain responsible.",
     ),
     (
         "Keep data in",
@@ -943,10 +902,6 @@ const TEXTS: &[(&str, &str)] = &[
         "Where you would send so that you come down on the receiver, 8089.5 MHz below it.",
     ),
     (
-        "QO-100 send",
-        "Shows how sending will work. The app cannot send yet. The lock stays closed near the beacons, outside of the transponder, and where your mode does not fit the band plan.",
-    ),
-    (
         "LNB, MHz",
         "What the converter at your QO-100 dish takes off the frequency. It is printed on it, usually 9750 or 9.75 GHz. 10489.7 MHz then arrives at 739.7 MHz.",
     ),
@@ -1063,6 +1018,50 @@ const TEXTS: &[(&str, &str)] = &[
     (
         "Where pictures are sent, MHz",
         "Frequencies where radio amateurs usually send SSTV. The space station sends pictures only on some days.",
+    ),
+    (
+        "Transmit tab",
+        "Makes the signal you would send and records it, to hear how you sound. Nothing goes on the air.",
+    ),
+    (
+        "Speak a test",
+        "Turns what you say into a signal on the frequency and in the mode of the receiver, and records it. Press again to stop.",
+    ),
+    (
+        "Mic gain",
+        "How strong your voice drives the transmitter. Too much sounds distorted and wide.",
+    ),
+    (
+        "Microphone level",
+        "The same as Mic gain on the Transmit screen.",
+    ),
+    (
+        "Microphone",
+        "The microphone for the tests on the Transmit screen. It is only on while you speak a test.",
+    ),
+    (
+        "Lower sound while sending",
+        "Turns the receivers down while you speak, so that the microphone does not hear them.",
+    ),
+    (
+        "Longest transmission",
+        "Ends a test after this time, in case you forget it.",
+    ),
+    (
+        "Morse text",
+        "Makes the Morse code signal of this text and records it. Signs that have no Morse code are left out.",
+    ),
+    (
+        "Morse speed",
+        "Words per minute. 12 is easy to read for beginners, 20 is usual.",
+    ),
+    (
+        "Last test",
+        "Listen receives the recording like a signal from the air: tune, change the filter, look at the spectrum.",
+    ),
+    (
+        "QO-100 send",
+        "Whether the band plan allows your mode at the send frequency, for your own transmitter. Speak a test records your signal; nothing goes on the air.",
     ),
 ];
 

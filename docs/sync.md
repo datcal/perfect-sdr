@@ -21,7 +21,7 @@ Apple has no iCloud Drive for Linux. If one of your devices runs Linux, choose a
   connect them by itself.
 
 Not copied: what belongs to one computer (sound devices, folders, windows, sticks on USB), what is used while listening
-(filters, steps, gain), everything about transmitting, recordings, pictures, and theme files of your own.
+(filters, steps, gain), the microphone, recordings, pictures, and theme files of your own.
 
 When you switch it on, what the other devices already share counts more than the settings of the new one. If two devices
 change the same contact or setting, the later change counts. So keep the clocks right.

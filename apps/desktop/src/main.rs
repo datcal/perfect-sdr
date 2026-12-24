@@ -50,6 +50,7 @@ mod theme;
 mod themes;
 mod touch;
 mod transceiver;
+mod transmit;
 mod update;
 mod windows;
 

@@ -8,8 +8,8 @@ A software-defined radio application for ham radio operators, written in Rust wi
 **Status: the interface and a first receiver.** It receives with an RTL-SDR on USB or over the network, shows a live spectrum and
 waterfall, plays FM, AM, SSB and Morse code (CW), and records the sound and the raw signal. It can go back a minute and play a signal you missed. It shows where satellites are and
 when they pass, and follows their Doppler shift. It receives SSTV pictures and saves them. It keeps a logbook with QSL cards,
-memories and your settings. The Transmit screen can be opened, but only shows a preview so far, and says so. Nothing is
-transmitted: there is no code for it. Developed on Linux. It also runs on an iPad if you build it
+memories and your settings. The Transmit screen makes the signal you would send, from a microphone or as Morse code, and
+records it so that you can hear how you sound. Nothing goes on the air: there is no code for it. Developed on Linux. It also runs on an iPad if you build it
 yourself; the iPhone is next.
 
 ![The Receive screen with two radios, each with its spectrum and waterfall](docs/receive.png)
@@ -168,12 +168,11 @@ plan with the mode that belongs there; a click or typing a frequency such as 104
 - **Signal here** compares the station you hear with the beacon. Nobody may be stronger than that, which is also what the dashed
   line in the spectrum shows.
 - **Dish** tells where to point it from your grid locator, and how far to turn the LNB.
-- **Send** is a preview: it shows the send frequency and stays locked where the
-  [band plan](https://amsat-dl.org/en/p4-a-nb-transponder-bandplan-and-operating-guidelines) does not allow your mode. The app cannot
-  transmit yet, and hearing yourself with a volume of its own comes with that.
-- **LEILA** is a guard on the ground that puts a siren on stations that are too strong. The app recognizes the siren. If it is
-  on your signal, sending is stopped and stays forbidden until you allow it again. The app cannot transmit yet, so for now this
-  only stops the preview.
+- **Send** shows the send frequency for your own transmitter and whether the
+  [band plan](https://amsat-dl.org/en/p4-a-nb-transponder-bandplan-and-operating-guidelines) allows your mode there. Speak a test
+  records your signal, as on the Transmit screen. The app cannot send on the air.
+- **LEILA** is a guard on the ground that puts a siren on stations that are too strong. The app recognizes the siren
+  on the station you hear and says so.
 
 To try it without a dish, let the computer make up the satellite and connect the app to `127.0.0.1:1234`:
 
@@ -331,7 +330,7 @@ claude mcp add --transport http perfect-sdr http://127.0.0.1:7373/mcp
 An assistant can read the state, update the app, scan bands, use radios, receivers, screens, switches and options, search and change the logbook and the memories, find and run every function that Ctrl+K knows, look at SSTV pictures, measure and record the sound of
 each side, measure and identify signals, and take pictures of the window (Linux only so far). For everything else it can click and type in the window.
 There is no password: any program on this computer can connect while it is on, but no other computer and no web page.
-"Allow transmitting" can only be switched on by hand.
+The microphone can only be switched on by hand, in the app.
 
 | Action | How |
 |---|---|
@@ -361,11 +360,11 @@ There is no password: any program on this computer can connect while it is on, b
 
 | Crate | Contents |
 |---|---|
-| `crates/dsp` | Filters, demodulators, gain control, noise reduction, spectrum, SSTV decoder, kinds of signals, beacon and siren of QO-100. Pure computation |
+| `crates/dsp` | Filters, demodulators, modulators, Morse code, gain control, noise reduction, spectrum, SSTV decoder, kinds of signals, beacon and siren of QO-100. Pure computation |
 | `crates/orbit` | Positions, passes and Doppler shift of satellites. Pure computation |
 | `crates/propagation` | Shortwave conditions: beacons, reception reports, sun and magnetic field. Pure computation |
 | `crates/source` | Receivers, behind the traits `SampleStream` and `Control`. `rtl_usb` for sticks on USB, `rtl_tcp` for the network |
-| `crates/engine` | Connection, tuning, scanning, audio output, recordings and the threads. Everything an interface needs |
+| `crates/engine` | Connection, tuning, scanning, audio output, the microphone, recordings, test transmissions and the threads. Everything an interface needs |
 | `crates/rig` | Frequency and mode of a transceiver, through rigctld or the network port of an Icom. Cannot transmit |
 | `crates/logbook` | Contacts, how they are kept on the disk, and ADIF files |
 | `crates/sync` | Copies those files between devices: a shared folder, WebDAV, Google Drive |
@@ -390,7 +389,7 @@ screen with `At::On`, because another one may be open.
 The desktop app has one full screen per job: Receive, Scan, Satellites, Propagation, SSTV, Logbook, Transmit. Each has its own ribbon, and
 the radios keep playing when the screen changes. In `apps/desktop/src`, `station.rs` holds the state and what the controls
 do. `screen.rs` draws the window and puts the screens together from `ribbon.rs`, `controls.rs`, `satellites.rs`,
-`propagation.rs`, `logbook.rs`, `scan.rs`, `sstv.rs`, `rewind.rs`, `panels.rs` and `dialogs.rs`, with the movable borders from `borders.rs`. `scope.rs` is the spectrum with its waterfall, `measure.rs` the box to measure in it, `draw.rs` holds the drawing tools
+`propagation.rs`, `logbook.rs`, `scan.rs`, `sstv.rs`, `rewind.rs`, `transmit.rs`, `panels.rs` and `dialogs.rs`, with the movable borders from `borders.rs`. `scope.rs` is the spectrum with its waterfall, `measure.rs` the box to measure in it, `draw.rs` holds the drawing tools
 and the world map, and `sample.rs` makes up signals. `update.rs` replaces the app with a newer version. `orbit.rs` knows the satellites and
 their passes, `qo100.rs` follows the beacon of QO-100 and knows its band plan (`assets/qo100-band-plan.txt`), `talk.rs` draws its screen, `passes.rs` records passes and reminds of them, and `orbit_data.rs` loads and keeps their orbits; `propagation_data.rs` does the same for shortwave conditions. `windows.rs` gives parts their own
 windows. `records.rs` keeps contacts and memories, `keep.rs` the controls, and `card.rs` draws QSL cards for files and `print.rs` puts them on pages. `layouts.rs` keeps arrangements of the window by name. `themes.rs` reads the themes in `themes`, and drawing code asks it for colors by what they are for. `mcp.rs` is the server for other programs and `commands.rs` what they can do; a test there checks that every
@@ -439,7 +438,8 @@ python3 scripts/check_licenses.py
 - Only the screen of QO-100 shows the frequencies of the satellite. The spectrum of the other screens shows those that arrive at the
   radio, around 740 MHz, and is not moved by the drift.
 - The band plan is a rough one for Europe (IARU region 1). It does not say what you are allowed to use.
-- Everything about transmitting is only kept for later.
+- The app cannot send on the air. The tests of the Transmit screen were made with a generated microphone signal and received with
+  this app only, not measured with other equipment. They were not tried on a Mac or an iPad yet.
 - On some networks a connection can be slow for as long as it lasts. The app notices within a second and connects again,
   up to five times in a row; if that does not help it says how much of the signal arrives.
 

@@ -9,7 +9,7 @@ use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 use gpui::{Context, Div, SharedString, div, prelude::*, px, rgb};
-use perfect_sdr_engine::{BeaconLock, Refusal, SendGuard, SpectrumFrame, TransponderReport};
+use perfect_sdr_engine::{BeaconLock, SpectrumFrame, TransponderReport};
 use perfect_sdr_orbit::Location;
 use serde_json::{Value, json};
 
@@ -222,7 +222,6 @@ pub struct Transponder {
     /// Radios whose engine watches, with the frequency of the beacon it was given and when.
     watched: HashMap<usize, (f64, u64)>,
     moved: Option<u64>,
-    pub guard: SendGuard,
     /// Whether USB is used for a digital mode.
     pub digital: bool,
     /// Where the own signal comes down while it is not linked to the receiver, in Hz on the air.
@@ -236,8 +235,6 @@ pub struct Transponder {
     /// Spectrum and waterfall around the receiver, and the radio and frequency they are for.
     pub near: Rc<RefCell<Scope>>,
     look: Option<(usize, f64)>,
-    /// The screen on which sending was started.
-    pub sends_from: Option<Screen>,
 }
 
 impl Default for Transponder {
@@ -245,7 +242,6 @@ impl Default for Transponder {
         Self {
             watched: HashMap::new(),
             moved: None,
-            guard: SendGuard::default(),
             digital: false,
             apart: None,
             drifts: VecDeque::new(),
@@ -253,7 +249,6 @@ impl Default for Transponder {
             last: HashMap::new(),
             near: Rc::new(RefCell::new(Scope::new())),
             look: None,
-            sends_from: None,
         }
     }
 }
@@ -326,15 +321,12 @@ impl Station {
         self.place() == Screen::Satellites && self.is_on_qo100()
     }
 
-    /// The screen whose receiver tells whether sending is allowed: where it was started, or where it can be.
-    pub fn sending_screen(&self) -> Screen {
+    /// The screen whose receiver follows the transponder.
+    pub fn talking_screen(&self) -> Screen {
         let talks = self.screen == Screen::Satellites || self.is_out(Module::Talk);
-        match self.transponder.sends_from.filter(|_| self.transmitting) {
-            Some(screen) => screen,
-            None if talks && self.screen != Screen::Transmit && self.is_on_qo100() => {
-                Screen::Satellites
-            }
-            None => Screen::Transmit,
+        match talks && self.screen != Screen::Transmit && self.is_on_qo100() {
+            true => Screen::Satellites,
+            false => Screen::Transmit,
         }
     }
 
@@ -610,37 +602,6 @@ impl Station {
             // The band has moved, not the receivers.
             self.sync();
         }
-
-        // The siren is only noticed on what is heard.
-        if self.transmitting && self.receiver().is_some_and(|r| !self.is_audible(r)) {
-            self.play_selected();
-            self.sync();
-        }
-        let siren = self.selected_report().is_some_and(|r| r.siren.is_some());
-        let sending = self.transmitting;
-        if self
-            .transponder
-            .guard
-            .update(Instant::now(), sending, siren)
-        {
-            self.transmitting = false;
-            self.on.remove("Allow transmitting");
-            self.notice = Some((
-                "LEILA: your signal is too strong. Sending has stopped".into(),
-                self.ticks,
-            ));
-        }
-        // Whoever turns to a part where they may not send stops there, and does not start again by themselves.
-        let refused = match self.qo100_send() {
-            Some(result) => result.err(),
-            None => self
-                .shows_qo100()
-                .then_some("The receiver is not on the transponder."),
-        };
-        if let Some(words) = refused.filter(|_| self.transmitting) {
-            self.transmitting = false;
-            self.notice = Some((format!("Sending has stopped. {words}"), self.ticks));
-        }
     }
 
     /// Keeps the drift of the last half hour, the place of the close-up and the link of sending.
@@ -702,19 +663,6 @@ impl Station {
         {
             memory.drifts.pop_front();
         }
-    }
-
-    /// Whether sending may be allowed again. Whoever does it has to have turned down the power.
-    pub fn release_siren(&mut self) -> bool {
-        self.transponder.guard.release()
-    }
-
-    /// Why sending is refused, for the screen.
-    pub fn siren_words(&self) -> Option<&'static str> {
-        self.transponder.guard.refusal().map(|r| match r {
-            Refusal::TooStrong => "LEILA stopped you. Turn down the power, then allow it again.",
-            Refusal::SirenHere => "LEILA's siren sounds here. Wait.",
-        })
     }
 
     /// Level of the loudest moments here against the beacon in dB, and whether LEILA's siren sounds.
@@ -814,7 +762,6 @@ impl Station {
             "beacon_above_noise_db": report.beacon_db.map(f32::round),
             "signal_here_over_beacon_db": report.over_beacon_db.map(f32::round),
             "leila_siren": report.siren.is_some(),
-            "sending_refused": self.siren_words(),
             "listening_hz": (self.listened_mhz() * 1e6).round(),
             "uplink_hz": self.own_uplink().map(f64::round),
             "send_linked": self.is_on("Link send"),

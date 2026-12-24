@@ -125,7 +125,7 @@ impl ServerHandler for Handler {
             .with_instructions(
                 "Controls the running Perfect SDR app, a receiver for ham radio. Start with state. Frequencies are \
                  in Hz. The person sees every change at once and may use the app at the same time. Nothing can be \
-                 transmitted yet.",
+                 sent on the air; the Transmit screen makes recordings to test with.",
             )
     }
 

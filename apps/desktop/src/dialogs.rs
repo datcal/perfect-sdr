@@ -24,6 +24,7 @@ use crate::sync;
 use crate::theme::*;
 use crate::themes;
 use crate::transceiver;
+use crate::transmit;
 use perfect_sdr_propagation::reports::BANDS;
 
 pub enum Item {
@@ -200,9 +201,10 @@ pub fn items(page: &str, way: &str) -> Vec<(&'static str, Item)> {
         }
         "Transmit" => vec![
             (sound::MICROPHONE, Devices),
+            ("Microphone level", Slide(Slider::Microphone)),
             ("Lower sound while sending", Check),
             ("Longest transmission", Options),
-            ("Only inside ham bands", Check),
+            ("Morse speed", Options),
         ],
         "Sync" => {
             let mut items = vec![("Keep data in", Options)];
@@ -769,7 +771,7 @@ impl Station {
             ("About", _) => self.updates.by_hand(),
             ("Control", _) => {
                 "Lets Claude and other assistants on this computer use everything in the app. \
-                 Only you can allow transmitting."
+                 Only you can switch the microphone on."
             }
             ("Sync", sync::HERE) => "Everything stays on this device.",
             ("Sync", sync::ICLOUD) => {
@@ -816,7 +818,9 @@ impl Station {
                 "To find the correction, tune to a steady signal whose frequency you know, such as a beacon or a broadcast \
                  station, type its frequency and press Calibrate. Sticks drift until they are warm, so wait a few minutes first."
             }
-            _ => "Not available yet: the app cannot transmit. These settings are kept for later.",
+            _ => {
+                "For the tests on the Transmit screen, which become recordings. The app cannot send on the air."
+            }
         };
         row()
             .items_stretch()
@@ -945,7 +949,8 @@ impl Station {
             "Audio format" => &["WAV", "FLAC"],
             rewind::KEEP => rewind::KEEP_CHOICES,
             rewind::LEAD => rewind::LEAD_CHOICES,
-            "Longest transmission" => &["1 min", "3 min", "10 min"],
+            transmit::LONGEST => &["1 min", "3 min", "10 min"],
+            transmit::SPEED => &["12 wpm", "16 wpm", "20 wpm", "25 wpm"],
             sync::PLACE => sync::PLACES,
             transceiver::WAY => transceiver::WAYS,
             transceiver::FOLLOW => transceiver::FOLLOWS,

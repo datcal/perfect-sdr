@@ -50,8 +50,7 @@ const SELDOM: Duration = Duration::from_secs(60);
 const PAUSE: Duration = Duration::from_secs(15 * 60);
 
 /// Settings that a person wants everywhere. What is not here belongs to one computer: its devices and folders, what is
-/// used while listening, such as filters and steps, and everything about transmitting, which nobody should be able to
-/// change from elsewhere.
+/// used while listening, such as filters and steps, and the microphone.
 const EVERYWHERE: [&str; 15] = [
     "Callsign",
     "Grid locator",
@@ -803,8 +802,8 @@ mod tests {
             "view.Bandwidth",
             "set.Server password",
             "set.Keep data in",
-            "set.Allow transmitting",
-            "set.Only inside ham bands",
+            "set.Microphone",
+            "set.Morse text",
             "set.Speaker",
             "radio usb:1",
             "radio localhost:1234",

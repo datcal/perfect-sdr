@@ -35,7 +35,7 @@ elif [ "$(uname)" = Darwin ]; then
   # With a Developer ID in the keychain, its name in MACOS_SIGN_IDENTITY signs for real. Notarizing is not done yet.
   identity=${MACOS_SIGN_IDENTITY:--}
   options=()
-  [ "$identity" = - ] || options=(--options runtime --timestamp)
+  [ "$identity" = - ] || options=(--options runtime --timestamp --entitlements packaging/entitlements.plist)
   codesign --force --sign "$identity" ${options[@]+"${options[@]}"} "$app"
   codesign --verify --strict --verbose=2 "$app"
   cd dist

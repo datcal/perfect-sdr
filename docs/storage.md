@@ -54,5 +54,5 @@ with `connected = true` are connected at the next start. Each open receiver of t
 Radios with made-up signals are never written.
 
 `desktop.conf` is replaced as a whole: the new file is complete on the disk before it takes the place of the old one.
-Only controls that differ from their first state are in it, as `set.NAME`. Allow transmitting is never written, and is
-ignored if someone adds it, so transmitting is off after every start. Recording does not start by itself either.
+Only controls that differ from their first state are in it, as `set.NAME`. Recording and control by other programs
+are never written, and are ignored if someone adds them, so they do not start by themselves.

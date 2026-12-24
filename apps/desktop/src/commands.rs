@@ -639,13 +639,12 @@ const CHANGED_CONTACT: &[(&str, &str, &str)] = contact_arguments!(
 );
 
 /// The switches that are off at the start; [`ON`] has the others.
-const OFF: [&str; 25] = [
+const OFF: [&str; 24] = [
     transceiver::SWITCH,
     "Peak hold",
     "Signal names",
     "Show info buttons",
     "Control through MCP",
-    "Allow transmitting",
     "Memories",
     "Persistence",
     "3D view",
@@ -667,14 +666,13 @@ const OFF: [&str; 25] = [
     sound::SWAPPED,
 ];
 
-pub const SLIDERS: [(&str, Slider); 10] = [
+pub const SLIDERS: [(&str, Slider); 9] = [
     (sound::MAIN, Slider::Main),
     ("Noise reduction", Slider::Reduction),
     ("Noise blanker", Slider::Blanker),
     ("Notch frequency", Slider::Notch),
     ("Waterfall floor", Slider::Floor),
     ("Waterfall contrast", Slider::Contrast),
-    ("Power", Slider::Power),
     ("Microphone level", Slider::Microphone),
     ("Moment in the pass", Slider::PassTime),
     ("Threshold", Slider::Threshold),
@@ -1852,7 +1850,7 @@ impl Station {
             "maximized": self.maximized,
             "own_windows": self.config.windows.keys().collect::<Vec<_>>(),
             "question": self.question.as_ref().map(|_| self.question_text().0),
-            "transmitting": self.transmitting,
+            "test_transmission": self.test_state(),
             "qo100": self.seen_at(At::On(Screen::Satellites), Self::transponder_state),
             "message": self.notice.as_ref().map(|n| n.0.as_str()),
             "sound": self.audio_error.as_deref().unwrap_or("ok"),

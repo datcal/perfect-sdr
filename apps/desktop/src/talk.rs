@@ -545,8 +545,7 @@ impl Station {
         let (over, siren) = self.against_beacon();
         let place = |db: f32| ((db - BAR.0) / (BAR.1 - BAR.0)).clamp(0.0, 1.0);
         let loud = siren || over.is_some_and(|o| o > 0.5);
-        // Red is for sending only.
-        let strong = match self.transmitting && loud {
+        let strong = match siren {
             true => hue().transmit,
             false => hue().text_strong,
         };
@@ -635,29 +634,28 @@ impl Station {
             )
     }
 
-    /// The lock and the button. Nothing is sent, which stands above them.
+    /// Whether one may send here, for the transmitter of the person, and a test without one.
     fn sending(&self, cx: &mut Context<Self>) -> Div {
-        let refused = self.qo100_send().and_then(Result::err);
-        let power = self.value(Slider::Power);
+        let verdict = match self.qo100_send() {
+            Some(Ok(_)) => "The band plan allows your mode here.",
+            Some(Err(why)) => why,
+            None => "The receiver is not on the transponder.",
+        };
         column()
             .flex_none()
-            .child(
-                head()
-                    .child(self.title("Send", "QO-100 send", cx))
-                    .child(div().flex_1())
-                    .child(soft("Preview, nothing is sent").pr(px(6.0))),
-            )
+            .child(head().child(self.title("Send", "QO-100 send", cx)))
             .child(
                 body()
                     .gap(px(8.0))
-                    .children(self.send_lock(refused, cx))
-                    .child(self.slider_row("Power", Slider::Power, format!("{power:.0}%"), cx))
+                    .child(verdict)
+                    .child(self.speak_controls(cx))
                     .child(
-                        div().text_color(rgb(hue().text_dim)).child(
-                            "Not built yet: sending itself, the effect of the power, and hearing yourself with a \
-                             volume of its own.",
-                        ),
-                    ),
+                        button("hear test", "Listen to the last test", false)
+                            .on_click(Self::act(cx, Self::hear_test)),
+                    )
+                    .child(div().text_color(rgb(hue().text_dim)).child(
+                        "Nothing goes on the air. Set your own transmitter to the send frequency above.",
+                    )),
             )
     }
 

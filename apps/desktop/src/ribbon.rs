@@ -63,7 +63,7 @@ fn explanation(screen: Screen, tab: &str) -> &'static str {
     }
 }
 
-const AMATEUR: [(&str, f64, Mode); 9] = [
+pub const AMATEUR: [(&str, f64, Mode); 9] = [
     ("80 m", 3.7, Mode::Lsb),
     ("40 m", 7.1, Mode::Lsb),
     ("20 m", 14.2, Mode::Usb),
@@ -403,7 +403,7 @@ impl Station {
     }
 
     fn modes(&self, cx: &mut Context<Self>) -> Stateful<Div> {
-        let mode = self.receiver().map(|r| r.mode);
+        let mode = self.receiver().map(|r| r.mode).or(self.test_mode());
         let buttons = Mode::ALL.map(|m| {
             button(m.label(), m.label(), mode == Some(m)).on_click(self.does(
                 cx,
@@ -661,7 +661,44 @@ impl Station {
                 ),
             ],
             Screen::Transmit => vec![
-                self.pictures("Transmit", vec![RADIOS], cx),
+                self.pictures("Receiver", vec![RADIOS], cx),
+                self.group(
+                    "Test",
+                    row().items_stretch().gap(px(2.0)).children([
+                        self.lit(
+                            ("Speak", "tx", "Speak a test", Do(Self::toggle_speaking)),
+                            self.is_speaking(),
+                            cx,
+                        ),
+                        self.lit(
+                            ("Morse", "key", "Morse text", Do(Self::send_morse)),
+                            false,
+                            cx,
+                        ),
+                        self.lit(
+                            ("Listen", "play", "Last test", Do(Self::hear_test)),
+                            false,
+                            cx,
+                        ),
+                    ]),
+                    cx,
+                ),
+                self.choices(
+                    "Morse speed",
+                    "Morse speed",
+                    &["12 wpm", "20 wpm", "16 wpm", "25 wpm"],
+                    cx,
+                ),
+                self.pictures(
+                    "Set up",
+                    vec![(
+                        "Microphone",
+                        "dsp",
+                        "Microphone",
+                        Do(|s| s.open_settings("Transmit")),
+                    )],
+                    cx,
+                ),
                 self.modes(cx),
                 self.steps(cx),
             ],

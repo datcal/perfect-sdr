@@ -3,7 +3,7 @@
 //! What stands beside the spectrum: the memories and the transmit controls. Transmitting is an
 //! example so far, and says so. The SSTV picture is in `sstv.rs`.
 
-use gpui::{AnyElement, Context, Div, SharedString, Stateful, div, prelude::*, px, relative, rgb};
+use gpui::{Context, Div, SharedString, Stateful, div, prelude::*, px, rgb};
 
 use crate::borders::Part;
 use crate::records::Ask;
@@ -13,10 +13,9 @@ use crate::theme::*;
 use crate::windows::Module;
 
 /// Rows of buttons of which one is chosen, and what is on them. The first is chosen at the start.
-pub const CHOICES: [(&str, &[&str]); 4] = [
+pub const CHOICES: [(&str, &[&str]); 3] = [
     ("Card design", &["Waterfall", "Orbit", "Plain"]),
     ("Picture mode", &crate::sstv::MODES),
-    ("Send through", &["Pluto+", "UV-5R by cable"]),
     ("Group", &GROUPS),
 ];
 
@@ -89,158 +88,6 @@ impl Station {
             .flex_wrap()
             .gap(px(5.0))
             .children(buttons)
-    }
-
-    /// The lock, the large button and the words below it. There is no code that sends anything. `refused` tells why
-    /// nobody may send here.
-    pub fn send_lock(
-        &self,
-        refused: Option<&'static str>,
-        cx: &mut Context<Self>,
-    ) -> Vec<AnyElement> {
-        let siren = self.siren_words();
-        let (allowed, sending) = (self.is_on("Allow transmitting"), self.transmitting);
-        let locked = !sending && !(allowed && refused.is_none() && siren.is_none());
-        let (label, back) = match (sending, locked) {
-            (true, _) => ("Stop transmitting", hue().transmit),
-            (_, true) => ("Locked", hue().section),
-            _ => ("Transmit", hue().transmit_ready),
-        };
-        let hint = siren.or(refused).unwrap_or(match allowed {
-            true => "Press to start, press again to stop.",
-            false => "Allow transmitting first.",
-        });
-        vec![
-            row()
-                .flex_none()
-                .gap(px(3.0))
-                .child(
-                    row()
-                        .id("allow")
-                        .gap(px(8.0))
-                        .cursor_pointer()
-                        .child(checkbox("allow box", allowed))
-                        .child("Allow transmitting")
-                        .on_click(Self::act(cx, |s| {
-                            s.toggle("Allow transmitting");
-                            s.transmitting = false;
-                        })),
-                )
-                .children(self.info("Allow transmitting", cx))
-                .into_any_element(),
-            div()
-                .id("transmit")
-                .flex()
-                .flex_none()
-                .items_center()
-                .justify_center()
-                .h(px(72.0))
-                .rounded(px(theme().radius))
-                .bg(rgb(back))
-                .text_color(rgb(if locked {
-                    hue().text_faint
-                } else {
-                    hue().text_strong
-                }))
-                .text_size(px(18.0))
-                .font_weight(MEDIUM)
-                .child(label)
-                .when(!locked, |d| {
-                    d.cursor_pointer().on_click(Self::act(cx, |s| {
-                        s.transmitting = !s.transmitting;
-                        s.transponder.sends_from = Some(s.place());
-                    }))
-                })
-                .into_any_element(),
-            self.label(hint, "Transmit button", cx)
-                .flex_none()
-                .text_color(rgb(hue().text_dim))
-                .into_any_element(),
-        ]
-    }
-
-    /// Shows how transmitting will look.
-    pub fn transmit(&self, cx: &mut Context<Self>) -> Stateful<Div> {
-        let through = self.qo100_send();
-        let hz = match through {
-            Some(Ok(uplink)) => uplink,
-            _ => self.receiver().map_or(0.0, |r| r.frequency),
-        };
-        let refused = match through {
-            Some(result) => result.err(),
-            None if (144e6..=146e6).contains(&hz) || (430e6..=440e6).contains(&hz) => None,
-            None => Some("Tune to a ham band first."),
-        };
-        let ham = refused.is_none();
-        let sending = self.transmitting;
-        let power = self.value(Slider::Power);
-        let output = if sending { power / 100.0 } else { 0.0 };
-        self.side(
-            "transmit controls",
-            Part::Transmit,
-            "Preview. Nothing is sent.",
-            cx,
-        )
-        .child(
-            row()
-                .flex_none()
-                .justify_between()
-                .child(
-                    div()
-                        .text_size(px(20.0))
-                        .line_height(px(26.0))
-                        .font_weight(MEDIUM)
-                        .child(format!("{} MHz", mhz(hz))),
-                )
-                .child(dim(if ham {
-                    "Inside a ham band"
-                } else {
-                    "Outside the ham bands"
-                })),
-        )
-        .child(self.title("Send through", "Send through", cx))
-        .child(self.choose("Send through", cx))
-        .child(rule())
-        .children(self.send_lock(refused, cx))
-        .child(rule())
-        .child(
-            column()
-                .flex_none()
-                .child(self.slider_row("Power", Slider::Power, format!("{power:.0}%"), cx))
-                .child(self.slider_row(
-                    "Mic gain",
-                    Slider::Microphone,
-                    format!("{:.0}%", self.value(Slider::Microphone)),
-                    cx,
-                ))
-                .child(
-                    row()
-                        .h(px(26.0))
-                        .gap(px(10.0))
-                        .child(
-                            div()
-                                .w(px(92.0))
-                                .flex_none()
-                                .child(self.label("Output", "Output", cx)),
-                        )
-                        .child(
-                            div()
-                                .flex_1()
-                                .h(px(9.0))
-                                .bg(rgb(hue().well))
-                                .child(div().h_full().w(relative(output)).bg(rgb(hue().transmit))),
-                        )
-                        .child(
-                            right(if sending {
-                                format!("{power:.0}%")
-                            } else {
-                                "Off".into()
-                            })
-                            .w(px(62.0))
-                            .text_color(rgb(hue().text_soft)),
-                        ),
-                ),
-        )
     }
 
     pub fn memory_list(&self, cx: &mut Context<Self>) -> Stateful<Div> {

@@ -12,6 +12,7 @@ use serde_json::{Value, json};
 
 use crate::station::*;
 use crate::theme::*;
+use crate::transmit;
 
 pub const SPEAKER: &str = "Speaker";
 pub const SPEAKER_NAME: &str = "Speaker name";
@@ -61,7 +62,12 @@ impl Station {
 
     fn sound(&self) -> Sound {
         Sound {
-            volume: self.value(Slider::Main) / 100.0,
+            // So that the microphone does not hear the radio.
+            volume: self.value(Slider::Main) / 100.0
+                * match self.is_speaking() && self.is_on(transmit::LOWER) {
+                    true => 0.1,
+                    false => 1.0,
+                },
             low_cut: hertz(self.option(LOW_CUT)),
             high_cut: hertz(self.option(HIGH_CUT)),
             mono: self.is_on(MONO),
@@ -132,6 +138,14 @@ impl Station {
             all.push((chosen.to_string(), name));
         }
         all
+    }
+
+    /// The chosen microphone, in words.
+    pub fn microphone_name(&self) -> String {
+        match self.text(MICROPHONE_NAME) {
+            "" => DEFAULT.into(),
+            name => name.into(),
+        }
     }
 
     pub fn choose_device(&mut self, kind: &'static str, id: String) {

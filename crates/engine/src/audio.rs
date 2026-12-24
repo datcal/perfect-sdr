@@ -3,6 +3,7 @@
 //! Audio output.
 
 mod device;
+mod microphone;
 mod tone;
 
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
@@ -19,6 +20,7 @@ pub type AudioReceiver = rtrb::Consumer<f32>;
 
 pub use device::Device;
 use device::Host;
+pub(crate) use microphone::Microphone;
 pub use tone::Sound;
 use tone::{Test, Tone};
 

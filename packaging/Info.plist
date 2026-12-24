@@ -28,6 +28,8 @@
 	<string>public.app-category.utilities</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Perfect SDR records your voice when you speak a test on the Transmit screen.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Perfect SDR connects to radios on other computers in your network.</string>
 </dict>

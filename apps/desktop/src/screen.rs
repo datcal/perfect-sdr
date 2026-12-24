@@ -681,8 +681,8 @@ impl Station {
             floor: self.value(Slider::Floor),
             contrast: self.value(Slider::Contrast),
             peak_hold: self.config.peak_hold,
-            transmitting: self.transmitting
-                && self.sending_screen() == self.place()
+            transmitting: self.is_testing()
+                && self.place() == Screen::Transmit
                 && self.receiver().is_some_and(|r| r.device == device),
             marks: self.marks(device),
             aim: None,
@@ -1064,8 +1064,8 @@ impl Station {
     }
 
     fn status_bar(&self) -> Div {
-        let state = if self.transmitting {
-            "Transmit preview, nothing is sent"
+        let state = if self.is_testing() {
+            "Recording a test, nothing is sent"
         } else if self.any_running() {
             "Receiving"
         } else {

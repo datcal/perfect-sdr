@@ -46,6 +46,7 @@ use crate::sound::{self, Output};
 use crate::sync::{self, Sync};
 use crate::themes::{self, Signal, theme};
 use crate::transceiver::{self, Transceiver};
+use crate::transmit;
 use crate::update::{self, Updates};
 use crate::windows::{Inside, Module, Opened};
 
@@ -468,7 +469,6 @@ pub enum Slider {
     Contrast,
     /// Volume in the table of receivers.
     RowVolume(usize),
-    Power,
     Microphone,
     /// Moment in the selected pass.
     PassTime,
@@ -569,7 +569,7 @@ pub const FORM: [&str; 11] = [
 ];
 
 /// Switches that are on at the start.
-pub const ON: [&str; 29] = [
+pub const ON: [&str; 28] = [
     "Controls",
     "Receivers",
     "Band plan",
@@ -592,7 +592,6 @@ pub const ON: [&str; 29] = [
     "Lower sound while sending",
     "Reconnect by itself",
     "Start with the program",
-    "Only inside ham bands",
     "Sync logbook",
     "Sync settings",
     "List of amateur satellites",
@@ -684,8 +683,7 @@ pub struct Station {
     pub recording: [Option<usize>; 2],
     /// What is plugged in, looked up while the list of radios is open.
     pub sticks: Vec<usb::Stick>,
-    /// The preview of the transmit button. Nothing is ever sent.
-    pub transmitting: bool,
+    pub tests: transmit::Tests,
 
     values: HashMap<Slider, f32>,
     pub texts: HashMap<&'static str, String>,
@@ -865,6 +863,7 @@ impl Station {
                 (sound::SPEAKER_NAME, String::new()),
                 (sound::MICROPHONE, String::new()),
                 (sound::MICROPHONE_NAME, String::new()),
+                (transmit::TEXT, String::new()),
                 (correct::KNOWN, String::new()),
                 (qo100::LNB, qo100::USUAL_LNB.into()),
                 ("Folder", "Perfect SDR".into()),
@@ -908,14 +907,13 @@ impl Station {
             photo: false,
             pictures: Default::default(),
             recording: [None; 2],
-            transmitting: false,
+            tests: Default::default(),
             values: HashMap::from([
                 (Slider::Reduction, 45.0),
                 (Slider::Blanker, 30.0),
                 (Slider::Notch, 0.0),
                 (Slider::Floor, 50.0),
                 (Slider::Contrast, 50.0),
-                (Slider::Power, 35.0),
                 (Slider::Microphone, 50.0),
                 (Slider::PassTime, 50.0),
                 (Slider::Main, 100.0),
@@ -934,7 +932,8 @@ impl Station {
                 ("Audio format", "FLAC"),
                 (rewind::KEEP, "1 min"),
                 (rewind::LEAD, "5 s"),
-                ("Longest transmission", "3 min"),
+                (transmit::LONGEST, "3 min"),
+                (transmit::SPEED, "20 wpm"),
                 (sync::PLACE, sync::HERE),
                 (transceiver::WAY, transceiver::HAMLIB),
                 (transceiver::FOLLOW, "Off"),
@@ -1131,6 +1130,7 @@ impl Station {
         self.follow_past();
         self.follow_sound();
         self.follow_player();
+        self.follow_test();
         for index in 0..self.radios.len() {
             // Another receiver is heard now, or none.
             if self.left(self.radios[index].device).is_none() {
@@ -1154,7 +1154,7 @@ impl Station {
         self.at(At::On(Screen::Satellites), Self::follow_satellites);
         self.at(At::On(Screen::Receive), Self::follow_transceiver);
         self.at(At::On(Screen::Satellites), Self::note_transponder);
-        self.at(At::On(self.sending_screen()), Self::follow_transponder);
+        self.at(At::On(self.talking_screen()), Self::follow_transponder);
         self.follow_propagation(cx);
         if self.ticks.is_multiple_of(20) {
             self.follow_themes();
@@ -1386,17 +1386,6 @@ impl Station {
 
     pub fn toggle(&mut self, name: &'static str) {
         let on = !self.is_on(name);
-        if on && self.remote && name == "Allow transmitting" {
-            self.notice = Some((
-                "Transmitting can only be allowed by hand, in the app".into(),
-                self.ticks,
-            ));
-            return;
-        }
-        if on && name == "Allow transmitting" && !self.release_siren() {
-            self.notice = self.siren_words().map(|w| (w.into(), self.ticks));
-            return;
-        }
         if let Some(index) = RECORDINGS.iter().position(|r| *r == name) {
             if on {
                 self.start_recording(index);
@@ -1730,7 +1719,6 @@ impl Station {
         self.hint = None;
         self.editing = None;
         self.entry.clear();
-        self.transmitting = false;
     }
 
     pub fn tab(&self) -> &'static str {
@@ -2261,7 +2249,7 @@ impl Station {
         };
         self.leave_scan(device);
         let limits = match self.radio(device).map(|r| &r.source) {
-            Some(Source::Live { status, .. }) => {
+            Some(Source::Live { status, .. }) if device != PLAYED => {
                 let known = status.receiver.as_ref().map(|r| r.range);
                 let (lowest, highest) = known.unwrap_or(RANGE);
                 lowest..=highest
@@ -2361,6 +2349,9 @@ impl Station {
     }
 
     pub fn set_mode(&mut self, mode: Mode) {
+        if self.test_mode().is_some() {
+            return self.set_test_mode(mode);
+        }
         if let Some(rx) = self.receiver_mut() {
             rx.mode = mode;
             rx.width = mode.width();
@@ -2895,6 +2886,7 @@ impl Station {
                         _ if FORM.contains(&field) => self.log_contact(),
                         "Memory name" => self.rename_memory(),
                         layouts::NAME => self.save_typed_layout(),
+                        transmit::TEXT => self.send_morse(),
                         _ if let Some(device) = ADDRESSES.iter().position(|a| *a == field) => {
                             self.connect(device)
                         }

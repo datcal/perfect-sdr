@@ -15,6 +15,7 @@ mod pace;
 mod pictures;
 mod play;
 pub mod scan;
+mod transmit;
 mod transponder;
 
 use std::collections::VecDeque;
@@ -52,8 +53,8 @@ pub use perfect_sdr_source::{DIRECT_BELOW, Gain, ReceiverInfo};
 pub use pictures::ReceivedPicture;
 use pictures::{Order, Television};
 pub use play::{Band, band_in, has_two_channels, play, seconds_of};
+pub use transmit::{Message, TestPlan, TestState, TestTransmission};
 use transponder::{Lookout, Reception};
-pub use transponder::{Refusal, SendGuard};
 
 /// Sample rates that both the RTL2832U can produce exactly and the filters can divide evenly.
 pub const SAMPLE_RATES: [u32; 3] = [960_000, 1_920_000, 2_400_000];

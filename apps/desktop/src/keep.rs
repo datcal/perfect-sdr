@@ -15,9 +15,8 @@ use crate::station::*;
 use crate::sync;
 use crate::transceiver;
 
-/// Switches that start the same way every time. Whoever wants to transmit has to allow it by hand after every start.
-const NEVER: [&str; 5] = [
-    "Allow transmitting",
+/// Switches that start the same way every time, so that nothing is recorded or opened to others by itself.
+const NEVER: [&str; 4] = [
     "Record audio",
     "Record spectrum",
     "Repeat",
@@ -68,7 +67,7 @@ impl Defaults {
     }
 }
 
-/// The switches a settings file changes. A file that says anything else, also about transmitting, is not obeyed.
+/// The switches a settings file changes. A file that says anything else is not obeyed.
 fn kept_switches(set: &BTreeMap<String, String>) -> Vec<(&'static str, bool)> {
     switches()
         .filter(|name| is_kept(name))
@@ -207,7 +206,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_file_cannot_allow_transmitting() {
+    fn a_file_cannot_start_a_recording() {
         let set = switches()
             .map(|name| (name.to_string(), "true".to_string()))
             .collect();
@@ -220,7 +219,6 @@ mod tests {
             );
             assert!(kept.iter().all(|k| k.0 != never), "{never}");
         }
-        assert!(!ON.contains(&"Allow transmitting"));
     }
 
     #[test]

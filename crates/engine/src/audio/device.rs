@@ -56,6 +56,10 @@ impl Host {
         self.usual.default_output_device()
     }
 
+    pub fn default_microphone(&self) -> Option<cpal::Device> {
+        self.usual.default_input_device()
+    }
+
     /// The speakers and the microphones; `None` if the system does not answer.
     pub fn list(&self) -> Option<(Vec<Device>, Vec<Device>)> {
         let (mut speakers, mut microphones) = (Vec::new(), Vec::new());
