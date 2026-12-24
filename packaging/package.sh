@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MPL-2.0
 # Packs a finished release build into dist/. Usage: packaging/package.sh VERSION PLATFORM
-# Needs cargo-about for the license texts.
+# Needs cargo-about for the license texts, on Linux also what packaging/linux.sh names.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -21,6 +21,26 @@ if [ "${OS:-}" = Windows_NT ]; then
   cp "target/release/$program" "dist/$name/"
   cd dist
   7z a -bso0 "$name.zip" "$name"
+elif [ "$(uname)" = Darwin ]; then
+  app="dist/$name/Perfect SDR.app"
+  version=$(cargo pkgid -p perfect-sdr)
+  version=${version##*[#@]}
+  mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+  sed "s/@VERSION@/$version/" packaging/Info.plist > "$app/Contents/Info.plist"
+  plutil -lint "$app/Contents/Info.plist"
+  cp apps/desktop/assets/icon/macos/perfect-sdr.icns "$app/Contents/Resources/"
+  cp "target/release/$program" "$app/Contents/MacOS/"
+  strip "$app/Contents/MacOS/$program"
+  # "-" is an ad-hoc signature: Apple chips demand one, but it names no developer, so macOS warns at the first start.
+  # With a Developer ID in the keychain, its name in MACOS_SIGN_IDENTITY signs for real. Notarizing is not done yet.
+  identity=${MACOS_SIGN_IDENTITY:--}
+  options=()
+  [ "$identity" = - ] || options=(--options runtime --timestamp)
+  codesign --force --sign "$identity" ${options[@]+"${options[@]}"} "$app"
+  codesign --verify --strict --verbose=2 "$app"
+  cd dist
+  # ditto keeps what the signature needs.
+  ditto -c -k --keepParent "$name" "$name.zip"
 else
   # The same folders as in ~/.local and /usr/local, so that they can be copied there.
   icons=apps/desktop/assets/icon
@@ -32,6 +52,7 @@ else
     size=$(basename "$png" .png)
     install -D -m 644 "$png" "$share/icons/hicolor/${size}x$size/apps/perfect-sdr.png"
   done
+  packaging/linux.sh "$name"
   cd dist
   tar -czf "$name.tar.gz" "$name"
 fi
