@@ -62,6 +62,7 @@ pub fn connect(address: &str) -> io::Result<Receiver> {
         stream: Box::new(RtlTcpStream {
             stream,
             bytes: vec![0; BLOCK_BYTES],
+            repeats: Repeats::default(),
         }),
         control: Box::new(control),
     })
@@ -178,6 +179,34 @@ fn parse_header(header: &[u8; 12]) -> io::Result<ReceiverInfo> {
 struct RtlTcpStream {
     stream: TcpStream,
     bytes: Vec<u8>,
+    repeats: Repeats,
+}
+
+/// Notices a stick that has hung up. It then sends the same 3760 bytes over and over, whatever frequency is asked for,
+/// and `rtl_tcp` passes them on (seen with an RTL2838 with FC0012). Real samples have noise and never repeat.
+#[derive(Default)]
+struct Repeats {
+    /// Blocks in a row.
+    count: usize,
+}
+
+impl Repeats {
+    const PERIOD: usize = 3760;
+    /// Its largest divisors. What repeats that often is a steady signal without noise, such as one from a test.
+    const SHORTER: [usize; 3] = [Self::PERIOD / 2, Self::PERIOD / 5, Self::PERIOD / 47];
+    /// 0.3 s at 2.4 MS/s.
+    const ENOUGH: usize = 100;
+
+    /// Takes the next block and tells whether the receiver is stuck.
+    fn stuck(&mut self, block: &[u8]) -> bool {
+        let repeats = |period: usize| block[period..] == block[..block.len() - period];
+        if repeats(Self::PERIOD) && !Self::SHORTER.into_iter().any(repeats) {
+            self.count += 1;
+        } else {
+            self.count = 0;
+        }
+        self.count >= Self::ENOUGH
+    }
 }
 
 impl SampleStream for RtlTcpStream {
@@ -195,6 +224,12 @@ impl SampleStream for RtlTcpStream {
                 ),
                 _ => e,
             })?;
+        if self.repeats.stuck(&self.bytes) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "the receiver is stuck and repeats an old signal, unplug it and plug it in again",
+            ));
+        }
         samples.clear();
         samples.extend(
             self.bytes
@@ -360,6 +395,32 @@ mod tests {
             receiver.stream.read(&mut samples).is_err(),
             "the server is gone"
         );
+    }
+
+    #[test]
+    fn notices_a_stuck_receiver() {
+        let mut x = 1u32;
+        let mut noise = |count: usize| -> Vec<u8> {
+            let next = |_| {
+                x ^= x << 13;
+                x ^= x >> 17;
+                x ^= x << 5;
+                x as u8
+            };
+            (0..count).map(next).collect()
+        };
+        let mut first_stuck = |period: usize, blocks: usize| {
+            let part = noise(period);
+            let mut sent = part.iter().copied().cycle();
+            let mut repeats = Repeats::default();
+            (0..blocks)
+                .position(|_| repeats.stuck(&sent.by_ref().take(BLOCK_BYTES).collect::<Vec<_>>()))
+        };
+        assert_eq!(first_stuck(3760, 200), Some(Repeats::ENOUGH - 1));
+        assert_eq!(first_stuck(200 * BLOCK_BYTES, 200), None, "good reception");
+        for period in [2, 8, 80, 752, 1880, 4800] {
+            assert_eq!(first_stuck(period, 200), None, "steady signal, {period}");
+        }
     }
 
     #[test]
