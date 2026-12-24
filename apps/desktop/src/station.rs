@@ -25,6 +25,7 @@ use perfect_sdr_orbit::Location;
 use crate::borders::{Border, Pull};
 use crate::choice::{At, Choice, next_number};
 use crate::config::{self, Config, Heard};
+use crate::correct;
 use crate::files::{self, Folder};
 use crate::keep::Defaults;
 use crate::mcp;
@@ -298,6 +299,10 @@ impl Radio {
         let old = (status.settings.center, status.settings.sample_rate);
         *status = engine.status();
         self.worked |= status.connection == Connection::Connected;
+        if matches!(status.connection, Connection::Lost(_)) {
+            // Start connects it again.
+            self.running = false;
+        }
         if self.searching {
             return;
         }
@@ -320,6 +325,9 @@ impl Radio {
     /// Sample rate and, if something is wrong, what.
     pub fn info(&self) -> String {
         match &self.source {
+            Source::Live { status, .. } if let Connection::Lost(reason) = &status.connection => {
+                format!("Not connected: {reason}")
+            }
             _ if !self.running => "Stopped".into(),
             _ if self.searching => "Scanning, without sound".into(),
             Source::Sample { .. } => "2.4 MS/s, sample signals".into(),
@@ -347,6 +355,7 @@ impl Radio {
                 Connection::Connecting => "Connecting".into(),
                 Connection::Disconnected => "Stopped".into(),
                 Connection::Retrying(reason) => format!("Trying again: {reason}"),
+                Connection::Lost(reason) => format!("Not connected: {reason}"),
             },
         }
     }
@@ -820,7 +829,7 @@ impl Station {
                 (sound::SPEAKER_NAME, String::new()),
                 (sound::MICROPHONE, String::new()),
                 (sound::MICROPHONE_NAME, String::new()),
-                ("Correction, ppm", "0".into()),
+                (correct::KNOWN, String::new()),
                 (qo100::LNB, qo100::USUAL_LNB.into()),
                 ("Folder", "Perfect SDR".into()),
                 ("Server address", "https://".into()),
@@ -1296,7 +1305,10 @@ impl Station {
             }
         }
         self.unsaved = true;
-        if matches!(name, "Reduction" | "Blanker" | "Notch") {
+        if matches!(
+            name,
+            "Reduction" | "Blanker" | "Notch" | "Reconnect by itself"
+        ) {
             self.sync();
         }
         if VIEW_SWITCHES.contains(&name) {
@@ -1768,6 +1780,8 @@ impl Station {
             else {
                 continue;
             };
+            engine.set_correction(self.correction(radio.device));
+            engine.set_reconnect(self.is_on("Reconnect by itself"));
             let Some(rx) = self.audible(radio.device) else {
                 engine.set_volume(0.0);
                 continue;
@@ -1880,6 +1894,8 @@ impl Station {
                 let (engine, sound) = Engine::start(settings);
                 let side = self.audio.as_ref().map(|audio| audio.add(sound));
                 engine.set_frequency(c.frequency);
+                engine.set_correction(c.ppm);
+                engine.set_reconnect(self.is_on("Reconnect by itself"));
                 engine.connect(&address);
                 let mut status = engine.status();
                 // Not a real band yet, so that the first one counts as a new one.

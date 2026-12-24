@@ -698,6 +698,24 @@ impl Scope {
         Some((level, level - self.noise?))
     }
 
+    /// Where the middle of the signal between two frequencies is, and its distance to the noise.
+    pub fn middle(&self, low: f64, high: f64) -> Option<(f64, f32)> {
+        let (_, above) = self.level(low, high)?;
+        let (curve, (center, rate)) = self.curve();
+        let top = strongest(curve, (center, rate), low, high)?;
+        let (mut sum, mut weights) = (0.0, 0.0);
+        for (i, level) in curve.iter().enumerate() {
+            let hz = center + (i as f64 / curve.len() as f64 - 0.5) * rate;
+            // What is much weaker is noise or a neighbor.
+            if (low..=high).contains(&hz) && top - level < above.min(20.0) {
+                let weight = 10f64.powf((level - top) as f64 / 10.0);
+                sum += hz * weight;
+                weights += weight;
+            }
+        }
+        (weights > 0.0).then(|| (sum / weights, above))
+    }
+
     /// The strongest signals with frequency, level and distance to the noise, the strongest first. What
     /// lies around one and is not close to the noise belongs to it.
     pub fn peaks(&self, count: usize) -> Vec<(f64, f32, f32)> {
@@ -714,7 +732,8 @@ impl Scope {
             let Some((at, above)) = best.map(|i| (i, free[i])).filter(|b| b.1 > 6.0) else {
                 break;
             };
-            peaks.push((low + (at as f64 + 0.5) * step, noise + above, above));
+            // The value of a bin belongs to its lower edge.
+            peaks.push((low + at as f64 * step, noise + above, above));
             let taken = |level: &f32| *level > above * 0.3;
             let start = free[..at]
                 .iter()
@@ -1828,6 +1847,26 @@ mod tests {
         assert_eq!(strongest(&levels, band, 105.0, 106.0), None);
         assert_eq!(strongest(&levels, band, 104.0, 120.0), Some(9.0));
         assert_eq!(strongest(&[], band, 95.0, 98.0), None);
+    }
+
+    #[test]
+    fn finds_the_middle_of_a_signal() {
+        let mut levels = vec![-100.0; 4096];
+        // Between two bins, and a stronger neighbor outside of the range.
+        (levels[2100], levels[2101], levels[3000]) = (-60.0, -60.0, -20.0);
+        let mut scope = Scope::new();
+        for _ in 0..50 {
+            scope.push(SpectrumFrame {
+                center: 1e8,
+                sample_rate: 2_048_000,
+                levels: levels.clone(),
+            });
+        }
+        // 500 Hz per bin, 2048 is the center.
+        let wanted = 1e8 + 52.5 * 500.0;
+        let (hz, above) = scope.middle(wanted - 5e3, wanted + 5e3).unwrap();
+        assert!((hz - wanted).abs() < 10.0, "{hz}");
+        assert!((35.0..=45.0).contains(&above), "{above}");
     }
 
     #[test]

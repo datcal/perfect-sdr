@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use perfect_sdr_engine::{Mode, RANGE, full_address};
+use perfect_sdr_engine::{MAX_CORRECTION, Mode, RANGE, full_address};
 
 use crate::scope::Palette;
 
@@ -29,6 +29,8 @@ pub struct Remembered {
     pub volume: f32,
     /// 0 to 100, 0 is automatic.
     pub gain: f32,
+    /// How much too fast its clock runs, in millionths.
+    pub ppm: f64,
     /// 0 to 100, 0 is off.
     pub squelch: f32,
     /// 0 both ears, 1 left, 2 right.
@@ -153,6 +155,7 @@ impl Default for Remembered {
             mode: Mode::Wfm,
             volume: 60.0,
             gain: 0.0,
+            ppm: 0.0,
             squelch: 0.0,
             output: 0,
             width: 0.0,
@@ -377,8 +380,8 @@ fn format(c: &Config) -> String {
             r.volume
         );
         text += &format!(
-            "{start}gain = {}\n{start}squelch = {}\n{start}output = {}\n{start}width = {}\n{start}span = {}\n",
-            r.gain, r.squelch, r.output, r.width, r.span
+            "{start}gain = {}\n{start}squelch = {}\n{start}output = {}\n{start}width = {}\n{start}span = {}\n{start}ppm = {}\n",
+            r.gain, r.squelch, r.output, r.width, r.span, r.ppm
         );
     }
     for receiver in &c.receivers {
@@ -459,6 +462,11 @@ fn parse(text: &str) -> Config {
             }
             "volume" => r.volume = percent(r.volume),
             "gain" => r.gain = percent(r.gain),
+            "ppm" => {
+                r.ppm = number(value)
+                    .filter(|p| p.abs() <= MAX_CORRECTION)
+                    .unwrap_or(r.ppm)
+            }
             "squelch" => r.squelch = percent(r.squelch),
             "output" => r.output = value.parse().ok().filter(|o| *o < 3).unwrap_or(r.output),
             "width" => {
@@ -519,6 +527,7 @@ mod tests {
                     mode: Mode::Nfm,
                     volume: 33.0,
                     gain: 58.0,
+                    ppm: -12.5,
                     squelch: 18.0,
                     output: 2,
                     width: 12.5,

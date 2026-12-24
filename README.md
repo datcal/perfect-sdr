@@ -237,6 +237,8 @@ copy, and nothing is lost without a connection. What is copied and how: [docs/sy
 - **Recordings begin earlier**: a recording contains the 5 seconds before the button was pressed (Settings, Recording: 3 to 10 seconds, or
   off). If you listen to the past, it begins at what you hear instead. The raw signal goes back at most to where the radio moved
   to this part of the band.
+- **Calibrate**: sticks are often a little off frequency. Tune to a signal whose frequency you know, type it in Settings, Radios
+  and press Calibrate, or enter the correction in ppm. Each radio has its own.
 - **Sound**: Settings, Audio chooses the speaker, with a test sound, the level of both sides, a main volume, filters against hum
   and hiss, the same sound in both ears, left and right swapped, and how much sound is kept in reserve against gaps. If the
   chosen speaker is unplugged, the system default plays until it is back.
@@ -413,7 +415,7 @@ python3 scripts/check_licenses.py
 - The band plan is a rough one for Europe (IARU region 1). It does not say what you are allowed to use.
 - Contacts, memories and settings stay on this computer; sharing them between devices is not built yet. Neither is printing
   cards.
-- Some settings are kept but do nothing yet, such as the correction in ppm and everything about transmitting.
+- Everything about transmitting is only kept for later.
 - On some networks a connection can be slow for as long as it lasts. The app notices within a second and connects again,
   up to five times in a row; if that does not help it says how much of the signal arrives.
 

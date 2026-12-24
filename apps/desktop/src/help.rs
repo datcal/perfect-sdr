@@ -479,15 +479,19 @@ const TEXTS: &[(&str, &str)] = &[
     ),
     (
         "Reconnect by itself",
-        "If a network or USB radio drops out, the program keeps trying to reach it.",
+        "If a network or USB radio drops out, the program keeps trying to reach it. When off, the radio stays stopped until you start it again.",
     ),
     (
         "Start with the program",
         "Connects the radios that were connected when the program was closed, with the same receivers. When off, the program opens without a radio.",
     ),
     (
-        "Correction, ppm",
-        "Corrects a radio that is slightly off frequency. Tune to a station you know and adjust until it fits.",
+        "Correction",
+        "How much too fast the clock of a radio runs, in millionths (ppm), as other programs count it too. If signals appear below their real frequency, it needs to be higher. Each radio has its own.",
+    ),
+    (
+        "Known frequency, MHz",
+        "The real frequency of the signal the selected receiver is tuned to.",
     ),
     (
         "Orbit data",
@@ -702,7 +706,7 @@ const TEXTS: &[(&str, &str)] = &[
     ),
     (
         "Calibrate",
-        "Corrects a radio that is slightly off frequency.",
+        "Measures the signal of the selected receiver, compares it with the known frequency and corrects the radio.",
     ),
     ("Previous", "Goes back to the frequency you had before."),
     ("History", "The last frequencies you tuned to."),

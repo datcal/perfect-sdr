@@ -529,7 +529,7 @@ impl Station {
                         }))
                     }
                     // The sliders are found among all the others.
-                    Item::Info(_) | Item::Slide(_) | Item::Level => {}
+                    Item::Info(_) | Item::Slide(_) | Item::Level | Item::Corrections => {}
                 }
             }
         }

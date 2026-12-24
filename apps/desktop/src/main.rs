@@ -8,6 +8,7 @@ mod choice;
 mod commands;
 mod config;
 mod controls;
+mod correct;
 mod dialogs;
 mod draw;
 mod files;

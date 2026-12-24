@@ -253,10 +253,35 @@ fn receives_tunes_and_reconnects() {
     std::thread::sleep(Duration::from_millis(100));
     let sent: Vec<_> = commands.try_iter().collect();
     assert_eq!(sent, [(3, 1), (13, 12), (1, 145_260_000)]);
+    engine.set_correction(10.0);
+    wait(&engine, "corrected", |s| s.settings.correction_ppm == 10.0);
+    std::thread::sleep(Duration::from_millis(100));
+    assert_eq!(engine.status().settings.center, 145_260_000.0);
+    let sent: Vec<_> = commands.try_iter().collect();
+    assert_eq!(sent, [(1, 145_258_547)]);
 
     engine.disconnect();
     wait(&engine, "disconnected", |s| {
         s.connection == Connection::Disconnected
+    });
+}
+
+#[test]
+fn stays_away_if_it_shall_not_reconnect() {
+    let (tx, _commands) = channel();
+    let address = server(2, 1000.0, tx);
+    let (engine, _audio) = Engine::start(Settings::default());
+    engine.set_reconnect(false);
+    engine.connect(&address);
+    wait(&engine, "lost", |s| {
+        matches!(s.connection, Connection::Lost(_))
+    });
+    std::thread::sleep(Duration::from_millis(2_500));
+    assert!(matches!(engine.status().connection, Connection::Lost(_)));
+    // Until somebody asks for it.
+    engine.connect(&address);
+    wait(&engine, "connected", |s| {
+        s.connection == Connection::Connected
     });
 }
 

@@ -9,6 +9,7 @@ use gpui::{
 
 use perfect_sdr_engine::usb;
 
+use crate::correct;
 use crate::help;
 use crate::mcp;
 use crate::qo100;
@@ -32,6 +33,8 @@ pub enum Item {
     Slide(Slider),
     /// The speakers or microphones, see `sound.rs`.
     Devices,
+    /// How far off each radio is, see `correct.rs`.
+    Corrections,
     /// How loud the left and the right side are at the moment.
     Level,
     /// Something that is said by the app, and what can be done about it.
@@ -81,7 +84,12 @@ pub fn items(page: &str, way: &str) -> Vec<(&'static str, Item)> {
         "Radios" => vec![
             ("Reconnect by itself", Check),
             ("Start with the program", Check),
-            ("Correction, ppm", Text("")),
+            ("Correction", Corrections),
+            (correct::KNOWN, Text("145.800")),
+            (
+                correct::CALIBRATE,
+                State(Station::calibrate_words, Station::calibrate_deed),
+            ),
         ],
         "Transceiver" => {
             let mut items = vec![
@@ -328,6 +336,15 @@ impl Station {
                     }))),
             )
             .child(content)
+            // The status bar is dark behind the cover, and what was just pressed is here.
+            .children(self.notice.as_ref().map(|n| {
+                div()
+                    .flex_none()
+                    .px(px(14.0))
+                    .py(px(7.0))
+                    .bg(rgb(hue().header))
+                    .child(n.0.clone())
+            }))
             // A click inside must not reach the cover.
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation());
@@ -541,6 +558,7 @@ impl Station {
                                 .child(format!("{:.0} %", self.value(slider))),
                         ),
                     Item::Devices => self.device_list(name, cx),
+                    Item::Corrections => self.corrections(cx),
                     Item::Level => self.output_meter(),
                     Item::Info(text) => div().text_color(rgb(hue().text_soft)).child(text),
                     Item::Options => {
@@ -624,7 +642,10 @@ impl Station {
                 "For the sound of all radios together. Volume, filter, noise reduction and the ear of a single receiver are in its \
                  controls on the Receive screen. Recordings are not changed by any of this."
             }
-            ("Radios", _) => "The correction and connecting again are not used yet.",
+            ("Radios", _) => {
+                "To find the correction, tune to a steady signal whose frequency you know, such as a beacon or a broadcast \
+                 station, type its frequency and press Calibrate. Sticks drift until they are warm, so wait a few minutes first."
+            }
             _ => "Not available yet: the app cannot transmit. These settings are kept for later.",
         };
         row()

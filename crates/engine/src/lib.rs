@@ -72,6 +72,9 @@ pub fn is_received(hz: f64, center: f64, sample_rate: f64, mode: Mode) -> bool {
         && shortwave(hz) == shortwave(center)
 }
 
+/// Even the cheapest sticks are not further off, in millionths.
+pub const MAX_CORRECTION: f64 = 200.0;
+
 /// Usual number of levels in a [`SpectrumFrame`].
 pub const SPECTRUM_BINS: usize = 4096;
 const SPECTRUM_FPS: f32 = 25.0;
@@ -94,6 +97,8 @@ pub enum Connection {
     Connected,
     /// Lost or refused; the next attempt follows by itself.
     Retrying(String),
+    /// Lost or refused, and it stays that way, see [`Engine::set_reconnect`].
+    Lost(String),
 }
 
 /// Where SSTV pictures are looked for if it is not what is heard.
@@ -114,6 +119,8 @@ pub struct Settings {
     pub sample_rate: u32,
     pub mode: Mode,
     pub gain: Gain,
+    /// How much too fast the clock of the receiver runs, in millionths, up to [`MAX_CORRECTION`] either way.
+    pub correction_ppm: f64,
     pub squelch_db: Option<f32>,
     pub processing: Processing,
     /// 0 to 1.
@@ -131,6 +138,7 @@ impl Default for Settings {
             sample_rate: SAMPLE_RATES[0],
             mode: Mode::Wfm,
             gain: Gain::Auto,
+            correction_ppm: 0.0,
             squelch_db: None,
             processing: Processing::default(),
             volume: 0.5,
@@ -143,6 +151,18 @@ impl Default for Settings {
 }
 
 impl Settings {
+    /// What the receiver is told, so that with its own idea of a hertz it ends up at the center.
+    fn tuner(&self) -> u64 {
+        let hz = (self.center / (1.0 + self.correction_ppm / 1e6)).round();
+        let limit = DIRECT_BELOW as f64;
+        // The correction must not lead to the other way in, see `DIRECT_BELOW`.
+        let hz = match self.center < limit {
+            true => hz.min(limit - 1.0),
+            false => hz.max(limit),
+        };
+        hz as u64
+    }
+
     /// Changes the frequency and moves the band only if the channel would not fit into it.
     fn tune(&mut self, frequency: f64) {
         self.frequency = frequency.round().clamp(RANGE.0, RANGE.1);
@@ -234,6 +254,8 @@ enum Command {
     SampleRate(u32, bool),
     Mode(Mode),
     Gain(Gain),
+    Correction(f64),
+    Reconnect(bool),
     Squelch(Option<f32>),
     Volume(f32),
     Analysis(usize, Window),
@@ -283,6 +305,7 @@ impl Engine {
             samples_audio: Vec::new(),
             unheard: Vec::new(),
             session: None,
+            reconnect: Arc::new(AtomicBool::new(true)),
             settle_until: Instant::now(),
             delivery: Delivery::new(),
             fresh_starts: FRESH_STARTS,
@@ -349,6 +372,16 @@ impl Engine {
 
     pub fn set_gain(&self, gain: Gain) {
         self.send(Command::Gain(gain));
+    }
+
+    /// How much too fast the clock of the receiver runs, in millionths (ppm), as other programs count it too.
+    pub fn set_correction(&self, ppm: f64) {
+        self.send(Command::Correction(ppm));
+    }
+
+    /// Whether a connection that is lost or refused is tried again until it works, as it is at first.
+    pub fn set_reconnect(&self, on: bool) {
+        self.send(Command::Reconnect(on));
     }
 
     pub fn set_squelch(&self, level_db: Option<f32>) {
@@ -497,7 +530,8 @@ fn demodulator(settings: &Settings) -> Demodulator {
 enum Event {
     Connected(ReceiverInfo, Box<dyn Control>),
     Samples(Vec<Complex32>),
-    Lost(String),
+    /// Why, and whether it is tried again.
+    Lost(String, bool),
 }
 
 /// A connection with its own thread, which reconnects until `stop` is set.
@@ -510,7 +544,7 @@ struct Session {
 }
 
 impl Session {
-    fn open(address: String) -> Self {
+    fn open(address: String, again: Arc<AtomicBool>) -> Self {
         let server = address.clone();
         // About a second of samples.
         let (sender, events) = sync_channel(128);
@@ -519,7 +553,7 @@ impl Session {
         let (stop2, dropped2) = (stop.clone(), dropped.clone());
         std::thread::Builder::new()
             .name("sdr-receive".into())
-            .spawn(move || receive(&server, &sender, &stop2, &dropped2))
+            .spawn(move || receive(&server, &sender, &stop2, &again, &dropped2))
             .expect("thread");
         Self {
             address,
@@ -540,7 +574,13 @@ impl Drop for Session {
     }
 }
 
-fn receive(address: &str, events: &SyncSender<Event>, stop: &AtomicBool, dropped: &AtomicU64) {
+fn receive(
+    address: &str,
+    events: &SyncSender<Event>,
+    stop: &AtomicBool,
+    again: &AtomicBool,
+    dropped: &AtomicU64,
+) {
     while !stop.load(Relaxed) {
         let error = match perfect_sdr_source::connect(address) {
             Ok(mut receiver) => {
@@ -554,7 +594,8 @@ fn receive(address: &str, events: &SyncSender<Event>, stop: &AtomicBool, dropped
             }
             Err(e) => e.to_string(),
         };
-        if stop.load(Relaxed) || events.send(Event::Lost(error)).is_err() {
+        let again = again.load(Relaxed);
+        if stop.load(Relaxed) || events.send(Event::Lost(error, again)).is_err() || !again {
             return;
         }
         for _ in 0..20 {
@@ -607,6 +648,8 @@ struct Worker {
     /// Sound of the channel with pictures, which nobody hears.
     unheard: Vec<f32>,
     session: Option<Session>,
+    /// Whether a lost connection is tried again.
+    reconnect: Arc<AtomicBool>,
     settle_until: Instant,
     delivery: Delivery,
     /// How often a slow connection may still be replaced.
@@ -722,6 +765,10 @@ impl Worker {
                 self.settings.tune(self.settings.frequency);
             }
             Command::Gain(gain) => self.settings.gain = gain,
+            Command::Correction(ppm) => {
+                self.settings.correction_ppm = ppm.clamp(-MAX_CORRECTION, MAX_CORRECTION);
+            }
+            Command::Reconnect(on) => self.reconnect.store(on, Relaxed),
             Command::Squelch(level) => self.settings.squelch_db = level,
             Command::Volume(volume) => self.settings.volume = volume.clamp(0.0, 1.0),
             Command::Analysis(bins, window)
@@ -879,7 +926,7 @@ impl Worker {
     fn open(&mut self, address: String) {
         // Close the old connection first: the server accepts only one.
         self.session = None;
-        self.session = Some(Session::open(address));
+        self.session = Some(Session::open(address, self.reconnect.clone()));
         self.set_connection(Connection::Connecting);
     }
 
@@ -889,6 +936,7 @@ impl Worker {
             self.fresh_starts = FRESH_STARTS;
         } else if !self.pace.is_trying()
             && self.fresh_starts > 0
+            && self.reconnect.load(Relaxed)
             && let Some(address) = self.session.as_ref().map(|s| s.address.clone())
         {
             self.fresh_starts -= 1;
@@ -919,7 +967,8 @@ impl Worker {
     fn apply(&mut self, before: &Settings) {
         let new = &self.settings;
         let rate_changed = new.sample_rate != before.sample_rate;
-        let center_changed = new.center != before.center;
+        let center_changed =
+            new.center != before.center || new.correction_ppm != before.correction_ppm;
         if rate_changed || new.mode != before.mode {
             self.demod = demodulator(new);
         } else {
@@ -951,7 +1000,7 @@ impl Worker {
             let _ = control.set_sample_rate(new.sample_rate);
         }
         if rate_changed || center_changed {
-            let _ = control.set_frequency(new.center as u64);
+            let _ = control.set_frequency(new.tuner());
         }
         if new.gain != before.gain {
             let _ = control.set_gain(new.gain);
@@ -962,7 +1011,7 @@ impl Worker {
         match event {
             Event::Connected(info, mut control) => {
                 let _ = control.set_sample_rate(self.settings.sample_rate);
-                let _ = control.set_frequency(self.settings.center as u64);
+                let _ = control.set_frequency(self.settings.tuner());
                 let _ = control.set_gain(self.settings.gain);
                 self.settle_until = Instant::now() + SETTLE_TIME;
                 if let Some(session) = &mut self.session {
@@ -975,11 +1024,15 @@ impl Worker {
                 drop(status);
                 self.set_connection(Connection::Connected);
             }
-            Event::Lost(reason) => {
+            Event::Lost(reason, true) => {
                 if let Some(session) = &mut self.session {
                     session.control = None;
                 }
                 self.set_connection(Connection::Retrying(reason));
+            }
+            Event::Lost(reason, false) => {
+                self.session = None;
+                self.set_connection(Connection::Lost(reason));
             }
             Event::Samples(mut samples) => self.samples(&mut samples),
         }
@@ -1205,6 +1258,26 @@ mod tests {
         s.sample_rate = 2_400_000;
         s.tune(500_000.0);
         assert_eq!((s.frequency, s.center), (500_000.0, 1_200_000.0));
+    }
+
+    #[test]
+    fn a_fast_clock_is_told_less() {
+        let mut settings = Settings {
+            center: 145e6,
+            correction_ppm: 20.0,
+            ..Default::default()
+        };
+        // The clock makes 145 MHz of it again.
+        assert_eq!(settings.tuner(), 144_997_100);
+        settings.correction_ppm = -20.0;
+        assert_eq!(settings.tuner(), 145_002_900);
+        settings.correction_ppm = 0.0;
+        assert_eq!(settings.tuner(), 145_000_000);
+        // The way in is chosen by what is received.
+        (settings.center, settings.correction_ppm) = (DIRECT_BELOW as f64, 100.0);
+        assert_eq!(settings.tuner(), DIRECT_BELOW);
+        (settings.center, settings.correction_ppm) = (DIRECT_BELOW as f64 - 1.0, -100.0);
+        assert_eq!(settings.tuner(), DIRECT_BELOW - 1);
     }
 
     #[test]

@@ -14,7 +14,7 @@ use gpui::{
     MouseMoveEvent, MouseUpEvent, Pixels, PlatformInput, Point, ScrollDelta, ScrollEvent,
     WeakEntity, Window, point, px,
 };
-use perfect_sdr_engine::{Recording, usb};
+use perfect_sdr_engine::{MAX_CORRECTION, Recording, usb};
 use perfect_sdr_logbook::{Card, Contact as Entry, new_id};
 use perfect_sdr_orbit::Location;
 use perfect_sdr_propagation::beacons::{self, FREQUENCIES};
@@ -102,7 +102,8 @@ pub const TOOLS: &[Tool] = &[
     tool(
         "radio",
         false,
-        "Connects, disconnects, starts or stops a radio, or changes its RF gain or the part of the band it shows.",
+        "Connects, disconnects, starts or stops a radio, or changes its RF gain, the correction of its frequency or the part of \
+         the band it shows.",
         &[
             (
                 "radio",
@@ -115,6 +116,17 @@ pub const TOOLS: &[Tool] = &[
                 "gain",
                 "number",
                 "0 to 100, 0 is automatic. Below 24 MHz an RTL-SDR only tells 0 from the rest",
+            ),
+            (
+                "correction_ppm",
+                "number",
+                "How much too fast its clock runs, -200 to 200. Higher moves the signals up",
+            ),
+            (
+                "calibrate_hz",
+                "number",
+                "Finds the correction: the real frequency of the signal the selected receiver is tuned to. For the radio of \
+                 that receiver only",
             ),
             (
                 "center_hz",
@@ -1421,6 +1433,25 @@ impl Station {
             return Ok(());
         }
         let device = self.connected(wanted)?;
+        let correction = (
+            given.number("correction_ppm")?,
+            given.number("calibrate_hz")?,
+        );
+        if correction != (None, None) && self.radio(device).is_some_and(Radio::is_sample) {
+            return Err("A sample radio needs no correction".into());
+        }
+        if let Some(ppm) = correction.0 {
+            if ppm.abs() > MAX_CORRECTION {
+                return Err("correction_ppm must be -200 to 200".into());
+            }
+            self.set_correction(device, ppm);
+        }
+        if let Some(known) = correction.1 {
+            if self.receiver().is_none_or(|r| r.device != device) {
+                return Err("The selected receiver is on another radio".into());
+            }
+            self.calibrate(known)?;
+        }
         match action.as_deref() {
             None => {}
             Some("disconnect") => {
@@ -1702,6 +1733,7 @@ impl Station {
                     "center_hz": r.center,
                     "span_hz": r.span,
                     "gain": r.gain,
+                    "correction_ppm": self.correction(r.device),
                     "heard_seconds_ago": r.seconds_ago().map(f64::round),
                     "range_hz": r.range().map(|(low, high)| [low, high]),
                 })
