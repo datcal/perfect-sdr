@@ -61,6 +61,14 @@ pub fn possible_center(hz: f64, sample_rate: f64) -> f64 {
     hz.round().clamp((sample_rate / 2.0).max(RANGE.0), RANGE.1)
 }
 
+/// Whether this frequency can be heard while the band around `center` is received. If not, tuning to it moves the band.
+pub fn is_received(hz: f64, center: f64, sample_rate: f64, mode: Mode) -> bool {
+    // Receivers have another way in for shortwave, so the band should not lie on the other side of the limit.
+    let shortwave = |hz: f64| hz < DIRECT_BELOW as f64;
+    (hz - center).abs() <= sample_rate * 0.46 - mode.bandwidth() / 2.0
+        && shortwave(hz) == shortwave(center)
+}
+
 /// Usual number of levels in a [`SpectrumFrame`].
 pub const SPECTRUM_BINS: usize = 4096;
 const SPECTRUM_FPS: f32 = 25.0;
@@ -136,11 +144,7 @@ impl Settings {
     fn tune(&mut self, frequency: f64) {
         self.frequency = frequency.round().clamp(RANGE.0, RANGE.1);
         let rate = self.sample_rate as f64;
-        let reach = self.sample_rate as f64 * 0.46 - self.mode.bandwidth() / 2.0;
-        // Receivers have another way in for shortwave, so the band should not lie on the other side of the limit.
-        let shortwave = |hz: f64| hz < DIRECT_BELOW as f64;
-        let here = shortwave(self.frequency);
-        if (self.frequency - self.center).abs() > reach || shortwave(self.center) != here {
+        if !is_received(self.frequency, self.center, rate, self.mode) {
             // Not in the middle, where the receiver has a spike of its own.
             // On the side that keeps more of the old band.
             let side = if self.frequency > self.center {
@@ -149,7 +153,7 @@ impl Settings {
                 0.25
             };
             self.center = self.frequency + rate * side;
-            if shortwave(self.center) != here {
+            if !is_received(self.frequency, self.center, rate, self.mode) {
                 self.center = self.frequency - rate * side;
             }
         }
@@ -1198,5 +1202,14 @@ mod tests {
         s.sample_rate = 2_400_000;
         s.tune(500_000.0);
         assert_eq!((s.frequency, s.center), (500_000.0, 1_200_000.0));
+    }
+
+    #[test]
+    fn knows_what_fits_into_the_band() {
+        let fits = |hz, mode| is_received(hz, 100e6, 2.4e6, mode);
+        assert!(fits(101.0e6, Mode::Wfm) && !fits(101.05e6, Mode::Wfm));
+        assert!(fits(101.05e6, Mode::Nfm) && !fits(98.8e6, Mode::Nfm));
+        // On the other side of the limit for shortwave.
+        assert!(!is_received(23.9e6, 24.1e6, 2.4e6, Mode::Am));
     }
 }

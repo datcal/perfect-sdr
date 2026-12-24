@@ -536,8 +536,9 @@ impl Station {
                 .child(close("disconnect").on_click(Self::act(cx, move |s| s.disconnect(device))))
             });
 
-        let look = self.look(radio, radio.center, radio.span, small);
+        let mut look = self.look(radio, radio.center, radio.span, small);
         let pointer = radio.scope.borrow().pointer;
+        look.aim = pointer.and_then(|p| self.aim(device, p));
         let cursor = match pointer {
             Some(p) if radio.scope.borrow().on_level_scale(p) => CursorStyle::ResizeUpDown,
             Some(p) if radio.scope.borrow().on_axis(p) => CursorStyle::ResizeUpDown,
@@ -622,7 +623,8 @@ impl Station {
                     .flex_1()
                     .min_h_0()
                     .child(spectrum)
-                    .children(self.measured(radio, cx)),
+                    .children(self.measured(radio, cx))
+                    .children(self.left_behind(device, cx)),
             )
             .when(receive && !bare && self.is_on("Navigator"), |d| {
                 d.child(self.navigator(radio, cx))
@@ -652,6 +654,7 @@ impl Station {
                 && self.sending_screen() == self.place()
                 && self.receiver().is_some_and(|r| r.device == device),
             marks: self.marks(device),
+            aim: None,
             names,
             unit: if radio.is_sample() { "dBm" } else { "dB" },
             band_plan: self.is_on("Band plan") && !small,
@@ -727,11 +730,57 @@ impl Station {
         )
     }
 
+    /// Says that the receiver is silent because the radio shows another part of the band, and leads back.
+    fn left_behind(&self, device: usize, cx: &mut Context<Self>) -> Option<Div> {
+        let rx = self.left(device)?;
+        let id = rx.id;
+        let index = self.receivers.iter().position(|r| r.id == id)?;
+        let place = mhz(rx.frequency);
+        Some(
+            row()
+                .absolute()
+                .bottom(px(10.0))
+                .left_0()
+                .w_full()
+                .justify_center()
+                .child(
+                    row()
+                        .id("left behind")
+                        .occlude()
+                        .max_w_full()
+                        .gap(px(12.0))
+                        .py(px(6.0))
+                        .pl(px(12.0))
+                        .pr(px(6.0))
+                        .bg(rgb(hue().popup))
+                        .border_1()
+                        .border_color(rgb(hue().accent))
+                        .whitespace_nowrap()
+                        .overflow_hidden()
+                        .child(div().min_w_0().truncate().child(format!(
+                            "Receiver {} stays on {place}. It is silent while the radio is here.",
+                            index + 1
+                        )))
+                        .child(
+                            button("come back", format!("Back to {place}"), true)
+                                .flex_none()
+                                .on_click(Self::act(cx, move |s| {
+                                    if let Some(i) = s.receivers.iter().position(|r| r.id == id) {
+                                        s.select(i);
+                                    }
+                                })),
+                        ),
+                ),
+        )
+    }
+
     /// A wider part of the band; the bright part is what the spectrum above shows.
     fn navigator(&self, radio: &Radio, cx: &mut Context<Self>) -> Stateful<Div> {
         let (device, center, span, color) = (radio.device, radio.center, radio.span, radio.color());
         let whole = span * AROUND;
-        if (radio.around.get() - center).abs() > whole * 0.44 {
+        // It would slip away under the pointer.
+        let held = self.drags_navigator(device);
+        if !held && (radio.around.get() - center).abs() > whole * 0.44 {
             radio.around.set(center);
         }
         let around = radio.around.get();
@@ -760,6 +809,25 @@ impl Station {
                         hue().text_dim
                     }))
                     .child(format!("{:.decimals$}", hz / 1e6))
+            });
+        // Where the receivers are, also those outside of the picture.
+        let marks = self
+            .marks(device)
+            .into_iter()
+            .filter(|m| (0.0..1.0).contains(&place(m.frequency)))
+            .map(|m| {
+                let bright = if m.selected {
+                    hue().text_strong
+                } else {
+                    hue().text_faint
+                };
+                div()
+                    .absolute()
+                    .top_0()
+                    .h_full()
+                    .left(relative(place(m.frequency)))
+                    .w(px(2.0))
+                    .bg(rgb(bright))
             });
         let places = self.places.clone();
         div()
@@ -805,6 +873,7 @@ impl Station {
                             .bg(rgb(color)),
                     ),
             )
+            .children(marks)
             .children(names)
             .on_mouse_down(
                 MouseButton::Left,

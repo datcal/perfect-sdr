@@ -734,7 +734,7 @@ const TEXTS: &[(&str, &str)] = &[
     ),
     (
         "Navigator",
-        "The bar below the waterfall shows a wider part of the band. Drag in it to move along the band.",
+        "The bar below the waterfall shows a wider part of the band. Drag in it to move along the band. The receivers, shown as lines, stay on their frequencies; one that the radio cannot receive any more is silent until you go back.",
     ),
     (
         "Waterfall",

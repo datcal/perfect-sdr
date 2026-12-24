@@ -303,14 +303,14 @@ There is no password: any program on this computer can connect while it is on, b
 | Action | How |
 |---|---|
 | Find any function, setting, band or memory | Ctrl+K (Cmd+K on a Mac), then type a part of its name. Also takes a frequency, or a value such as `volume 40` |
-| Tune | Click in the spectrum or waterfall |
+| Tune | Click in the spectrum or waterfall. The bright strip under the mouse shows how much would be heard |
 | Step to the next channel | Mouse wheel over the spectrum, or the arrow keys |
 | Listen to a signal you missed | Right mouse button on it in the waterfall, Listen from here |
 | Go back and ahead in time | Left and right arrow keys, or drag the seconds beside the waterfall; Shift and the mouse wheel; End for the present |
 | Enter a frequency | Type it in MHz, then Enter |
 | Change one digit | Mouse wheel over the digit, or click its upper or lower half |
 | Change the filter width | Drag an edge of the channel in the spectrum |
-| Move along the band | Drag the strip below the waterfall; the radio follows |
+| Move along the band | Drag the strip below the waterfall. The receiver keeps its frequency; further away than the radio receives at once it is silent, and a button leads back |
 | Make weak signals brighter or darker | Drag the color scale beside the waterfall |
 | Make a box larger or smaller | Drag the border between two boxes; double-click it for the usual size |
 | Divide spectrum and waterfall | Drag the frequency scale between them |

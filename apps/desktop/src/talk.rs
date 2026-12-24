@@ -4,8 +4,9 @@
 //! in `qo100.rs`. Sending is an example so far, and says so.
 
 use gpui::{
-    AnyElement, Context, CursorStyle, Div, MouseButton, MouseDownEvent, ScrollEvent, SharedString,
-    Stateful, TextAlign, canvas, div, prelude::*, px, relative, rgb,
+    AnyElement, Context, CursorStyle, Div, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels,
+    Point, ScrollEvent, SharedString, Stateful, TextAlign, canvas, div, prelude::*, px, relative,
+    rgb,
 };
 
 use crate::borders::{Border, Part};
@@ -132,6 +133,15 @@ impl Station {
         std::iter::once(whole).chain(goals).collect()
     }
 
+    /// The frequency to tune to at a position in the close-up.
+    fn near_at(&self, device: usize, position: Point<Pixels>, center: f64) -> Option<f64> {
+        let near = self.transponder.near.borrow();
+        let hz = near.frequency_at(position, center, NEAR)?.0;
+        let raster = self.receiver().map_or(100.0, |r| r.mode.raster());
+        let hz = hz - self.drift_at(device, hz);
+        Some((hz / raster).round() * raster)
+    }
+
     /// Spectrum and waterfall of a few stations around the receiver.
     pub fn close_up(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         let title = head()
@@ -151,6 +161,11 @@ impl Station {
         let (low, high) = rx.edges();
         let center = rx.received() + (low + high) / 2.0;
         let mut look = self.look(radio, center, NEAR, true);
+        let pointer = self.transponder.near.borrow().pointer;
+        look.aim = pointer
+            .and_then(|p| self.near_at(rx.device, p, center))
+            .filter(|_| !self.is_on("Frequency lock"))
+            .and_then(|hz| self.aim_at(rx.device, hz));
         look.persistence = false;
         look.relief = false;
         if let Some(air) = &mut look.air {
@@ -159,6 +174,7 @@ impl Station {
         }
         let here = At::On(self.place());
         let (scope, device) = (self.transponder.near.clone(), radio.device);
+        let hovered = scope.clone();
         let picture = canvas(
             |_, _, _| {},
             move |bounds, (), window, cx| scope.borrow_mut().paint(bounds, &look, window, cx),
@@ -174,16 +190,22 @@ impl Station {
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(move |this, event: &MouseDownEvent, _, cx| {
-                        let near = this.transponder.near.clone();
-                        let hz = near.borrow().frequency_at(event.position, center, NEAR);
-                        let raster = this.receiver().map_or(100.0, |r| r.mode.raster());
-                        if let Some((hz, _)) = hz {
-                            let hz = hz - this.drift_at(device, hz);
-                            this.tune_radio(device, (hz / raster).round() * raster);
+                        if let Some(hz) = this.near_at(device, event.position, center) {
+                            this.tune_radio(device, hz);
                         }
                         cx.notify();
                     }),
                 )
+                .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, cx| {
+                    this.transponder.near.borrow_mut().pointer = Some(event.position);
+                    cx.notify();
+                }))
+                .on_hover(move |inside, window, _| {
+                    if !inside {
+                        hovered.borrow_mut().pointer = None;
+                        window.refresh();
+                    }
+                })
                 .on_scroll(cx.listener(move |this, event: &ScrollEvent, _, cx| {
                     let steps = this.scroll_steps(&event.delta);
                     if steps != 0.0 {

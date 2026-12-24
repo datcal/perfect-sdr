@@ -119,7 +119,9 @@ pub const TOOLS: &[Tool] = &[
                 "center_hz",
                 "number",
                 "Middle of the shown part of the band. If it is outside of what the radio receives now, the radio moves \
-                 there and takes its receivers along",
+                 there. Its receivers keep their frequencies; the one that is heard is silent if it does not fit into \
+                 the new band (left_behind in state) until it is tuned or selected or the band is back. While its sound \
+                 is recorded, the radio stays near it",
             ),
             ("span_hz", "number", "Width of the shown part of the band"),
         ],
@@ -1702,6 +1704,7 @@ impl Station {
                     "selected": i == self.selected(),
                     "screens": self.screens_of(i),
                     "heard": self.is_audible(r),
+                    "left_behind": self.left(r.device).is_some_and(|l| l.id == r.id),
                     "radio": r.device,
                     "frequency_hz": r.frequency,
                     "doppler_hz": r.shift,

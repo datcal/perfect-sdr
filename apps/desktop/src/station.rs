@@ -17,7 +17,8 @@ use gpui::{
 };
 use perfect_sdr_engine::{
     Agc, AudioOutput, Connection, Ear, Engine, Format, Gain, Mode as Demodulation, Notch,
-    Processing, RANGE, Recorded, Settings, Side, Status, Window as Shape, possible_center, usb,
+    Processing, RANGE, Recorded, Settings, Side, Status, Window as Shape, is_received,
+    possible_center, usb,
 };
 use perfect_sdr_orbit::Location;
 
@@ -35,7 +36,7 @@ use crate::records::{Ask, Contact, FileWish, Memory, Records};
 use crate::rewind;
 use crate::sample;
 use crate::scan::Scan;
-use crate::scope::{Mark, Palette, ROW_TIME, Scope};
+use crate::scope::{Aim, Mark, Palette, ROW_TIME, Scope};
 use crate::search::Search;
 use crate::sync::{self, Sync};
 use crate::themes::{self, Signal, theme};
@@ -223,6 +224,9 @@ pub struct Radio {
     pub running: bool,
     /// Jumps from one frequency to the next to find signals, see `scan.rs`. Its picture stands still then.
     pub searching: bool,
+    /// The receiver whose frequency was left to look at another part of the band. It is silent until the band is back, or
+    /// until it is tuned or selected.
+    pub left: Option<u64>,
     /// Whether it has received anything since it was opened.
     pub worked: bool,
     /// 0 to 100, 0 is automatic.
@@ -406,12 +410,17 @@ impl Receiver {
 
     /// Edges of the channel relative to the frequency, in Hz.
     pub fn edges(&self) -> (f64, f64) {
-        let width = self.width * 1e3;
-        match self.mode {
-            Mode::Usb => (0.0, width),
-            Mode::Lsb => (-width, 0.0),
-            _ => (-width / 2.0, width / 2.0),
-        }
+        edges_of(self.mode, self.width)
+    }
+}
+
+/// Edges of a channel with this width in kHz relative to its frequency, in Hz.
+pub fn edges_of(mode: Mode, width: f64) -> (f64, f64) {
+    let width = width * 1e3;
+    match mode {
+        Mode::Usb => (0.0, width),
+        Mode::Lsb => (-width, 0.0),
+        _ => (-width / 2.0, width / 2.0),
     }
 }
 
@@ -735,7 +744,8 @@ enum Drag {
     Edge(usize),
     /// The level scale of this device, from this height and with this floor.
     Level(usize, Pixels, f32),
-    Navigator(usize),
+    /// The strip below the waterfall of this device, held so many Hz beside the middle of the picture.
+    Navigator(usize, f64),
     Border(Pull),
     /// The border between spectrum and waterfall of this device.
     Axis(usize),
@@ -1025,6 +1035,12 @@ impl Station {
             }
         }
         self.follow_past();
+        for index in 0..self.radios.len() {
+            // Another receiver is heard now, or none.
+            if self.left(self.radios[index].device).is_none() {
+                self.radios[index].left = None;
+            }
+        }
         for index in 0..self.receivers.len() {
             let now = self.fraction(self.level(&self.receivers[index]));
             let rx = &mut self.receivers[index];
@@ -1295,6 +1311,13 @@ impl Station {
         // A radio that jumps around has nothing to record. On a signal it stays there.
         if let Some(device) = self.current().map(|r| r.device) {
             self.leave_scan_for(device, "because its radio is recorded");
+            // The sound of the receiver is only there with its band.
+            if index == 0 && self.left(device).is_some() {
+                if let Some(radio) = self.radio_mut(device) {
+                    radio.left = None;
+                }
+                self.sync();
+            }
         }
         let folder = self.recordings_folder();
         let format = match self.option("Audio format") {
@@ -1752,7 +1775,8 @@ impl Station {
                 _ => engine.set_sample_rate(2_400_000, true),
             }
             // While it scans, `scan.rs` moves it.
-            if !radio.searching {
+            let left = radio.left == Some(rx.id);
+            if !radio.searching && !left {
                 engine.set_frequency(rx.received());
             }
             engine.set_analysis(
@@ -1768,7 +1792,7 @@ impl Station {
                 },
             );
             let away = radio.searching || self.scan.is_quiet(radio.device);
-            let quiet = self.silent || rx.muted || away;
+            let quiet = self.silent || rx.muted || away || left;
             engine.set_volume(if quiet { 0.0 } else { rx.volume / 100.0 });
             if let Some(side) = side {
                 side.set([Ear::Both, Ear::Left, Ear::Right][rx.output]);
@@ -1880,6 +1904,7 @@ impl Station {
             around: Cell::new(frequency),
             running: true,
             searching: false,
+            left: None,
             worked: false,
             gain: match DEVICES[device].sample {
                 Some(_) => 58.0,
@@ -2011,6 +2036,7 @@ impl Station {
     pub fn select(&mut self, index: usize) {
         self.choose_receiver(index);
         self.play_selected();
+        self.come_back();
         self.entry.clear();
         self.sync();
     }
@@ -2092,6 +2118,7 @@ impl Station {
             // The radio has to move, and it follows what is heard.
             self.receivers[index].played = next_number();
         }
+        self.come_back();
         if let Some(radio) = self.radio_mut(device)
             && (frequency - radio.center).abs() > radio.span * 0.48
         {
@@ -2337,24 +2364,90 @@ impl Station {
         Some((hz / raster).round() * raster)
     }
 
-    /// Shows another part of the band. A real radio moves there, and its receiver comes along.
-    fn move_center(&mut self, device: usize, position: Point<Pixels>) {
-        let place = self.places.borrow().get(&Place::Navigator(device)).copied();
-        let (Some(place), Some(radio)) = (place, self.radio(device)) else {
+    /// What a click here would listen to.
+    pub fn aim(&self, device: usize, position: Point<Pixels>) -> Option<Aim> {
+        let radio = self.radio(device)?;
+        let scope = radio.scope.borrow();
+        let elsewhere = scope.on_axis(position) || scope.on_level_scale(position);
+        let held = self.dragging.is_some() || self.on_edge(device, position);
+        if elsewhere || held || self.is_on("Frequency lock") {
+            return None;
+        }
+        self.aim_at(device, self.frequency_at(device, position)?)
+    }
+
+    /// The channel that would be heard after tuning this radio to a frequency.
+    pub fn aim_at(&self, device: usize, frequency: f64) -> Option<Aim> {
+        let on = |r: &&Receiver| r.device == device;
+        // The same one that `tune_radio` takes.
+        let rx = self.receiver().filter(on);
+        let rx = rx.or_else(|| self.receivers.iter().find(on));
+        let edges = match rx {
+            Some(rx) => rx.edges(),
+            None if self.receivers.len() < MAX_RECEIVERS => {
+                Receiver::new(device, frequency, Mode::Nfm, 0.0).edges()
+            }
+            None => return None,
+        };
+        let shift = match self.drift_at(device, frequency) {
+            0.0 => rx.map_or(0.0, |r| r.shift),
+            drift => drift,
+        };
+        Some(Aim {
+            frequency: frequency + shift,
+            edges,
+        })
+    }
+
+    /// The receiver of this radio that is silent because another part of the band is shown.
+    pub fn left(&self, device: usize) -> Option<&Receiver> {
+        let left = self.radio(device)?.left?;
+        self.audible(device).filter(|r| r.id == left)
+    }
+
+    /// The radio goes back to the selected receiver, if it was left.
+    fn come_back(&mut self) {
+        let Some((id, device)) = self.receiver().map(|r| (r.id, r.device)) else {
             return;
         };
+        if let Some(radio) = self.radio_mut(device).filter(|r| r.left == Some(id)) {
+            radio.left = None;
+        }
+    }
+
+    /// Whether the strip below the waterfall of this device is being dragged.
+    pub fn drags_navigator(&self, device: usize) -> bool {
+        matches!(self.dragging, Some(Drag::Navigator(d, _)) if d == device)
+    }
+
+    fn navigator_at(&self, device: usize, position: Point<Pixels>) -> Option<f64> {
+        let place = self
+            .places
+            .borrow()
+            .get(&Place::Navigator(device))
+            .copied()?;
+        let radio = self.radio(device)?;
         let part = f64::from(
             f32::from(position.x - place.origin.x) / f32::from(place.size.width).max(1.0),
         )
         .clamp(0.0, 1.0);
-        let center = radio.around.get() + (part - 0.5) * radio.span * AROUND;
-        // Every move interrupts the reception for a moment, so not for each pixel.
-        let least = radio.rate() / 50.0;
-        self.show_center(device, (center / 5e3).round() * 5e3, least);
+        Some(radio.around.get() + (part - 0.5) * radio.span * AROUND)
     }
 
-    /// Shows the band around this frequency. If a real radio has to move for it by at least so many Hz, its receivers
-    /// come along; else the picture stays inside of what it receives.
+    /// Shows another part of the band. A real radio moves there, its receivers stay on their frequencies.
+    fn move_center(&mut self, device: usize, position: Point<Pixels>, beside: f64) {
+        let (Some(hz), Some(radio)) = (self.navigator_at(device, position), self.radio(device))
+        else {
+            return;
+        };
+        // Every move interrupts the reception for a moment, so not for each pixel.
+        let least = radio.rate() / 50.0;
+        self.show_center(device, ((hz - beside) / 5e3).round() * 5e3, least);
+    }
+
+    /// Shows the band around this frequency. A real radio moves if it has to, by at least so many Hz; else the picture
+    /// stays inside of what it receives. Its receivers keep their frequencies. If the one that is heard does not fit into
+    /// the new band, it is silent until the band is back. While its sound is recorded, the band stays around it.
     pub fn show_center(&mut self, device: usize, center: f64, least: f64) {
         let locked = self.is_on("Center lock");
         if self.radio(device).is_none() {
@@ -2365,6 +2458,8 @@ impl Station {
             return;
         }
         self.leave_scan(device);
+        let recorded = self.recording[0] == Some(device);
+        let heard = self.audible(device).map(|r| (r.id, r.received(), r.mode));
         let Some(radio) = self.radio_mut(device) else {
             return;
         };
@@ -2376,31 +2471,55 @@ impl Station {
         };
         let room = ((rate - span) / 2.0).max(0.0);
         let band = status.settings.center;
-        let (lowest, highest) = status.receiver.as_ref().map_or(RANGE, |r| r.range);
-        let new = band
-            .clamp(center - room, center + room)
-            .clamp(lowest, highest);
-        let new = possible_center(new, rate);
-        if (new - band).abs() < least {
-            radio.fit();
-            return;
-        }
-        engine.set_center(new);
-        for rx in self.receivers.iter_mut().filter(|r| r.device == device) {
-            let reach = rate * 0.44 - rx.mode.width() * 500.0;
-            let near = rx.frequency.clamp(new - reach, new + reach);
-            if near != rx.frequency {
-                // A round frequency, on the inner side.
-                let (steps, inner) = (near / 1e5, near > new);
-                rx.frequency = if inner { steps.floor() } else { steps.ceil() } * 1e5;
+        let limits = status.receiver.as_ref().map_or(RANGE, |r| r.range);
+        let fits = |new: f64| heard.is_none_or(|h| is_received(h.1, new, rate, h.2.demodulation()));
+        let reach = heard.map(|h| (h.1, rate * 0.46 - h.2.demodulation().bandwidth() / 2.0));
+        let possible = |hz: f64| possible_center(hz.clamp(limits.0, limits.1), rate);
+        let new = possible(band_for((center - room, center + room), band, reach));
+        let mut stopped = false;
+        let new = match (recorded && !fits(new), reach) {
+            (true, Some((hz, reach))) => {
+                stopped = true;
+                // One Hz less, because it is rounded.
+                let near = possible(new.clamp(hz - reach + 1.0, hz + reach - 1.0));
+                if fits(near) { near } else { band }
             }
+            _ => new,
+        };
+        let left = heard.filter(|_| !fits(new)).map(|h| h.0);
+        if (new - band).abs() < least && left == radio.left {
+            radio.fit();
+        } else {
+            engine.set_center(new);
+            if left.is_some() {
+                // The engine always listens somewhere; there it does not move the band when something is changed.
+                engine.set_frequency(new);
+            }
+            radio.left = left;
+            if stopped {
+                radio.center = center.clamp(new - room, new + room);
+            }
+            self.sync();
         }
-        self.sync();
+        if stopped {
+            let words = "The sound is recorded, so the radio stays near its receiver";
+            self.notice = Some((words.into(), self.ticks));
+        }
     }
 
+    /// Takes hold of the bright part of the strip, or brings it to the pointer.
     pub fn grab_navigator(&mut self, device: usize, position: Point<Pixels>) {
-        self.dragging = Some(Drag::Navigator(device));
-        self.move_center(device, position);
+        let (Some(hz), Some(radio)) = (self.navigator_at(device, position), self.radio(device))
+        else {
+            return;
+        };
+        let beside = hz - radio.center;
+        if beside.abs() <= radio.span / 2.0 {
+            self.dragging = Some(Drag::Navigator(device, beside));
+        } else {
+            self.dragging = Some(Drag::Navigator(device, 0.0));
+            self.move_center(device, position, 0.0);
+        }
     }
 
     pub fn press(&mut self, device: usize, position: Point<Pixels>, clicks: usize) {
@@ -2467,7 +2586,7 @@ impl Station {
                     (floor + moved * 0.55).round().clamp(0.0, 100.0),
                 );
             }
-            Drag::Navigator(device) => self.move_center(device, event.position),
+            Drag::Navigator(device, beside) => self.move_center(device, event.position, beside),
             Drag::Time(device, from, time) => self.drag_time(device, time, event.position.y - from),
             Drag::Border(pull) => self.move_border(pull, event.position),
             Drag::Axis(device) => {
@@ -2751,9 +2870,34 @@ fn next_to_hear(receivers: &[Hearing]) -> Option<usize> {
     receivers.iter().position(|r| r.waiting && r.worked)
 }
 
+/// Where the middle of the received band goes to contain all middles from `part.0` to `part.1`: as near as possible to
+/// where it is, but so that a receiver at `heard.0` with this reach stays in it, if there is such a place.
+fn band_for(part: (f64, f64), band: f64, heard: Option<(f64, f64)>) -> f64 {
+    let keeps = heard
+        .map(|(hz, reach)| (part.0.max(hz - reach), part.1.min(hz + reach)))
+        .filter(|(low, high)| low <= high);
+    let (low, high) = keeps.unwrap_or(part);
+    band.clamp(low, high)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_band_keeps_the_receiver_if_it_can() {
+        let heard = Some((100.0, 10.0));
+        // It fits already.
+        assert_eq!(band_for((95.0, 105.0), 98.0, heard), 98.0);
+        // Only as far as needed.
+        assert_eq!(band_for((104.0, 114.0), 98.0, heard), 104.0);
+        // Coming back, it does not stop where the receiver is still silent.
+        assert_eq!(band_for((105.0, 125.0), 120.0, heard), 110.0);
+        // Too far away.
+        assert_eq!(band_for((130.0, 140.0), 98.0, heard), 130.0);
+        assert_eq!(band_for((130.0, 140.0), 135.0, heard), 135.0);
+        assert_eq!(band_for((130.0, 140.0), 98.0, None), 130.0);
+    }
 
     #[test]
     fn a_radio_that_works_gets_the_sound() {

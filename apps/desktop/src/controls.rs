@@ -165,6 +165,8 @@ impl Station {
             }));
 
         let (strength, snr) = match level {
+            // The radio is on, but somewhere else.
+            None if radio.running => ("Not received now".to_string(), String::new()),
             None => ("Stopped".to_string(), String::new()),
             Some((db, above)) if above > 3.0 => {
                 (format!("{db:.0} {unit}"), format!("SNR {above:.0} dB"))

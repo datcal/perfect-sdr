@@ -194,6 +194,14 @@ pub struct Mark {
     pub selected: bool,
 }
 
+/// The channel that a click would tune to, as drawn under the mouse pointer.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Aim {
+    pub frequency: f64,
+    /// Edges of the channel relative to the frequency, in Hz.
+    pub edges: (f64, f64),
+}
+
 /// A part of a band: from and to in kHz, use, and whether it is a part inside a wider one.
 type Part = (f64, f64, &'static str, bool);
 
@@ -232,6 +240,7 @@ pub struct Look {
     pub peak_hold: bool,
     pub transmitting: bool,
     pub marks: Vec<Mark>,
+    pub aim: Option<Aim>,
     pub names: Vec<(f64, SharedString)>,
     /// Unit behind the level at the mouse pointer.
     pub unit: &'static str,
@@ -853,7 +862,7 @@ impl Scope {
         // Channels of the receivers, behind the curve.
         let visible = |x: f32| (GUTTER..=right).contains(&x);
         for mark in &look.marks {
-            let (from, to) = channel(mark, &x_of, right);
+            let (from, to) = channel(mark.frequency, mark.edges, &x_of, right);
             if to > from {
                 let color = match (mark.selected, look.transmitting) {
                     (true, true) => clear(hue().transmit, 0x66),
@@ -1205,7 +1214,7 @@ impl Scope {
                 _ => hue().text_faint,
             };
             pen.rect(x, 0.0, 1.0, spectrum, rgb(color));
-            let (from, to) = channel(mark, &x_of, right);
+            let (from, to) = channel(mark.frequency, mark.edges, &x_of, right);
             if to - from > 5.0 {
                 for edge in [from, to] {
                     pen.rect(edge.round(), 0.0, 1.0, spectrum, clear(color, 0x8c));
@@ -1245,6 +1254,18 @@ impl Scope {
         if let Some(pointer) = self.pointer {
             let (x, y) = (f32::from(pointer.x) - left, f32::from(pointer.y) - top);
             if visible(x) && (0.0..h).contains(&y) {
+                if let Some(aim) = look.aim {
+                    let (from, to) = channel(aim.frequency, aim.edges, &x_of, right);
+                    // In the 3D view the waterfall has other places for the frequencies.
+                    let deep = if look.relief { spectrum } else { h };
+                    let light = |opacity| clear(hue().text_strong, opacity);
+                    if to > from {
+                        pen.rect(from, 0.0, to - from, deep, light(0x24));
+                        for edge in [from, to - 1.0] {
+                            pen.rect(edge.round(), 0.0, 1.0, deep, light(0xb0));
+                        }
+                    }
+                }
                 pen.rect(x.round(), 0.0, 1.0, h, rgb(hue().mark));
                 let hz = self
                     .frequency_at(pointer, look.center, look.span)
@@ -1605,11 +1626,13 @@ fn trace_image(
 }
 
 /// Left and right edge of a channel on the screen, cut to the display.
-fn channel(mark: &Mark, x_of: &impl Fn(f64) -> f32, right: f32) -> (f32, f32) {
-    let (from, to) = (
-        x_of(mark.frequency + mark.edges.0),
-        x_of(mark.frequency + mark.edges.1),
-    );
+fn channel(
+    frequency: f64,
+    edges: (f64, f64),
+    x_of: &impl Fn(f64) -> f32,
+    right: f32,
+) -> (f32, f32) {
+    let (from, to) = (x_of(frequency + edges.0), x_of(frequency + edges.1));
     let missing = ((3.0 - (to - from)) / 2.0).max(0.0);
     ((from - missing).max(GUTTER), (to + missing).min(right))
 }

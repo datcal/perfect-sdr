@@ -24,7 +24,7 @@ use crate::borders::{Border, Part};
 use crate::panels::GROUPS;
 use crate::ribbon::{Action::*, Entry};
 use crate::sample;
-use crate::scope::{GUTTER, LEVELS, Look, Scope};
+use crate::scope::{Aim, GUTTER, LEVELS, Look, Scope};
 use crate::screen::mhz;
 use crate::search::Kind;
 use crate::station::*;
@@ -507,6 +507,9 @@ impl Station {
         let radio = self.current().ok_or("There is no radio to scan with")?;
         let (place, index) = (radio.center, self.selected());
         self.play_selected();
+        if let Some(radio) = self.radio_mut(device) {
+            radio.left = None;
+        }
         let rx = &self.receivers[index];
         self.scan.run = Some(Run {
             plan,
@@ -1032,6 +1035,7 @@ impl Station {
                 (Some(device), None) => self.marks(device),
                 _ => Vec::new(),
             },
+            aim: self.aim_in_panorama(),
             names: names.unwrap_or_default(),
             unit: "dB",
             band_plan: self.is_on("Band plan"),
@@ -1138,8 +1142,8 @@ impl Station {
         area.child(spectrum)
     }
 
-    /// Listens to the channel at this place of the panorama.
-    fn pick(&mut self, hz: f64) {
+    /// The channel at this place of the panorama.
+    fn channel_near(&self, hz: f64) -> f64 {
         let step = self.option(STEP);
         let step = STEPS.iter().find(|s| s.0 == step).map_or(12.5e3, |s| s.1);
         let first = number(self.text(FROM)).map_or(0.0, |mhz| mhz * 1e6);
@@ -1150,7 +1154,24 @@ impl Station {
             .filter(|f| (f - hz).abs() < near.max(self.scan.view.1 / 200.0))
             .min_by(|a, b| (a - hz).abs().total_cmp(&(b - hz).abs()));
         let channel = first + ((hz - first) / step).round() * step;
-        self.hear(signal.unwrap_or(channel).round());
+        signal.unwrap_or(channel).round()
+    }
+
+    /// Listens to the channel at this place of the panorama.
+    fn pick(&mut self, hz: f64) {
+        self.hear(self.channel_near(hz));
+    }
+
+    /// What a click on the panorama would listen to.
+    fn aim_in_panorama(&self) -> Option<Aim> {
+        let (scope, (center, span)) = (self.scan.scope.borrow(), self.scan.view);
+        let position = scope.pointer.filter(|_| self.scan.grabbed.is_none())?;
+        let frequency = self.channel_near(scope.frequency_at(position, center, span)?.0);
+        let mode = self.mode_at(frequency);
+        Some(Aim {
+            frequency,
+            edges: edges_of(mode, mode.width()),
+        })
     }
 
     /// Ends the scan and tunes its radio to a frequency.
