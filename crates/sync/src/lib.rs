@@ -31,6 +31,10 @@ pub trait Remote: Send {
     fn list(&mut self, folders: &[&str]) -> Result<BTreeMap<String, String>, String>;
     fn read(&mut self, name: &str) -> Result<Vec<u8>, String>;
     fn write(&mut self, name: &str, content: &[u8]) -> Result<(), String>;
+    /// Whether a file that is not in the list is not there for certain.
+    fn lists_all(&self) -> bool {
+        true
+    }
     /// What is wrong although files can be copied.
     fn problem(&self) -> Option<String> {
         None
@@ -169,7 +173,7 @@ impl Copier {
             let wanted = if own {
                 !missing(&theirs, &ours).is_empty()
             } else {
-                mark.is_none() && lines(&ours).next().is_some()
+                mark.is_none() && remote.lists_all() && lines(&ours).next().is_some()
             };
             if wanted {
                 let mut whole = missing(&[], &ours);

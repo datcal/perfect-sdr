@@ -19,6 +19,8 @@ pub struct Folder {
     folder: PathBuf,
     /// The files that are there for certain, also if the system does not list them.
     known: BTreeSet<String>,
+    /// Every name that was ever in the list. It can be read half written or not at all, and must not become shorter then.
+    told: BTreeSet<String>,
     /// Whether the system did not list a file that is there.
     pub(crate) blind: bool,
     #[cfg(test)]
@@ -32,6 +34,7 @@ impl Folder {
             outside: outside.into(),
             folder: outside.join("Perfect SDR"),
             known: BTreeSet::new(),
+            told: BTreeSet::new(),
             blind: false,
             #[cfg(test)]
             lists_nothing: false,
@@ -40,7 +43,7 @@ impl Folder {
 
     /// The names in the list. They come from outside, and a network drive can show a file half written.
     fn listed_names(&self) -> BTreeSet<String> {
-        let text = std::fs::read(self.folder.join(NAMES)).unwrap_or_default();
+        let text = read_whole(&self.folder.join(NAMES)).unwrap_or_default();
         let text = String::from_utf8_lossy(&text);
         let fits = |name: &&str| {
             name.split_once('/').is_some_and(|(folder, file)| {
@@ -53,10 +56,11 @@ impl Folder {
     }
 
     /// Tells the other devices the names of the files. Nothing is lost if two do it at once: the next round adds the rest.
-    fn tell_names(&self) {
+    fn tell_names(&mut self) {
         let before = self.listed_names();
+        self.told.extend(before.iter().chain(&self.known).cloned());
         if !self.known.is_subset(&before) {
-            let all: Vec<&str> = before.union(&self.known).map(String::as_str).collect();
+            let all: Vec<&str> = self.told.iter().map(String::as_str).collect();
             // Without this file everything works as well, except on the devices that need it.
             let _ = write_safely(&self.folder.join(NAMES), (all.join("\n") + "\n").as_bytes());
         }
@@ -98,16 +102,28 @@ impl Remote for Folder {
         }
         self.known.extend(files.keys().cloned());
         self.blind = false;
-        for name in self.listed_names().union(&self.known) {
-            let wanted = name.split_once('/').is_some_and(|n| folders.contains(&n.0));
-            if !wanted || files.contains_key(name) {
+        self.told.extend(self.listed_names());
+        // A device that has one file can have the others too. The versions up to 0.12.0 do not tell the names of theirs.
+        let devices: BTreeSet<&str> = self
+            .told
+            .union(&self.known)
+            .filter_map(|n| Some(n.split_once('/')?.1))
+            .collect();
+        let names = folders
+            .iter()
+            .flat_map(|folder| devices.iter().map(move |file| format!("{folder}/{file}")));
+        for name in names {
+            if files.contains_key(&name) {
                 continue;
             }
-            let path = self.folder.join(name);
+            let path = self.folder.join(&name);
+            if cfg!(target_os = "ios") && !self.known.contains(&name) {
+                look_again(&path);
+            }
             match std::fs::metadata(&path) {
                 Ok(data) => {
                     self.blind = true;
-                    files.insert(name.clone(), (data.len(), data.modified().ok()));
+                    files.insert(name, (data.len(), data.modified().ok()));
                 }
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
                 Err(e) => return Err(format!("{}: {e}", path.display())),
@@ -123,7 +139,7 @@ impl Remote for Folder {
 
     fn read(&mut self, name: &str) -> Result<Vec<u8>, String> {
         let path = self.folder.join(name);
-        std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))
+        read_whole(&path).map_err(|e| format!("{}: {e}", path.display()))
     }
 
     fn write(&mut self, name: &str, content: &[u8]) -> Result<(), String> {
@@ -135,6 +151,12 @@ impl Remote for Folder {
         self.known.insert(name.into());
         self.tell_names();
         Ok(())
+    }
+
+    /// On a network drive an iPad misses files for a while after another device has replaced them. When it then wrote its
+    /// copy of such a file, the file on the drive was deleted.
+    fn lists_all(&self) -> bool {
+        !self.blind && !cfg!(target_os = "ios")
     }
 
     fn problem(&self) -> Option<String> {
@@ -149,5 +171,38 @@ impl Remote for Folder {
             "This device cannot list the files on that drive. Update Perfect SDR on your other devices and let one of them sync, then theirs are found"
                 .into()
         })
+    }
+}
+
+/// Reads a file to its end. If another device made a file on a network drive longer, iPadOS knows the new length and yet
+/// ends at the old one, until the length is set.
+fn read_whole(path: &Path) -> std::io::Result<Vec<u8>> {
+    let content = std::fs::read(path)?;
+    if !cfg!(target_os = "ios") {
+        return Ok(content);
+    }
+    let length = std::fs::metadata(path)?.len();
+    if content.len() as u64 >= length {
+        return Ok(content);
+    }
+    // The length that it has. Should the file grow right now, its device sends the lost lines again.
+    let file = std::fs::OpenOptions::new().write(true).open(path)?;
+    file.set_len(length)?;
+    drop(file);
+    let content = std::fs::read(path)?;
+    if (content.len() as u64) < length {
+        return Err(std::io::Error::other("only a part of the file can be read"));
+    }
+    Ok(content)
+}
+
+/// iPadOS keeps in mind that a file on a network drive was not there, until something changes in the folder.
+fn look_again(path: &Path) {
+    let Some(folder) = path.parent() else { return };
+    if std::fs::metadata(path).is_err() && folder.is_dir() {
+        let mark = folder.join(format!(".look-{}", std::process::id()));
+        // If this is refused, the file is found later.
+        let _ = std::fs::write(&mark, b"");
+        let _ = std::fs::remove_file(&mark);
     }
 }
