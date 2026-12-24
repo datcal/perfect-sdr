@@ -12,11 +12,17 @@ use crate::scope::Palette;
 /// How many radios on the network are remembered.
 pub const RADIOS: usize = 4;
 
-/// A radio on the network and what was last heard on it.
+/// Frequencies outside of this are damage, in Hz. What a radio can receive is up to the radio.
+const LOWEST: f64 = 100e3;
+const HIGHEST: f64 = 6e9;
+
+/// A radio on USB or on the network and what was last heard on it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Remembered {
     /// `host:port`, empty if there is none.
     pub address: String,
+    /// Connect it at the next start.
+    pub connected: bool,
     pub frequency: f64,
     pub mode: Mode,
     /// 0 to 100.
@@ -29,12 +35,72 @@ pub struct Remembered {
     pub output: usize,
     /// Width of the filter in kHz, 0 is the usual one of the mode.
     pub width: f64,
+    /// Width of the part of the band that is shown, in Hz; 0 is all of it.
+    pub span: f64,
+}
+
+/// A receiver that was open. The `receiver` lines keep their order.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Heard {
+    /// Position of its radio in [`Config::radios`].
+    pub radio: usize,
+    pub frequency: f64,
+    pub mode: Mode,
+    /// In kHz.
+    pub width: f64,
+    pub volume: f32,
+    pub squelch: f32,
+    pub output: usize,
+    pub muted: bool,
+    pub selected: bool,
+}
+
+impl Heard {
+    fn parse(text: &str) -> Option<Self> {
+        let words: Vec<&str> = text.split_whitespace().collect();
+        let number = |i: usize, least: f64, most: f64| {
+            let n = words.get(i)?.parse::<f64>().ok()?;
+            (least..=most).contains(&n).then_some(n)
+        };
+        Some(Self {
+            radio: number(0, 1.0, RADIOS as f64)? as usize - 1,
+            frequency: number(1, LOWEST, HIGHEST)?,
+            mode: Mode::ALL
+                .into_iter()
+                .find(|m| Some(&m.label()) == words.get(2))?,
+            width: number(3, 0.0, 1000.0)?,
+            volume: number(4, 0.0, 100.0)? as f32,
+            squelch: number(5, 0.0, 100.0)? as f32,
+            output: number(6, 0.0, 2.0)? as usize,
+            muted: words[7..].contains(&"muted"),
+            selected: words[7..].contains(&"selected"),
+        })
+    }
+}
+
+impl std::fmt::Display for Heard {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        write!(
+            f,
+            "{} {} {} {} {} {} {}",
+            self.radio + 1,
+            self.frequency,
+            self.mode.label(),
+            self.width,
+            self.volume,
+            self.squelch,
+            self.output
+        )?;
+        f.write_str(if self.muted { " muted" } else { "" })?;
+        f.write_str(if self.selected { " selected" } else { "" })
+    }
 }
 
 impl Default for Remembered {
     fn default() -> Self {
         Self {
             address: String::new(),
+            connected: false,
             frequency: 100e6,
             mode: Mode::Wfm,
             volume: 60.0,
@@ -42,6 +108,7 @@ impl Default for Remembered {
             squelch: 0.0,
             output: 0,
             width: 0.0,
+            span: 0.0,
         }
     }
 }
@@ -76,12 +143,25 @@ impl Place {
     }
 }
 
+impl std::fmt::Display for Place {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        let state = if self.full { "full" } else { "normal" };
+        write!(
+            f,
+            "{} {} {} {} {state} {}",
+            self.x, self.y, self.width, self.height, self.monitor
+        )
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Config {
     /// Names the files that this computer writes, see `docs/storage.md`.
     pub device: String,
     /// `radio.NUMBER.NAME` in the file, the first one without `radio.1.`.
     pub radios: [Remembered; RADIOS],
+    /// The receivers of these radios; one `receiver` line in the file for each.
+    pub receivers: Vec<Heard>,
     pub palette: Palette,
     pub peak_hold: bool,
     pub names: bool,
@@ -96,6 +176,8 @@ pub struct Config {
     pub set: BTreeMap<String, String>,
     /// The parts that have a window of their own; `window.NAME` in the file.
     pub windows: BTreeMap<String, Place>,
+    /// The main window; `main_window` in the file.
+    pub main: Option<Place>,
 }
 
 impl Default for Config {
@@ -103,6 +185,7 @@ impl Default for Config {
         Self {
             device: String::new(),
             radios: Default::default(),
+            receivers: Vec::new(),
             palette: Palette::Theme,
             peak_hold: true,
             names: true,
@@ -112,6 +195,7 @@ impl Default for Config {
             view: BTreeMap::new(),
             set: BTreeMap::new(),
             windows: BTreeMap::new(),
+            main: None,
         }
     }
 }
@@ -209,16 +293,20 @@ fn format(c: &Config) -> String {
             format!("radio.{}.", i + 1)
         };
         text += &format!(
-            "{start}address = {}\n{start}frequency = {}\n{start}mode = {}\n{start}volume = {}\n",
+            "{start}address = {}\n{start}connected = {}\n{start}frequency = {}\n{start}mode = {}\n{start}volume = {}\n",
             line(&r.address),
+            r.connected,
             r.frequency,
             r.mode.label(),
             r.volume
         );
         text += &format!(
-            "{start}gain = {}\n{start}squelch = {}\n{start}output = {}\n{start}width = {}\n",
-            r.gain, r.squelch, r.output, r.width
+            "{start}gain = {}\n{start}squelch = {}\n{start}output = {}\n{start}width = {}\n{start}span = {}\n",
+            r.gain, r.squelch, r.output, r.width, r.span
         );
+    }
+    for receiver in &c.receivers {
+        text += &format!("receiver = {receiver}\n");
     }
     text += &format!(
         "colors = {}\npeak_hold = {}\nnames = {}\nhelp = {}\nmcp = {}\n",
@@ -238,11 +326,10 @@ fn format(c: &Config) -> String {
         text += &format!("set.{} = {}\n", line(name), line(value));
     }
     for (name, p) in &c.windows {
-        let state = if p.full { "full" } else { "normal" };
-        text += &format!(
-            "window.{name} = {} {} {} {} {state} {}\n",
-            p.x, p.y, p.width, p.height, p.monitor
-        );
+        text += &format!("window.{name} = {p}\n");
+    }
+    if let Some(p) = &c.main {
+        text += &format!("main_window = {p}\n");
     }
     text
 }
@@ -251,6 +338,7 @@ fn format(c: &Config) -> String {
 fn parse(text: &str) -> Config {
     let mut c = Config::default();
     let number = |v: &str| v.parse::<f64>().ok().filter(|n| n.is_finite());
+    let mut told = [false; RADIOS];
     for (name, value) in text
         .lines()
         .filter_map(|l| l.split_once('='))
@@ -271,6 +359,17 @@ fn parse(text: &str) -> Config {
                 c.device = value.to_string()
             }
             "address" => r.address = value.to_string(),
+            "connected" => {
+                r.connected = value == "true";
+                told[place] = true;
+            }
+            "span" => {
+                r.span = number(value)
+                    .filter(|s| (0.0..=100e6).contains(s))
+                    .unwrap_or(r.span)
+            }
+            "receiver" => c.receivers.extend(Heard::parse(value)),
+            "main_window" => c.main = Place::parse(value),
             "frequency" => {
                 r.frequency = number(value)
                     .filter(|hz| (RANGE.0..=RANGE.1).contains(hz))
@@ -318,6 +417,10 @@ fn parse(text: &str) -> Config {
             }
         }
     }
+    // Older versions did not say it. A radio somebody added is wanted.
+    for (r, told) in c.radios.iter_mut().zip(told) {
+        r.connected = !r.address.is_empty() && (r.connected || !told);
+    }
     c
 }
 
@@ -333,6 +436,7 @@ mod tests {
                 Remembered::default(),
                 Remembered {
                     address: "radio.local:1234".into(),
+                    connected: true,
                     frequency: 145.65e6,
                     mode: Mode::Nfm,
                     volume: 33.0,
@@ -340,9 +444,37 @@ mod tests {
                     squelch: 18.0,
                     output: 2,
                     width: 12.5,
+                    span: 480e3,
+                },
+                Remembered {
+                    address: "usb:1".into(),
+                    ..Default::default()
                 },
                 Remembered::default(),
-                Remembered::default(),
+            ],
+            receivers: vec![
+                Heard {
+                    radio: 1,
+                    frequency: 145.65e6,
+                    mode: Mode::Nfm,
+                    width: 12.5,
+                    volume: 33.0,
+                    squelch: 18.0,
+                    output: 2,
+                    muted: false,
+                    selected: false,
+                },
+                Heard {
+                    radio: 1,
+                    frequency: 7.1e6,
+                    mode: Mode::Lsb,
+                    width: 2.7,
+                    volume: 50.0,
+                    squelch: 0.0,
+                    output: 2,
+                    muted: true,
+                    selected: true,
+                },
             ],
             palette: Palette::Green,
             peak_hold: false,
@@ -366,6 +498,7 @@ mod tests {
                     monitor: "abc-1".into(),
                 },
             )]),
+            main: Place::parse("0 0 1600 1000 normal"),
         };
         assert_eq!(parse(&format(&config)), config);
         assert_eq!(
@@ -378,6 +511,18 @@ mod tests {
             parse("radio.0.volume = 1\nradio.9.volume = 1\nradio.x = 1"),
             Config::default()
         );
+        assert_eq!(
+            parse(
+                "receiver = 1\nreceiver = 9 1e8 NFM 15 50 0 0\nreceiver = 1 1e8 XX 15 50 0 0\nreceiver = \nconnected = true"
+            ),
+            Config::default()
+        );
+    }
+
+    #[test]
+    fn radios_of_an_older_version_are_connected() {
+        let c = parse("address = a:1\nradio.2.address = b:1\nradio.2.connected = false");
+        assert_eq!(c.radios.map(|r| r.connected), [true, false, false, false]);
     }
 
     #[test]

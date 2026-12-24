@@ -85,8 +85,8 @@ pub const TOOLS: &[Tool] = &[
         true,
         "Everything the app shows: radios, receivers with frequency, mode, volume, output and level, the open \
          screen, and with all=true also every switch, option (with its choices), slider, text field, memory, \
-         satellite (where it is, its channels), satellite pass and the latest contacts. Radios with sample=true make \\
-         up their signals.",
+         satellite (where it is, its channels), satellite pass and the latest contacts. Radios with sample=true, which are \
+         only there if the app was started with --samples, make up their signals.",
         &[("all", "boolean", "Also list switches, options and so on")],
     ),
     tool(
@@ -1064,6 +1064,13 @@ impl Station {
         }
     }
 
+    /// Whether there is a radio with this id. Those with made-up signals are only there if they were asked for.
+    fn offered(&self, device: usize) -> bool {
+        DEVICES
+            .get(device)
+            .is_some_and(|d| self.samples || d.sample.is_none())
+    }
+
     fn radio_command(&mut self, given: &Given) -> Result<(), String> {
         let wanted = given.text("radio")?;
         let action = given.text("action")?;
@@ -1072,8 +1079,7 @@ impl Station {
             let before = self.radios.len();
             if self.connected(Some(wanted.clone())).is_ok() {
                 // Nothing to do.
-            } else if let Some(device) = wanted.parse::<usize>().ok().filter(|d| *d < DEVICES.len())
-            {
+            } else if let Some(device) = wanted.parse::<usize>().ok().filter(|d| self.offered(*d)) {
                 if DEVICES[device].sample.is_none() && self.address(device).is_empty() {
                     return Err(format!("Radio {device} has no address yet"));
                 }
@@ -1441,7 +1447,7 @@ impl Station {
         let known: Vec<Value> = DEVICES
             .iter()
             .enumerate()
-            .filter(|(i, d)| d.sample.is_some() || !self.address(*i).is_empty())
+            .filter(|(i, d)| self.offered(*i) && (d.sample.is_some() || !self.address(*i).is_empty()))
             .map(|(i, d)| json!({"id": i, "name": d.name, "address": self.address(i), "sample": d.sample.is_some()}))
             .collect();
         let sticks: Vec<Value> = usb::list()
@@ -1705,7 +1711,7 @@ fn fill(entry: &mut Entry, given: &Given) -> Result<(), String> {
     Ok(())
 }
 
-const LAYOUTS: [(&str, Layout); 4] = [
+pub const LAYOUTS: [(&str, Layout); 4] = [
     ("stacked", Layout::Stacked),
     ("side by side", Layout::SideBySide),
     ("one", Layout::One),

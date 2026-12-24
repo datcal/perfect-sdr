@@ -7,7 +7,8 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use crate::commands::{SLIDERS, switches};
+use crate::commands::{LAYOUTS, SLIDERS, switches};
+use crate::orbit::SATELLITES;
 use crate::panels::CHOICES;
 use crate::station::*;
 
@@ -40,6 +41,8 @@ const PASSING: [&str; 6] = [
 ];
 
 const STEP: &str = "Step, kHz";
+const LAYOUT: &str = "Layout";
+const FOLLOWED: &str = "Followed satellite";
 
 fn is_kept(name: &str) -> bool {
     let view = VIEW_OPTIONS.iter().chain(&VIEW_SWITCHES);
@@ -111,6 +114,16 @@ impl Station {
         if let Some(step) = number(STEP).filter(|s| (0.01..=1000.0).contains(s)) {
             self.step = step * 1e3;
         }
+        if let Some(layout) = LAYOUTS
+            .iter()
+            .find(|l| set.get(LAYOUT).is_some_and(|k| k == l.0))
+        {
+            self.layout = layout.1;
+        }
+        let followed = |name: &String| SATELLITES.iter().position(|s| s.name == name);
+        if let Some(satellite) = set.get(FOLLOWED).and_then(followed) {
+            self.tracked = satellite;
+        }
     }
 
     /// Notes the controls in the settings.
@@ -142,6 +155,11 @@ impl Station {
         }
         let step = (self.step != start.step).then(|| (self.step / 1e3).to_string());
         now.push((STEP, step));
+        let layout = LAYOUTS.iter().find(|l| l.1 == self.layout);
+        let layout = layout.filter(|l| l.1 != Layout::Stacked);
+        now.push((LAYOUT, layout.map(|l| l.0.to_string())));
+        let followed = (self.tracked != 0).then(|| SATELLITES[self.tracked].name.to_string());
+        now.push((FOLLOWED, followed));
         // Names this version does not know, perhaps from a later one, stay as they are.
         for (name, value) in now.into_iter().filter(|n| is_kept(n.0)) {
             match value {
@@ -177,7 +195,7 @@ mod tests {
     fn nothing_has_two_meanings() {
         let mut names: Vec<&str> = switches().chain(SLIDERS.map(|s| s.0)).collect();
         names.extend(CHOICES.iter().map(|c| c.0));
-        names.push(STEP);
+        names.extend([STEP, LAYOUT, FOLLOWED]);
         let count = names.len();
         names.sort_unstable();
         names.dedup();

@@ -39,6 +39,7 @@ impl Render for Station {
         };
         self.window = (f32::from(size.width) - wood, f32::from(size.height));
         self.take_picture(None);
+        self.note_main_window(window, cx);
         let menus = self.front.is_none();
         div()
             .id("station")
@@ -360,7 +361,9 @@ impl Station {
             return area
                 .items_center()
                 .justify_center()
+                .gap(px(10.0))
                 .bg(rgb(hue().panel))
+                .child(dim("No radio is connected"))
                 .child(
                     button("add", "Add a radio", false)
                         .on_click(Self::act(cx, |s| s.dialog = Some(Dialog::Radios))),
