@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.5.0](https://github.com/datcal/perfect-sdr/compare/v0.4.0...v0.5.0) (2026-12-24)
+
+
+### Features
+
+* **desktop:** open with the radios of the last time instead of samples ([2483a5b](https://github.com/datcal/perfect-sdr/commit/2483a5b7bca138367c129b54ced33c3597a5954e))
+* **desktop:** open with the radios of the last time instead of samples ([631bb98](https://github.com/datcal/perfect-sdr/commit/631bb98dea34a5ca97c45c411760e540784d7c8b))
+* receive shortwave with an RTL-SDR v3 ([3b7deb6](https://github.com/datcal/perfect-sdr/commit/3b7deb66c65c3a67fff51a7f16ec5acf68be4598))
+
 ## [0.4.0](https://github.com/datcal/perfect-sdr/compare/v0.3.0...v0.4.0) (2026-12-24)
 
 
