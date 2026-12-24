@@ -28,6 +28,7 @@ mod scope;
 mod screen;
 mod sstv;
 mod station;
+mod sync;
 mod theme;
 mod themes;
 mod windows;

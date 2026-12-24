@@ -11,8 +11,10 @@ use perfect_sdr_engine::usb;
 
 use crate::help;
 use crate::mcp;
+use crate::records::FileWish;
 use crate::screen::mhz;
 use crate::station::*;
+use crate::sync;
 use crate::theme::*;
 use crate::themes;
 use perfect_sdr_propagation::reports::BANDS;
@@ -22,7 +24,12 @@ enum Item {
     Check,
     Options,
     Info(&'static str),
+    /// Something that is said by the app, and what can be done about it.
+    State(fn(&Station) -> String, fn(&Station) -> Option<Deed>),
 }
+
+/// Label of a button and what it does.
+type Deed = (&'static str, fn(&mut Station));
 
 pub const PAGES: [&str; 12] = [
     "Station",
@@ -84,11 +91,63 @@ fn items(page: &str, keep_in: &str) -> Vec<(&'static str, Item)> {
         ],
         "Sync" => {
             let mut items = vec![("Keep data in", Options)];
-            if keep_in == "My server" {
-                items.push(("Server address", Text("")));
+            match keep_in {
+                sync::FOLDER => {
+                    items.push(("Sync folder", Text("/home/me/Dropbox")));
+                    items.push((
+                        "Find the folder",
+                        State(
+                            |_| String::new(),
+                            |_| Some(("Choose", |s| s.file_wish = Some(FileWish::SyncFolder))),
+                        ),
+                    ));
+                }
+                sync::SERVER => items.extend([
+                    ("Server address", Text("")),
+                    ("Server user", Text("")),
+                    (sync::PASSWORD, Text("")),
+                ]),
+                sync::GOOGLE => items.push((
+                    "Google account",
+                    State(
+                        |s| {
+                            let words = match (s.shared.is_signed_in(), s.shared.is_waiting()) {
+                                (_, true) => "Waiting for your browser",
+                                (true, _) => "Signed in",
+                                _ => "Not signed in",
+                            };
+                            words.into()
+                        },
+                        |s| {
+                            Some(if s.shared.is_signed_in() {
+                                ("Sign out", |s| s.sign_out())
+                            } else {
+                                ("Sign in", |s| {
+                                    if let Err(e) = s.sign_in() {
+                                        s.say(e);
+                                    }
+                                })
+                            })
+                        },
+                    ),
+                )),
+                _ => {}
             }
-            if keep_in != "This device" {
-                items.extend([("Sync logbook", Check), ("Sync settings", Check)]);
+            if keep_in != sync::HERE {
+                items.extend([
+                    ("Sync logbook", Check),
+                    ("Sync settings", Check),
+                    (
+                        "Sync state",
+                        State(Station::sync_words, |_| {
+                            Some(("Sync now", |s| {
+                                if let Err(e) = s.sync_now() {
+                                    s.say(e);
+                                }
+                            }))
+                        }),
+                    ),
+                ]);
             }
             items
         }
@@ -346,6 +405,16 @@ impl Station {
                         checkbox(name, self.is_on(name))
                             .on_click(Self::act(cx, move |s| s.toggle(name))),
                     ),
+                    Item::State(words, deed) => row()
+                        .justify_end()
+                        .max_w(px(330.0))
+                        .gap(px(10.0))
+                        .child(div().text_color(rgb(hue().text_soft)).child(words(self)))
+                        .children(deed(self).map(|(label, run)| {
+                            button(label, label, false)
+                                .flex_none()
+                                .on_click(Self::act(cx, run))
+                        })),
                     Item::Info(text) => div().text_color(rgb(hue().text_soft)).child(text),
                     Item::Options => {
                         let key = if name == "Waterfall colors" {
@@ -387,16 +456,23 @@ impl Station {
                 "Lets Claude and other assistants on this computer use everything in the app. \
                  Only you can allow transmitting."
             }
-            ("Sync", "This device") => "Everything stays on this device.",
-            ("Sync", "My server") => {
-                "Works offline and catches up later. Preview, nothing is copied yet."
+            ("Sync", sync::HERE) => "Everything stays on this device.",
+            ("Sync", sync::ICLOUD) => {
+                "Keeps the files in the folder Perfect SDR in your iCloud Drive."
+            }
+            ("Sync", sync::FOLDER) => {
+                "For any program that copies a folder to your devices: Dropbox, Syncthing, OneDrive, Nextcloud, or Google Drive \
+                 and iCloud Drive where they have one."
+            }
+            ("Sync", sync::SERVER) => {
+                "Any server with WebDAV, such as Nextcloud or a NAS. Works offline and catches up later."
             }
             ("Sync", _) => {
-                "Keeps one encrypted file in your own Drive. Preview, nothing is copied yet."
+                "The app can only see its own files in your Drive. Works offline and catches up later."
             }
             ("Station", _) => {
                 "The place is used for satellites and distances. The callsign and the place are written into new contacts, and \
-                 stay on this computer until you share a logbook."
+                 stay on this computer until you switch on sync or share a logbook."
             }
             ("Propagation", _) => {
                 "By itself loads from NOAA and wspr.live while the screen is open. Your location is not sent."
@@ -516,7 +592,7 @@ impl Station {
             "Lowest pass" => &["0°", "10°", "20°", "40°"],
             "Audio format" => &["WAV", "FLAC"],
             "Longest transmission" => &["1 min", "3 min", "10 min"],
-            "Keep data in" => &["This device", "My server", "Google Drive"],
+            sync::PLACE => sync::PLACES,
             "AGC" => &["Off", "Fast", "Medium", "Slow"],
             "Hours ahead" => &["2 h", "3 h", "4 h", "6 h"],
             "Satellites shown" => &["All", "Amateur", "Weather"],

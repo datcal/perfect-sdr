@@ -19,6 +19,7 @@ perfect-sdr-logbook.workspace = true
 perfect-sdr-orbit.workspace = true
 perfect-sdr-propagation.workspace = true
 perfect-sdr-source.workspace = true
+perfect-sdr-sync.workspace = true
 resvg.workspace = true
 rmcp.workspace = true
 rustls.workspace = true

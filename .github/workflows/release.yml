@@ -78,7 +78,11 @@ jobs:
       - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
         with:
           tool: cargo-about@0.9.3
+      # Without these secrets the app says that it is not registered at Google yet, see docs/sync.md.
       - run: cargo build --release --locked -p perfect-sdr
+        env:
+          PERFECT_SDR_GOOGLE_ID: ${{ secrets.PERFECT_SDR_GOOGLE_ID }}
+          PERFECT_SDR_GOOGLE_SECRET: ${{ secrets.PERFECT_SDR_GOOGLE_SECRET }}
       - name: Pack
         shell: bash
         run: packaging/package.sh "$VERSION" '${{ matrix.platform }}'

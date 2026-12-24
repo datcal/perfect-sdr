@@ -3997,6 +3997,7 @@ dependencies = [
  "perfect-sdr-orbit",
  "perfect-sdr-propagation",
  "perfect-sdr-source",
+ "perfect-sdr-sync",
  "resvg",
  "rmcp",
  "rustls",
@@ -4055,6 +4056,18 @@ dependencies = [
  "dns-lookup",
  "num-complex",
  "nusb",
+]
+
+[[package]]
+name = "perfect-sdr-sync"
+version = "0.4.0"
+dependencies = [
+ "base64 0.22.1",
+ "perfect-sdr-logbook",
+ "ring",
+ "roxmltree",
+ "serde_json",
+ "ureq",
 ]
 
 [[package]]
