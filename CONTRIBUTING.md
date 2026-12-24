@@ -49,11 +49,42 @@ and you confirm that you may do that. New source files start with `// SPDX-Licen
   ported from such projects, which includes `librtlsdr`. If you learned how a chip works from GPL code, say so in the pull request.
 - Code from projects with a permissive license is fine if the file keeps its license and names its source.
 
+## Commit messages
+
+Commits follow [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/), because the version number and the
+changelog are made from them:
+
+```text
+fix(source): find sticks without a serial number
+
+An optional text after an empty line says why.
+```
+
+| Start | For | Next version, before 1.0 |
+|---|---|---|
+| `feat:` | Something new for the person using the app | 0.1.0 to 0.2.0 |
+| `fix:` | A repaired fault | 0.1.0 to 0.1.1 |
+| `perf:`, `revert:` | Faster than before; an earlier change taken back | 0.1.0 to 0.1.1 |
+| Any type with `!`, such as `feat!:`, or a `BREAKING CHANGE:` line at the end | Something that worked before works differently or is gone | 0.1.0 to 0.2.0 |
+| `docs:`, `test:`, `refactor:`, `style:`, `build:`, `ci:`, `chore:` | Everything else | No new version |
+
+The part in brackets is optional and names the area, such as `source`, `engine`, `dsp` or `desktop`.
+
+A check on every pull request looks at its title and all its commits. It has to pass before a merge. Merge commits, such as
+`Merge branch 'main' into my-branch`, are exempt. To notice mistakes earlier, let git check each message on your computer:
+
+```bash
+git config core.hooksPath .githooks
+```
+
+To correct messages that are already in your pull request, use `git rebase -i main` and choose `reword`, then push with
+`--force-with-lease`.
+
 ## Pull requests
 
 - One subject per pull request, with a short description of what changes and why.
 - Say how you tested it, and with which radio.
 - Commits have to be [signed](https://docs.github.com/en/authentication/managing-commit-signature-verification/signing-commits).
-- CI has to be green, and the maintainer reviews and merges.
+- CI has to be green. Only the maintainer merges.
 
 Please follow the [code of conduct](CODE_OF_CONDUCT.md), and report security problems as described in [SECURITY.md](SECURITY.md).

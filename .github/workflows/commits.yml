@@ -1,0 +1,36 @@
+name: Commits
+
+# Runs the version of this file and of the script on main, so that a pull request cannot change its own check.
+# Nothing from the pull request is checked out or run.
+on:
+  pull_request_target:
+    types: [opened, edited, reopened, synchronize]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  # The name of this job is a required check in .github/rulesets/main.json.
+  messages:
+    name: Commit messages
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Check the title and all commits except merge commits
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TITLE: ${{ github.event.pull_request.title }}
+          COMMITS: repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}/commits
+        run: |
+          gh api --paginate "$COMMITS" --jq '.[] | select(.parents | length < 2) | .commit.message | @json' > commits.jsonl
+          { jq -cn '$ENV.TITLE'; cat commits.jsonl; } | python3 scripts/check_commits.py

@@ -1,0 +1,3 @@
+#!/bin/sh
+# Checks the commit message. Switch it on with: git config core.hooksPath .githooks
+[ -e "$(git rev-parse --git-path MERGE_HEAD)" ] || exec python3 scripts/check_commits.py "$1"

@@ -26,7 +26,8 @@
         "strict_required_status_checks_policy": false,
         "required_status_checks": [
           { "context": "Format and licenses", "integration_id": 15368 },
-          { "context": "Lint and test", "integration_id": 15368 }
+          { "context": "Lint and test", "integration_id": 15368 },
+          { "context": "Commit messages", "integration_id": 15368 }
         ]
       }
     }
