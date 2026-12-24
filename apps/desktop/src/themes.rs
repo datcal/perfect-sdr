@@ -579,6 +579,11 @@ fn renew() {
 
 /// Where the user's own themes are.
 pub fn folder() -> Option<PathBuf> {
+    if cfg!(target_os = "ios") {
+        // The Files app does not show the folder of the settings.
+        let own = crate::files::folder(crate::files::Folder::Documents).ok()?;
+        return Some(own.join("Themes"));
+    }
     Some(crate::config::folder()?.join("themes"))
 }
 

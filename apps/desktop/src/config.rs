@@ -322,7 +322,7 @@ pub fn is_same(a: &str, b: &str) -> bool {
 /// Where everything the app keeps is.
 pub fn folder() -> Option<PathBuf> {
     let home = std::env::home_dir()?;
-    let folder = if cfg!(target_os = "macos") {
+    let folder = if cfg!(target_vendor = "apple") {
         home.join("Library/Application Support")
     } else if cfg!(windows) {
         std::env::var_os("APPDATA").map_or_else(|| home.join("AppData/Roaming"), PathBuf::from)

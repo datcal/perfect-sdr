@@ -7,7 +7,9 @@
 
 use std::path::{Path, PathBuf};
 
-use gpui::{Context, PathPromptOptions};
+use gpui::Context;
+#[cfg(not(target_os = "ios"))]
+use gpui::PathPromptOptions;
 use std::collections::BTreeMap;
 
 use perfect_sdr_logbook::{Card, Contact as Entry, Fields, Store, adif, new_id};
@@ -662,6 +664,58 @@ impl Station {
 
     /// Lets the person choose a file, which can take as long as they like.
     pub fn choose_file(&mut self, wish: FileWish, cx: &mut Context<Self>) {
+        #[cfg(target_os = "ios")]
+        if let Err(e) = self.choose_on_ipad(wish) {
+            self.say(e);
+            cx.notify();
+        }
+        #[cfg(not(target_os = "ios"))]
+        self.choose_on_desktop(wish, cx);
+    }
+
+    #[cfg(target_os = "ios")]
+    fn choose_on_ipad(&mut self, wish: FileWish) -> Result<(), String> {
+        use crate::ios::{Choice, choose};
+        self.choosing = Some((wish, String::new()));
+        match wish {
+            FileWish::Import | FileWish::Recording => choose(Choice::Open),
+            FileWish::SyncFolder => choose(Choice::Folder),
+            FileWish::Export => {
+                let path = std::env::temp_dir().join(format!("Logbook {}.adi", date()));
+                self.export_file(&path)?;
+                self.choosing = Some((wish, "The logbook is saved".into()));
+                choose(Choice::Save(&path))
+            }
+        }
+    }
+
+    /// The person has chosen a file on an iPad, or closed that window.
+    #[cfg(target_os = "ios")]
+    pub fn chosen(&mut self, path: Option<PathBuf>) {
+        let (Some((wish, done)), Some(path)) = (self.choosing.take(), path) else {
+            return;
+        };
+        match wish {
+            FileWish::Import => {
+                let result = self.import_file(&path);
+                self.tell(result);
+            }
+            FileWish::Export => {
+                self.tell(Ok(done));
+            }
+            FileWish::Recording => self.play_chosen(&path),
+            FileWish::SyncFolder => self.use_sync_folder(&path),
+        }
+    }
+
+    pub fn use_sync_folder(&mut self, path: &Path) {
+        self.texts
+            .insert("Sync folder", path.to_string_lossy().into_owned());
+        self.unsaved = true;
+    }
+
+    #[cfg(not(target_os = "ios"))]
+    fn choose_on_desktop(&mut self, wish: FileWish, cx: &mut Context<Self>) {
         let folder = files::folder(Folder::Documents).unwrap_or_default();
         match wish {
             FileWish::Import => {
@@ -725,9 +779,7 @@ impl Station {
                         match chosen {
                             Ok(Ok(Some(paths))) => {
                                 if let Some(path) = paths.first() {
-                                    let path = path.to_string_lossy().into_owned();
-                                    this.texts.insert("Sync folder", path);
-                                    this.unsaved = true;
+                                    this.use_sync_folder(path);
                                 }
                             }
                             Ok(Err(e)) => this.say(format!(

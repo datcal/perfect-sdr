@@ -185,6 +185,11 @@ impl Search {
         self.open
     }
 
+    /// What is looked for.
+    pub fn typed(&self) -> &str {
+        &self.text
+    }
+
     fn look(&mut self) {
         self.hits = find(&self.functions, &self.recent, &self.text);
         (self.chosen, self.top) = (0, 0);

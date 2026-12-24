@@ -409,7 +409,7 @@ impl Station {
                             .min_w_0()
                             .truncate()
                             .text_color(rgb(hue().text_dim))
-                            .child(folder.display().to_string()),
+                            .child(crate::files::short(&folder.to_string_lossy())),
                     )
                     .child(
                         button("other file", "Other file", false).on_click(Self::act(cx, |s| {

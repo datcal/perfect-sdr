@@ -30,6 +30,12 @@ gpui = { version = "0.3", default-features = false, features = ["font-kit"] }
 gpui_platform = { version = "0.3", features = ["font-kit"] }
 image = { version = "0.25", default-features = false, features = ["png"] }
 gpui_renderer_wgpu = "0.3"
+gpui_platform_ios = "0.3"
+objc2 = "0.6"
+objc2-avf-audio = { version = "0.3", default-features = false, features = ["std", "AVAudioSession", "AVAudioSessionTypes"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSData", "NSError", "NSSet", "NSString", "NSURL"] }
+objc2-uniform-type-identifiers = { version = "0.3", default-features = false, features = ["std", "UTCoreTypes", "UTType"] }
+objc2-ui-kit = { version = "0.3", default-features = false, features = ["std", "block2", "objc2-core-foundation", "objc2-uniform-type-identifiers", "UIApplication", "UIDocumentPickerViewController", "UIEvent", "UIGestureRecognizer", "UIResponder", "UIScene", "UITouch", "UIView", "UIViewController", "UIWindow", "UIWindowScene"] }
 rmcp = { version = "3.17", default-features = false, features = ["server", "transport-streamable-http-server"] }
 hyper = { version = "1", features = ["http1", "server"] }
 hyper-util = { version = "0.1", features = ["service", "tokio"] }

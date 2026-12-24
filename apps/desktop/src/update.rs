@@ -94,6 +94,9 @@ fn locate(
     if own_build {
         return Err("This app was built from the source code. Build it again to update it.");
     }
+    if cfg!(target_os = "ios") {
+        return Err("Install the new version from the computer this one came from.");
+    }
     let folder = program.parent().unwrap_or(Path::new(""));
     if cfg!(target_os = "macos") {
         if program

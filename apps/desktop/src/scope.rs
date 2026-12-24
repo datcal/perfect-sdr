@@ -766,6 +766,11 @@ impl Scope {
     }
 
     /// Frequency at a position, or `None` left of the display. The second value tells if it is in the spectrum part.
+    pub fn hz_per_pixel(&self, span: f64) -> f64 {
+        let width = f32::from(self.bounds.size.width) - GUTTER - self.levels;
+        span / f64::from(width.max(1.0))
+    }
+
     pub fn frequency_at(
         &self,
         position: Point<Pixels>,

@@ -14,6 +14,8 @@ mod draw;
 mod files;
 mod help;
 mod icons;
+#[cfg(target_os = "ios")]
+mod ios;
 mod keep;
 mod layouts;
 mod logbook;
@@ -44,6 +46,7 @@ mod sync;
 mod talk;
 mod theme;
 mod themes;
+mod touch;
 mod transceiver;
 mod update;
 mod windows;
@@ -130,6 +133,8 @@ fn main() {
             if let Err(e) = cx.text_system().add_fonts(FONTS.map(Cow::Borrowed).into()) {
                 eprintln!("cannot load the fonts: {e}");
             }
+            #[cfg(target_os = "ios")]
+            ios::prepare();
             themes::set_fonts(cx.text_system().all_font_names());
             let (bounds, display) = windows::main_window(config.main.as_ref(), cx);
             let options = WindowOptions {
