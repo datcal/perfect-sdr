@@ -12,7 +12,7 @@ there is no code for it. Developed on Linux; iPad and iPhone are next.
 
 ![The Receive screen with two radios, each with its spectrum and waterfall](docs/receive.png)
 
-*The Receive screen with the built-in sample signals.*
+*The Receive screen with two real RTL-SDR radios, one on the 2 m band and one on FM broadcast.*
 
 ## Run
 
