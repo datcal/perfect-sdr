@@ -6,8 +6,8 @@ small text file. These four come with the app; [`graphite.toml`](graphite.toml) 
 ## Make your own
 
 1. In the app choose Receive > View > Theme > Open theme folder. On Linux that is `~/.config/perfect-sdr/themes`, on a
-   Mac `~/Library/Application Support/perfect-sdr/themes`. The first time you find `my-theme.toml` there, a copy of the
-   default to play with.
+   Mac `~/Library/Application Support/perfect-sdr/themes`, on Windows `%APPDATA%\perfect-sdr\themes`. The first time you
+   find `my-theme.toml` there, a copy of the default to play with.
 2. Choose your theme in the same menu.
 3. Change a value and save. The app follows within a second, and the radios keep playing.
 

@@ -140,6 +140,8 @@ pub fn folder() -> Option<PathBuf> {
     let home = std::env::home_dir()?;
     let folder = if cfg!(target_os = "macos") {
         home.join("Library/Application Support")
+    } else if cfg!(windows) {
+        std::env::var_os("APPDATA").map_or_else(|| home.join("AppData/Roaming"), PathBuf::from)
     } else {
         std::env::var_os("XDG_CONFIG_HOME").map_or_else(|| home.join(".config"), PathBuf::from)
     };
