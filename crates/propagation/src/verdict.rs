@@ -3,7 +3,7 @@
 //! Whether it is worth listening now, in words.
 
 use crate::Point;
-use crate::reports::{BANDS, Condition, FAR, Openings};
+use crate::reports::{BANDS, Condition, Openings};
 use crate::space::Scales;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -73,7 +73,7 @@ pub fn verdict(openings: &Openings, scales: Option<Scales>) -> Verdict {
 
     let mut regions: Vec<(&str, u32)> = Vec::new();
     for heard in open.iter().flat_map(|i| &openings.bands[*i].heard) {
-        if heard.distance > FAR {
+        if heard.far {
             let name = region(heard.at);
             match regions.iter_mut().find(|r| r.0 == name) {
                 Some(r) => r.1 += heard.count,
@@ -138,6 +138,7 @@ mod tests {
             at: *at,
             count: 5,
             distance: crate::distance(home, *at),
+            far: crate::distance(home, *at) > crate::reports::FAR,
         };
         bands[band].heard = places.iter().map(heard).collect();
         Openings {

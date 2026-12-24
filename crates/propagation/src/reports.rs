@@ -85,6 +85,10 @@ const CERTAIN: u32 = 2;
 const ENOUGH: u32 = 30;
 /// A way of this many km needs more than one hop.
 pub const FAR: f64 = 3000.0;
+/// On the bands from 20 m on, stations closer than this are heard directly and not through the ionosphere.
+const DIRECT: f64 = 500.0;
+/// The first of [`BANDS`] for which [`DIRECT`] counts; the ones below also come back down from high above.
+const HIGH: usize = 4;
 
 /// The question for the last hour, for [`Reports::read`].
 pub fn question() -> String {
@@ -158,7 +162,10 @@ pub struct Reports(Vec<Link>);
 pub struct Heard {
     pub at: Point,
     pub count: u32,
+    /// The longest way of a single report. Fields are large, so it can be much longer than the usual one.
     pub distance: f64,
+    /// Whether the stations there are [`FAR`] from the user, and not only from the edge of their field.
+    pub far: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
@@ -199,11 +206,7 @@ impl Opening {
 
     /// Our own estimate: how many fields are reached, where far ones count three times.
     pub fn condition(&self) -> Condition {
-        let score: u32 = self
-            .heard
-            .iter()
-            .map(|h| if h.distance > FAR { 3 } else { 1 })
-            .sum();
+        let score: u32 = self.heard.iter().map(|h| if h.far { 3 } else { 1 }).sum();
         match score {
             0 => Condition::Closed,
             1..6 => Condition::Poor,
@@ -286,6 +289,7 @@ impl Reports {
                         at: place,
                         count: 0,
                         distance: 0.0,
+                        far: false,
                     });
                     // The place of the direction with more reports is as good as a mean of both.
                     if link.count > heard.count {
@@ -294,8 +298,15 @@ impl Reports {
                     heard.count += link.count;
                     heard.distance = heard.distance.max(link.farthest);
                 }
-                let mut heard: Vec<Heard> =
-                    far.into_values().filter(|h| h.count >= CERTAIN).collect();
+                let direct = if band >= HIGH { DIRECT } else { 0.0 };
+                let mut heard: Vec<Heard> = far
+                    .into_values()
+                    .filter(|h| h.count >= CERTAIN && h.distance > direct)
+                    .map(|h| Heard {
+                        far: distance(home, h.at) > FAR,
+                        ..h
+                    })
+                    .collect();
                 heard.sort_by(|a, b| {
                     b.count
                         .cmp(&a.count)
@@ -410,6 +421,26 @@ mod tests {
         assert_eq!(twenty.condition(), Condition::Poor);
         assert_eq!(openings.bands[2].count, 9);
         assert_eq!(openings.bands[0].condition(), Condition::Closed);
+    }
+
+    #[test]
+    fn a_long_way_between_near_fields_is_not_far() {
+        // Portugal and Germany: 2000 km, but one report came from the far edges of both fields.
+        let text = "14\tJO\tIM\t50\t3400\t51.0\t9.0\t38.5\t-9.0\n";
+        let openings = Reports::read(text).around(&home("JO40"));
+        assert_eq!(openings.bands[4].farthest(), Some(3400.0));
+        assert!(!openings.bands[4].heard[0].far);
+        assert_eq!(openings.bands[4].condition(), Condition::Poor);
+    }
+
+    #[test]
+    fn neighbors_do_not_open_a_high_band() {
+        let line = |band: u32| format!("{band}\tJO\tJN\t40\t282\t50.0\t9.0\t49.0\t9.0\n");
+        let text = [line(50), line(3)].concat();
+        let openings = Reports::read(&text).around(&home("JO40"));
+        assert_eq!(openings.bands[9].condition(), Condition::Closed);
+        assert_eq!(openings.bands[9].count, 40);
+        assert_eq!(openings.bands[1].condition(), Condition::Poor);
     }
 
     #[test]
