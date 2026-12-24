@@ -110,7 +110,8 @@ pub const TOOLS: &[Tool] = &[
             (
                 "center_hz",
                 "number",
-                "Middle of the shown part of the band",
+                "Middle of the shown part of the band. If it is outside of what the radio receives now, the radio moves \
+                 there and takes its receivers along",
             ),
             ("span_hz", "number", "Width of the shown part of the band"),
         ],
@@ -1150,10 +1151,22 @@ impl Station {
             if let Some(span) = span {
                 radio.span = span.clamp(SPANS[0], radio.rate());
             }
-            if let Some(center) = center {
-                radio.center = center;
-            }
             radio.fit();
+        }
+        if let Some(center) = center {
+            if self.is_on("Center lock") {
+                return Err("The center is locked, see the switch Center lock".into());
+            }
+            let range = self.radio(device).and_then(|r| r.range());
+            if let Some((low, high)) = range.filter(|(low, high)| !(*low..=*high).contains(&center))
+            {
+                return Err(format!(
+                    "This radio receives {} to {} MHz",
+                    low / 1e6,
+                    high / 1e6
+                ));
+            }
+            self.show_center(device, center, 1.0);
         }
         self.sync();
         Ok(())
