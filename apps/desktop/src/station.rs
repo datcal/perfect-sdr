@@ -27,6 +27,7 @@ use crate::files::{self, Folder};
 use crate::keep::Defaults;
 use crate::mcp;
 use crate::orbit::{SATELLITES, Sky};
+use crate::propagation::Propagation;
 use crate::records::{Ask, Contact, FileWish, Memory, Records};
 use crate::sample;
 use crate::scope::{Mark, Palette, ROW_TIME, Scope};
@@ -385,15 +386,17 @@ pub enum Slider {
 pub enum Screen {
     Receive,
     Satellites,
+    Propagation,
     Sstv,
     Logbook,
     Transmit,
 }
 
 impl Screen {
-    pub const ALL: [Screen; 5] = [
+    pub const ALL: [Screen; 6] = [
         Screen::Receive,
         Screen::Satellites,
+        Screen::Propagation,
         Screen::Sstv,
         Screen::Logbook,
         Screen::Transmit,
@@ -403,6 +406,7 @@ impl Screen {
         match self {
             Screen::Receive => "Receive",
             Screen::Satellites => "Satellites",
+            Screen::Propagation => "Propagation",
             Screen::Sstv => "SSTV",
             Screen::Logbook => "Logbook",
             Screen::Transmit => "Transmit",
@@ -457,7 +461,7 @@ pub const FORM: [&str; 11] = [
 ];
 
 /// Switches that are on at the start.
-pub const ON: [&str; 21] = [
+pub const ON: [&str; 23] = [
     "Controls",
     "Receivers",
     "Band plan",
@@ -469,6 +473,8 @@ pub const ON: [&str; 21] = [
     "Names",
     "Night",
     "Signal",
+    "Heard paths",
+    "Beacons",
     "Card",
     "Contact map",
     "Lower sound while sending",
@@ -581,6 +587,7 @@ pub struct Station {
     pub history: Vec<f64>,
 
     pub sky: Sky,
+    pub propagation: Propagation,
     /// Position of the followed satellite in [`SATELLITES`], and whether it was in view a moment ago.
     pub tracked: usize,
     pub was_up: bool,
@@ -746,6 +753,8 @@ impl Station {
                 ("Delay", "Normal"),
                 ("Orbit data", "Daily"),
                 ("Lowest pass", "0°"),
+                ("Propagation data", "By itself"),
+                ("Map band", "20 m"),
                 ("Remind me before a pass", "10 min"),
                 ("Audio format", "FLAC"),
                 ("Longest transmission", "3 min"),
@@ -777,6 +786,7 @@ impl Station {
             defaults: Defaults::default(),
             history: Vec::new(),
             sky: Sky::new(),
+            propagation: Propagation::new(),
             tracked: 0,
             was_up: true,
             pass: 0,
@@ -887,6 +897,7 @@ impl Station {
             self.notice = None;
         }
         self.follow_satellites();
+        self.follow_propagation(cx);
         if self.ticks.is_multiple_of(20) {
             self.follow_themes();
         }

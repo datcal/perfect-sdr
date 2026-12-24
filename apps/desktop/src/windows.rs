@@ -51,11 +51,16 @@ pub enum Module {
     Transmit,
     Card,
     ContactMap,
+    PropagationMap,
+    Bands,
+    Broadcast,
+    Magnetic,
+    Beacons,
 }
 
 impl Module {
     /// All but the radios.
-    const BOXES: [Module; 10] = [
+    const BOXES: [Module; 15] = [
         Module::Controls,
         Module::Receivers,
         Module::Memories,
@@ -66,6 +71,11 @@ impl Module {
         Module::Transmit,
         Module::Card,
         Module::ContactMap,
+        Module::PropagationMap,
+        Module::Bands,
+        Module::Broadcast,
+        Module::Magnetic,
+        Module::Beacons,
     ];
 
     /// The name in the settings file and for MCP.
@@ -97,6 +107,11 @@ impl Module {
             Module::Transmit => "Transmit",
             Module::Card => "Card",
             Module::ContactMap => "Contact map",
+            Module::PropagationMap => "Propagation map",
+            Module::Bands => "Bands",
+            Module::Broadcast => "Shortwave broadcast",
+            Module::Magnetic => "Magnetic field",
+            Module::Beacons => "Beacons",
         }
     }
 
@@ -112,7 +127,11 @@ impl Module {
             Module::Picture => "sstv",
             Module::Transmit => "radio",
             Module::Card => "qsl",
-            Module::ContactMap => "map",
+            Module::ContactMap | Module::PropagationMap => "map",
+            Module::Bands => "spec",
+            Module::Broadcast => "listen",
+            Module::Magnetic => "dish",
+            Module::Beacons => "tx",
         }
     }
 
@@ -121,6 +140,13 @@ impl Module {
         match screen {
             Screen::Receive => &[Module::Controls, Module::Receivers, Module::Memories],
             Screen::Satellites => &[Module::Map, Module::Frequencies, Module::Passes],
+            Screen::Propagation => &[
+                Module::PropagationMap,
+                Module::Bands,
+                Module::Broadcast,
+                Module::Magnetic,
+                Module::Beacons,
+            ],
             Screen::Sstv => &[Module::Picture],
             Screen::Logbook => &[Module::Card, Module::ContactMap],
             Screen::Transmit => &[Module::Transmit],
@@ -141,6 +167,11 @@ impl Module {
             Module::Transmit => (460.0, 480.0),
             Module::Card => (460.0, 460.0),
             Module::ContactMap => (640.0, 420.0),
+            Module::PropagationMap => (1100.0, 600.0),
+            Module::Bands => (560.0, 420.0),
+            Module::Broadcast => (460.0, 320.0),
+            Module::Magnetic => (620.0, 300.0),
+            Module::Beacons => (620.0, 300.0),
         }
     }
 
@@ -157,7 +188,9 @@ impl Module {
             Part::Transmit => Module::Transmit,
             Part::Card => Module::Card,
             Part::ContactMap => Module::ContactMap,
-            Part::PassMap => return None,
+            Part::Bands => Module::Bands,
+            Part::Magnetic => Module::Magnetic,
+            Part::PassMap | Part::Space => return None,
         })
     }
 }
@@ -561,6 +594,11 @@ impl Station {
                 column().w(width).child(card).into_any_element()
             }
             Module::ContactMap => self.contact_map(cx).flex_1().min_w_0().into_any_element(),
+            Module::PropagationMap => self.propagation_map(cx).into_any_element(),
+            Module::Bands => self.band_table(cx).flex_1().into_any_element(),
+            Module::Broadcast => self.broadcast_bands(cx).into_any_element(),
+            Module::Magnetic => self.magnetic_field(cx).flex_1().into_any_element(),
+            Module::Beacons => self.beacon_table(cx).into_any_element(),
         }
     }
 

@@ -15,11 +15,15 @@ use gpui::{
 use perfect_sdr_engine::{Recording, usb};
 use perfect_sdr_logbook::{Card, Contact as Entry, new_id};
 use perfect_sdr_orbit::Location;
+use perfect_sdr_propagation::beacons::{self, FREQUENCIES};
+use perfect_sdr_propagation::reports::{BANDS, BROADCAST};
+use perfect_sdr_propagation::space;
 use serde_json::{Map, Value, json};
 
 use crate::dialogs::PAGES;
 use crate::orbit::{Outlook, SATELLITES, Satellite};
 use crate::panels::{CHOICES, GROUPS};
+use crate::propagation;
 use crate::records::{Contact, Memory};
 use crate::ribbon;
 use crate::station::*;
@@ -148,7 +152,7 @@ pub const TOOLS: &[Tool] = &[
             (
                 "screen",
                 "string",
-                "Receive, Satellites, SSTV, Logbook or Transmit",
+                "Receive, Satellites, Propagation, SSTV, Logbook or Transmit",
             ),
             (
                 "tab",
@@ -266,6 +270,31 @@ pub const TOOLS: &[Tool] = &[
                 "update",
                 "boolean",
                 "Load the orbits from the internet if they are more than two hours old",
+            ),
+        ],
+    ),
+    tool(
+        "propagation",
+        false,
+        "Tells how far shortwave reaches right now: a verdict, how open each band is around the station (from WSPR \
+         reports of the last hour), the closest state for the broadcast bands, sun and magnetic field, and which beacon \
+         sends on which frequency. Can also load newer data, which arrives a few seconds later, or tune to the \
+         beacons. Needs the text \"Grid locator\". The band on the map is the option Map band.",
+        &[
+            (
+                "update",
+                "boolean",
+                "Load what is older than half an hour from the internet",
+            ),
+            (
+                "listen",
+                "string",
+                "Tune the selected receiver to the beacons on this band: 20 m, 17 m, 15 m, 12 m or 10 m",
+            ),
+            (
+                "page",
+                "string",
+                "Open a page of the tab Web pages in the browser, for example Web receivers",
             ),
         ],
     ),
@@ -816,6 +845,21 @@ impl Station {
                 if given.truth("update")? == Some(true) {
                     self.update_orbits();
                 }
+            }
+            "propagation" => {
+                if let Some(band) = given.text("listen")? {
+                    let all = FREQUENCIES.iter().enumerate();
+                    let found = find("band", &band, all, |f| f.1.0)?;
+                    self.listen_to_beacons(found.0)?;
+                }
+                if let Some(name) = given.text("page")? {
+                    let page = find("page", &name, propagation::PAGES, |p| p.0)?;
+                    self.propagation.open = Some(page.1);
+                }
+                if given.truth("update")? == Some(true) {
+                    self.update_propagation();
+                }
+                return Ok(self.propagation_state());
             }
             "log_contact" => {
                 let call = given.text("call")?.filter(|c| !c.trim().is_empty());
@@ -1441,6 +1485,66 @@ impl Station {
             "location": location,
             "loading_orbits": self.sky.is_loading(),
             "followed_satellite": SATELLITES[self.tracked].name,
+        })
+    }
+
+    fn propagation_state(&self) -> Value {
+        let now = now();
+        let p = &self.propagation;
+        let (title, text) = self.conditions(now);
+        let openings = p.openings(now);
+        let bands: Vec<Value> = openings.map_or(Vec::new(), |o| {
+            let bands = BANDS.iter().zip(&o.bands);
+            bands
+                .map(|(band, o)| {
+                    json!({
+                        "band": band.name, "condition": o.condition().label(), "reports": o.count,
+                        "farthest_km": o.farthest(), "fields_reached": o.heard.len(),
+                    })
+                })
+                .collect()
+        });
+        let broadcast: Vec<Value> = openings.map_or(Vec::new(), |o| {
+            let state = |b: &(&str, f64, f64, usize)| {
+                let condition = o.bands[b.3].condition().label();
+                json!({"band": b.0, "from_mhz": b.1, "to_mhz": b.2, "condition": condition})
+            };
+            BROADCAST.iter().map(state).collect()
+        });
+        let beacons: Vec<Value> = FREQUENCIES
+            .iter()
+            .enumerate()
+            .map(|(i, (band, hz))| {
+                let b = beacons::sending(i, now);
+                json!({
+                    "band": band, "frequency_hz": hz, "call": b.call, "place": b.place, "on_the_air": b.active,
+                    "radio_reaches_it": self.reaches(*hz),
+                })
+            })
+            .collect();
+        let (flux, spots) = p.sun_now(now);
+        let kp = p.kp_now(now);
+        let scales = p.scales(now);
+        let [reports, noaa] = p.times();
+        json!({
+            "verdict": title,
+            "explanation": text,
+            "around": openings.map(|o| o.name()),
+            "bands": bands,
+            "broadcast_bands": broadcast,
+            "beacons_now": beacons,
+            "next_beacon_in_s": beacons::remaining(now).round(),
+            "solar_flux": flux,
+            "sunspots": spots,
+            "kp": kp,
+            "magnetic_field": kp.map(space::field),
+            "highest_kp_next_24_h": p.kp_ahead(now),
+            "radio_blackout_0_to_5": scales.map(|s| s.blackout),
+            "radiation_storm_0_to_5": scales.map(|s| s.radiation),
+            "magnetic_storm_0_to_5": scales.map(|s| s.storm),
+            "reports_loaded_utc": reports.map(utc),
+            "noaa_loaded_utc": noaa.map(utc),
+            "loading": p.is_loading(),
         })
     }
 

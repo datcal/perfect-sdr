@@ -94,6 +94,19 @@ a receiver on one of its frequencies moves along with the Doppler shift.
 The orbits come from [CelesTrak](https://celestrak.org), once a day while the app runs, or as chosen in Settings, Satellites. They are
 kept in the settings folder, so everything also works without internet, for about two weeks well. Your location is not sent.
 
+### Shortwave conditions
+
+The Propagation screen helps to tell whether a silent shortwave radio is to blame, or the ionosphere. With your grid locator from
+Settings, Station it shows how far each band reached around you in the last hour, the state of the closest amateur band for the
+broadcast bands, the sun and the magnetic field, and which of the 18 beacons of the NCDXF and the IARU sends right now. The beacons
+work without internet; those on 24.930 and 28.200 MHz can be heard with an RTL-SDR as it is.
+
+Reception reports of [WSPR](https://en.wikipedia.org/wiki/WSPR_(amateur_radio_software)) come from [wspr.live](https://wspr.live), space weather
+from [NOAA](https://www.swpc.noaa.gov), every half hour while the screen is open, or only with Refresh, as chosen in Settings, Propagation.
+Your location is not sent: everybody asks for the whole world, and the app picks out what is around you. Good, fair and poor
+are our own estimate from how many parts of the world were reached. **wspr.live does not allow commercial use**, so
+whoever sells an app made from this one needs another source.
+
 ### Parts in windows of their own
 
 Every part, for example a waterfall, the satellite map or the receivers, can be taken out of the main window: with the
@@ -168,6 +181,7 @@ There is no password: any program on this computer can connect while it is on, b
 |---|---|
 | `crates/dsp` | Filters, demodulators, gain control, noise reduction, spectrum. Pure computation |
 | `crates/orbit` | Positions, passes and Doppler shift of satellites. Pure computation |
+| `crates/propagation` | Shortwave conditions: beacons, reception reports, sun and magnetic field. Pure computation |
 | `crates/source` | Receivers, behind the traits `SampleStream` and `Control`. `rtl_usb` for sticks on USB, `rtl_tcp` for the network |
 | `crates/engine` | Connection, tuning, audio output, recordings and the threads. Everything an interface needs |
 | `crates/logbook` | Contacts, how they are kept on the disk, and ADIF files |
@@ -181,12 +195,12 @@ One `Engine` is one radio. Several can run at the same time, each with its own r
 together. The desktop app connects up to four, for example `perfect-sdr usb radio.local:1234`, and remembers
 address, frequency, mode and volume of each. Of several receivers on one radio, only the selected one has sound.
 
-The desktop app has one full screen per job: Receive, Satellites, SSTV, Logbook, Transmit. Each has its own ribbon, and
+The desktop app has one full screen per job: Receive, Satellites, Propagation, SSTV, Logbook, Transmit. Each has its own ribbon, and
 the radios keep playing when the screen changes. In `apps/desktop/src`, `station.rs` holds the state and what the controls
 do. `screen.rs` draws the window and puts the screens together from `ribbon.rs`, `controls.rs`, `satellites.rs`,
-`logbook.rs`, `panels.rs` and `dialogs.rs`, with the movable borders from `borders.rs`. `scope.rs` is the spectrum with its waterfall, `draw.rs` holds the drawing tools
+`propagation.rs`, `logbook.rs`, `panels.rs` and `dialogs.rs`, with the movable borders from `borders.rs`. `scope.rs` is the spectrum with its waterfall, `draw.rs` holds the drawing tools
 and the world map, and `sample.rs` makes up signals. `orbit.rs` knows the satellites and
-their passes, and `orbit_data.rs` loads and keeps their orbits. `windows.rs` gives parts their own
+their passes, and `orbit_data.rs` loads and keeps their orbits; `propagation_data.rs` does the same for shortwave conditions. `windows.rs` gives parts their own
 windows. `records.rs` keeps contacts and memories, `keep.rs` the controls, and `card.rs` draws QSL cards for files. `themes.rs` reads the themes in `themes`, and drawing code asks it for colors by what they are for. `mcp.rs` is the server for other programs and `commands.rs` what they can do; a test there checks that every
 switch and option is known.
 
