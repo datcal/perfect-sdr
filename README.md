@@ -146,7 +146,8 @@ in the wrong place. The step counts from the first frequency. Listening to some 
 
 Enter your grid locator, such as JO40 or JO40ab, in Settings, Station. The Satellites screen then shows the passes of the ISS,
 SO-50, RS-44, AO-7, FO-29 and Meteor-M2 4 over your station, and where QO-100 stands in your sky. While a satellite is followed,
-a receiver on one of its frequencies moves along with the Doppler shift.
+a receiver on one of its frequencies moves along with the Doppler shift. **CubeSats** in the tab Data files adds AO-73, AO-91, JO-97 and
+SONATE-2. **Send** in the tab Home shows where to send to be heard where you listen.
 
 Tick a pass in the list and it is recorded by itself, from rise to set; **Every pass** in the tab Recording does that for all of them.
 The receiver of the Satellites screen is tuned to the satellite and goes back afterwards. **Record as** chooses sound, spectrum or
@@ -430,7 +431,7 @@ python3 scripts/check_licenses.py
 - Rewinding was tested with generated signals, but not with a real radio yet. Of a satellite that moves fast, the past is heard with
   the Doppler shift of now, so it can be a little off the frequency. Sample radios have no past.
 - Levels of a real radio are relative to its full scale (dB, not dBm), and the S-meter is not calibrated.
-- Only the seven satellites named above. Their frequencies are part of the app and can be out of date.
+- Only the eleven satellites named above. Their frequencies are part of the app and can be out of date.
 - QO-100 was tested with generated signals only, not with a dish. How LEILA's siren sounds exactly is not published: the app
   listens for any two tones that take turns evenly, and that has to be checked with the real one.
 - Only the screen of QO-100 shows the frequencies of the satellite. The spectrum of the other screens shows those that arrive at the

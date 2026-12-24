@@ -1017,7 +1017,6 @@ impl Station {
                             "Stations",
                             Switch("List of space stations"),
                         ),
-                        ("New", "data", "New", Switch("List of new satellites")),
                     ],
                     cx,
                 ),

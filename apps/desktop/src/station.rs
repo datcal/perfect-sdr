@@ -601,9 +601,6 @@ pub const ON: [&str; 29] = [
     update::BY_ITSELF,
 ];
 
-/// Switches that do nothing yet but look as if they did.
-const EMPTY: [&str; 3] = ["Follow send", "List of CubeSats", "List of new satellites"];
-
 /// What can be recorded: the sound and the raw signal.
 pub const RECORDINGS: [&str; 2] = ["Record audio", "Record spectrum"];
 
@@ -1300,6 +1297,8 @@ impl Station {
         let wanted = self.satellites_wanted();
         let text = if self.sky.load(now(), &wanted) {
             "Loading the orbit data"
+        } else if self.sky.is_refused(now()) {
+            crate::orbit_data::REFUSED
         } else {
             "The orbit data is less than two hours old, there is nothing newer yet"
         };
@@ -1423,8 +1422,11 @@ impl Station {
             self.config.view.insert(name.into(), on.to_string());
             self.save();
         }
-        if on && EMPTY.contains(&name) {
-            self.not_yet(name);
+        // Without this the orbits of a list would only come with the next look for new ones.
+        if on && SATELLITES.iter().any(|s| s.list == name) && self.option("Orbit data") != "By hand"
+        {
+            let wanted = self.satellites_wanted();
+            self.sky.load(now(), &wanted);
         }
     }
 
@@ -1622,11 +1624,6 @@ impl Station {
             "Colored" => Signal::Colored,
             _ => theme().signal,
         }
-    }
-
-    /// Says in the status bar that something is only drawn so far.
-    pub fn not_yet(&mut self, name: &str) {
-        self.notice = Some((format!("{name}: preview, does nothing yet"), self.ticks));
     }
 
     pub fn option(&self, name: &str) -> &'static str {

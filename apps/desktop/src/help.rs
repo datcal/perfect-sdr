@@ -888,7 +888,7 @@ const TEXTS: &[(&str, &str)] = &[
     ),
     (
         "Send",
-        "Sets the matching send frequency. It does not transmit.",
+        "Shows below the frequencies where to send to be heard where you listen, with the Doppler shift. Set it on your transmitter; the app does not transmit.",
     ),
     (
         "Beacon lock",
@@ -975,10 +975,12 @@ const TEXTS: &[(&str, &str)] = &[
     ("Satellite lists", "Which groups of satellites are loaded."),
     ("Options", "How often orbits are updated, and more."),
     ("Amateur", "Satellites for radio amateurs."),
-    ("CubeSats", "Small satellites, often from universities."),
+    (
+        "CubeSats",
+        "Small satellites, often from universities: AO-73, AO-91, JO-97 and SONATE-2. Not all of them send all the time.",
+    ),
     ("Weather", "Satellites that send weather pictures."),
     ("Stations", "Space stations."),
-    ("New", "Satellites launched recently."),
     ("Pictures", "Pictures you received."),
     (
         "Change",
@@ -999,6 +1001,39 @@ const TEXTS: &[(&str, &str)] = &[
     (
         "Backup",
         "Saves a copy of the whole logbook in the folder Perfect SDR in your documents. Import reads it again.",
+    ),
+    (
+        "Follow receive",
+        "Tunes the receiver to the followed satellite when it rises, unless it is on one of its frequencies already.",
+    ),
+    (
+        "Follow send",
+        "Shows below the frequencies where to send to be heard where you listen, with the Doppler shift. Set it on your transmitter; the app does not transmit.",
+    ),
+    (
+        "List of amateur satellites",
+        "QO-100, SO-50, RS-44, AO-7 and FO-29, which carry the voices and Morse of radio amateurs.",
+    ),
+    (
+        "List of CubeSats",
+        "Small satellites, often from universities: AO-73, AO-91, JO-97 and SONATE-2. Not all of them send all the time.",
+    ),
+    (
+        "List of weather satellites",
+        "Meteor-M2 4, which sends weather pictures. The app can record them but not draw them.",
+    ),
+    (
+        "List of space stations",
+        "The ISS, with voice, APRS and SSTV.",
+    ),
+    (
+        "Type a frequency",
+        "On the Receive screen while Controls are shown: type 145.8 and press Enter.",
+    ),
+    ("Full screen", "Fills the screen with the window, and back."),
+    (
+        "Close what is open",
+        "Closes the menu, the window on top or the box of a measurement.",
     ),
 ];
 

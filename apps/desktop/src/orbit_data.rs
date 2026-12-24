@@ -15,6 +15,9 @@ use ureq::tls::{RootCerts, TlsConfig};
 
 use crate::config;
 
+/// CelesTrak answers like this for two hours after too many downloads. Each further question makes it longer.
+pub const REFUSED: &str =
+    "CelesTrak refuses downloads for two hours, because there were too many from this connection";
 const SOURCE: &str = "https://celestrak.org/NORAD/elements/gp.php";
 
 fn folder() -> Option<PathBuf> {
@@ -108,6 +111,7 @@ fn load(source: &str, folder: &Path, numbers: &[u64]) -> Result<(), String> {
                 .map_err(|e| e.to_string())?,
             // This satellite is not in the catalog any more; the others may be.
             Err(ureq::Error::StatusCode(404)) => String::new(),
+            Err(ureq::Error::StatusCode(403)) => return Err(REFUSED.into()),
             Err(e) => return Err(e.to_string()),
         };
         if pick(&text, *number).is_none() {
@@ -190,10 +194,9 @@ mod tests {
 
         // The second satellite is not asked for, and the kept orbit stays.
         let (address, asked) = server(vec![("403 Forbidden", "blocked")]);
-        assert!(
-            load(&address, &folder, &[25544, 7530])
-                .unwrap_err()
-                .contains("403")
+        assert_eq!(
+            load(&address, &folder, &[25544, 7530]),
+            Err(REFUSED.to_string())
         );
         assert_eq!(asked.join().unwrap().len(), 1);
         assert!(read(&folder, 25544).is_some() && read(&folder, 7530).is_none());

@@ -12,6 +12,7 @@ use perfect_sdr_engine::usb;
 use crate::correct;
 use crate::help;
 use crate::mcp;
+use crate::orbit;
 use crate::passes;
 use crate::qo100;
 use crate::records::FileWish;
@@ -27,6 +28,8 @@ use crate::transceiver;
 use perfect_sdr_propagation::reports::BANDS;
 
 pub enum Item {
+    /// The name of what follows, on a page with several kinds of settings.
+    Heading,
     Text(&'static str),
     Check,
     Options,
@@ -131,16 +134,43 @@ pub fn items(page: &str, way: &str) -> Vec<(&'static str, Item)> {
             ("Gaps in the sound", State(Station::gap_words, |_| None)),
         ],
         "Display" => vec![
+            ("Look", Heading),
             ("Theme", Options),
+            ("Spectrum", Heading),
             ("Signal display", Options),
-            ("Waterfall colors", Options),
+            ("Smoothing", Options),
+            ("Level range", Options),
             ("Peak hold", Check),
+            ("Persistence", Check),
             ("Signal names", Check),
+            ("Band plan", Check),
+            ("Level scale", Check),
+            ("Navigator", Check),
+            ("Waterfall", Heading),
+            ("Waterfall colors", Options),
+            ("Speed", Options),
+            ("3D view", Check),
+            ("Received band", Heading),
+            ("Bandwidth", Options),
+            ("Resolution", Options),
+            ("Window", Options),
         ],
         "Satellites" => vec![
-            ("Orbit data", Options),
+            ("Passes", Heading),
+            ("Satellites shown", Options),
+            ("Hours ahead", Options),
             ("Lowest pass", Options),
-            ("Remind me before a pass", Options),
+            (passes::REMIND, Options),
+            ("Radio follows", Heading),
+            ("Doppler", Check),
+            ("Follow receive", Check),
+            ("Follow send", Check),
+            ("Data", Heading),
+            ("Orbit data", Options),
+            ("List of amateur satellites", Check),
+            (orbit::CUBESATS, Check),
+            ("List of weather satellites", Check),
+            ("List of space stations", Check),
             (qo100::LNB, Text(qo100::USUAL_LNB)),
         ],
         "Propagation" => vec![("Propagation data", Options)],
@@ -223,12 +253,18 @@ pub fn items(page: &str, way: &str) -> Vec<(&'static str, Item)> {
             items
         }
         "Keyboard" => vec![
+            ("Type a frequency", Info("Digits in MHz, then Enter")),
             ("Tune up or down", Info("Arrow up, arrow down")),
             ("Next receiver", Info("Tab")),
             ("Mute", Info("M")),
             ("Start or stop", Info("Space")),
+            ("Back 10 s", Info("Arrow left")),
+            ("Ahead 10 s", Info("Arrow right")),
+            ("Live", Info("End")),
             ("Log contact", Info("Ctrl L")),
             ("Search", Info(search::KEYS)),
+            ("Full screen", Info("F11")),
+            ("Close what is open", Info("Escape")),
         ],
         "Control" => vec![
             ("Control through MCP", Check),
@@ -535,6 +571,15 @@ impl Station {
             .into_iter()
             .map(|(name, item)| {
                 let control = match item {
+                    Item::Heading => {
+                        return row()
+                            .id(SharedString::from(format!("heading {name}")))
+                            .flex_none()
+                            .h(px(34.0))
+                            .pt(px(10.0))
+                            .font_weight(MEDIUM)
+                            .child(name);
+                    }
                     Item::Text(empty) => div().w(px(230.0)).child(self.field(name, empty, cx)),
                     Item::Check => div().child(
                         checkbox(name, self.is_on(name))

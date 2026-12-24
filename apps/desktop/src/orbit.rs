@@ -38,7 +38,7 @@ pub struct Satellite {
 impl Channel {
     pub fn receive_mode(&self) -> Mode {
         match self.mode {
-            "USB" => Mode::Usb,
+            "USB" | "BPSK" => Mode::Usb,
             "CW" => Mode::Cw,
             _ => Mode::Nfm,
         }
@@ -57,11 +57,30 @@ impl Satellite {
         all.min_by(|a, b| a.1.width.total_cmp(&b.1.width))
             .map(|(i, _)| i)
     }
+
+    /// Where to send, in MHz at the satellite, to be heard on this frequency in MHz.
+    pub fn send_for(&self, mhz: f64) -> Option<f64> {
+        let channel = &self.channels[self.channel_at(mhz)?];
+        let up: f64 = channel.up.parse().ok()?;
+        let beside = if channel.width > 0.0 {
+            mhz - channel.down
+        } else {
+            0.0
+        };
+        Some(if self.name == QO100 {
+            up + beside
+        } else {
+            up - beside
+        })
+    }
 }
 
 const AMATEUR: &str = "List of amateur satellites";
 const WEATHER: &str = "List of weather satellites";
 const STATIONS: &str = "List of space stations";
+pub const CUBESATS: &str = "List of CubeSats";
+/// Its transponder is the only one here that does not turn the band around.
+const QO100: &str = "QO-100";
 
 const fn channel(
     name: &'static str,
@@ -80,7 +99,7 @@ const fn channel(
 }
 
 /// Frequencies of the transponders: AMSAT, https://www.amsat.org/live-linear-satellites-2/, February 2026.
-pub const SATELLITES: [Satellite; 7] = [
+pub const SATELLITES: [Satellite; 11] = [
     Satellite {
         name: "ISS",
         number: 25544,
@@ -93,7 +112,7 @@ pub const SATELLITES: [Satellite; 7] = [
         ],
     },
     Satellite {
-        name: "QO-100",
+        name: QO100,
         number: 43700,
         list: AMATEUR,
         channels: &[
@@ -140,6 +159,40 @@ pub const SATELLITES: [Satellite; 7] = [
         list: WEATHER,
         channels: &[channel("Weather picture", 137.9, 0.0, "None", "LRPT")],
     },
+    Satellite {
+        name: "AO-73",
+        number: 39444,
+        list: CUBESATS,
+        channels: &[
+            channel("Transponder", 145.96, 20.0, "435.140", "USB"),
+            channel("Telemetry", 145.935, 0.0, "None", "BPSK"),
+        ],
+    },
+    Satellite {
+        name: "AO-91",
+        number: 43017,
+        list: CUBESATS,
+        channels: &[channel("Repeater", 145.96, 0.0, "435.250", "NFM")],
+    },
+    Satellite {
+        name: "JO-97",
+        number: 43803,
+        list: CUBESATS,
+        channels: &[
+            channel("Transponder", 145.865, 20.0, "435.110", "USB"),
+            channel("Telemetry", 145.84, 0.0, "None", "BPSK"),
+        ],
+    },
+    Satellite {
+        name: "SONATE-2",
+        number: 59112,
+        list: CUBESATS,
+        channels: &[
+            channel("SSTV", 145.88, 0.0, "None", "NFM"),
+            channel("APRS", 145.825, 0.0, "145.825", "NFM"),
+            channel("Beacon", 145.84, 0.0, "None", "CW"),
+        ],
+    },
 ];
 
 /// One pass over the station. Times are in seconds since 1970.
@@ -183,6 +236,8 @@ pub struct Sky {
     download: Option<Download>,
     /// When a download was last tried.
     tried: f64,
+    /// When the source said that it was asked too often.
+    refused: f64,
 }
 
 impl Sky {
@@ -200,6 +255,7 @@ impl Sky {
             calculated: 0.0,
             download: None,
             tried: 0.0,
+            refused: 0.0,
         }
     }
 
@@ -215,6 +271,9 @@ impl Sky {
         let news = self.download.as_ref().and_then(Download::finished);
         if news.is_some() {
             self.download = None;
+            if matches!(&news, Some(Err(e)) if e == orbit_data::REFUSED) {
+                self.refused = now;
+            }
             for (kept, satellite) in self.orbits.iter_mut().zip(&SATELLITES) {
                 *kept = orbit_data::kept(satellite.number);
             }
@@ -249,12 +308,17 @@ impl Sky {
             .filter(|s| self.age(**s, now) > 2.0 * HOUR)
             .map(|s| SATELLITES[*s].number)
             .collect();
-        if due.is_empty() || self.download.is_some() {
+        if due.is_empty() || self.download.is_some() || self.is_refused(now) {
             return self.download.is_some();
         }
         self.tried = now;
         self.download = Some(Download::start(due));
         true
+    }
+
+    /// Whether the source must be left alone.
+    pub fn is_refused(&self, now: f64) -> bool {
+        (0.0..2.0 * HOUR).contains(&(now - self.refused))
     }
 
     pub fn is_loading(&self) -> bool {
@@ -504,6 +568,16 @@ mod tests {
         assert_eq!(named("QO-100", 10489.9), Some("Transponder"));
         assert_eq!(named("ISS", 145.802), Some("Voice"));
         assert_eq!(named("ISS", 100.0), None);
+
+        let send = |satellite: &str, mhz| {
+            let s = SATELLITES.iter().find(|s| s.name == satellite).unwrap();
+            s.send_for(mhz).map(|f| (f * 1e4).round() / 1e4)
+        };
+        // Most transponders turn the band around.
+        assert_eq!(send("RS-44", 435.65), Some(145.955));
+        assert_eq!(send("QO-100", 10489.8), Some(2400.3));
+        assert_eq!(send("SO-50", 436.795), Some(145.85));
+        assert_eq!(send("RS-44", 435.605), None);
     }
 
     #[test]

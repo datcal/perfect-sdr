@@ -113,6 +113,15 @@ impl Station {
             .unwrap_or(6.0)
     }
 
+    /// Where to send in Hz, so that one is heard where the receiver listens. The satellite's movement is taken into
+    /// account the other way around than for receiving.
+    pub fn send_frequency(&self) -> Option<f64> {
+        let hz = SATELLITES[self.tracked].send_for(self.listened_mhz())? * 1e6;
+        let view = self.sky.view(self.tracked, now());
+        let shift = view.filter(|v| v.elevation > -5.0);
+        Some(hz - shift.map_or(0.0, |v| v.doppler(hz)))
+    }
+
     /// Where the orbit comes from, and whether something is wrong with it.
     fn orbit_note(&self, satellite: usize) -> String {
         match self.sky.epoch(satellite, now()) {
@@ -508,6 +517,7 @@ impl Station {
         } else {
             "Another frequency".into()
         };
+        let sending = self.send_frequency().filter(|_| self.is_on("Follow send"));
         column()
             .id("frequencies")
             .flex_none()
@@ -546,6 +556,18 @@ impl Station {
                             .child(dim("Listening on"))
                             .child(div().font_weight(MEDIUM).child(listening)),
                     )
+                    .children(sending.map(|hz| {
+                        row()
+                            .h(px(28.0))
+                            .px(px(6.0))
+                            .justify_between()
+                            .child(dim("Send on"))
+                            .child(
+                                div()
+                                    .font_weight(MEDIUM)
+                                    .child(format!("{:.4} MHz", hz / 1e6)),
+                            )
+                    }))
                     .children(self.beacon_lines(cx)),
             )
     }

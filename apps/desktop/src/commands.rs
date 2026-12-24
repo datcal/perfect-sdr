@@ -425,7 +425,7 @@ pub const TOOLS: &[Tool] = &[
     tool(
         "satellite",
         false,
-        "Follows a satellite, selects a pass or marks it for recording (which does nothing yet), or loads new orbits. \
+        "Follows a satellite, selects a pass or marks it to be recorded by itself, or loads new orbits. \
          While a satellite is followed and the switch Doppler is on, receivers on one of its channels follow its \
          signal. Passes need the place of the station: set the text \"Grid locator\". Satellites and passes are in \
          state with all=true. QO-100 is received through a converter: set the text \"LNB, MHz\", follow QO-100 and tune to \
@@ -639,7 +639,7 @@ const CHANGED_CONTACT: &[(&str, &str, &str)] = contact_arguments!(
 );
 
 /// The switches that are off at the start; [`ON`] has the others.
-const OFF: [&str; 26] = [
+const OFF: [&str; 25] = [
     transceiver::SWITCH,
     "Peak hold",
     "Signal names",
@@ -657,7 +657,6 @@ const OFF: [&str; 26] = [
     "Follow receive",
     "Follow send",
     "List of CubeSats",
-    "List of new satellites",
     "Reduction",
     "Blanker",
     "Notch",
@@ -2072,6 +2071,7 @@ impl Station {
             "elevation": view.map(|v| v.elevation),
             "distance_km": view.map(|v| v.distance),
             "orbit_data_utc": self.sky.epoch(index, now).map(|e| utc(e.0)),
+            "send_on_hz": (index == self.tracked).then(|| self.send_frequency().map(f64::round)).flatten(),
             "channels": channels,
         })
     }
