@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.13.0](https://github.com/datcal/perfect-sdr/compare/v0.12.1...v0.13.0) (2026-12-24)
+
+
+### Features
+
+* **desktop:** show the last sync at the top, with a button to sync now ([7574e14](https://github.com/datcal/perfect-sdr/commit/7574e14aa5734797b34f585827ab58c46d8d0203))
+
+
+### Bug Fixes
+
+* **scan:** leave out the noise a tuner makes itself ([0784bab](https://github.com/datcal/perfect-sdr/commit/0784babcb5c2a6655f2a9b4aad12be4c57c1512a))
+* **sstv:** keep the sound when a receiver for pictures is added ([2320f83](https://github.com/datcal/perfect-sdr/commit/2320f83c9a0d20d81a82367ac14a710fec89a874))
+* **sync:** read files on a network drive to their end on an iPad ([7eb3bac](https://github.com/datcal/perfect-sdr/commit/7eb3bac410164a6bf267ccb3141b06e3186b6e68))
+
 ## [0.12.1](https://github.com/datcal/perfect-sdr/compare/v0.12.0...v0.12.1) (2026-12-24)
 
 
