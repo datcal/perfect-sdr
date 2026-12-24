@@ -123,7 +123,7 @@ impl Mode {
     }
 
     /// Step in Hz to which a click in the spectrum is rounded.
-    fn raster(self) -> f64 {
+    pub fn raster(self) -> f64 {
         match self {
             Mode::Usb | Mode::Lsb => 100.0,
             Mode::Cw => 10.0,
@@ -521,7 +521,7 @@ pub const FORM: [&str; 11] = [
 ];
 
 /// Switches that are on at the start.
-pub const ON: [&str; 26] = [
+pub const ON: [&str; 29] = [
     "Controls",
     "Receivers",
     "Band plan",
@@ -529,6 +529,9 @@ pub const ON: [&str; 26] = [
     "Navigator",
     "Doppler",
     qo100::LOCK,
+    "Link send",
+    "Beacon level",
+    "Details",
     "Footprint",
     "Sky plot",
     "Names",
@@ -1000,7 +1003,10 @@ impl Station {
                     self.scan
                         .share(radio.device, radio.searching, engine.take_spectra())
                         .into_iter()
-                        .for_each(|frame| scope.push(frame));
+                        .for_each(|frame| {
+                            self.transponder.look_closer(radio.device, &frame);
+                            scope.push(frame);
+                        });
                 }
                 // Three ticks are a little more than the time of one row.
                 Source::Sample { step }
@@ -1011,7 +1017,9 @@ impl Station {
                             .is_multiple_of(scope.row_time().as_millis() as u64 / 23) =>
                 {
                     *step += 1;
-                    scope.push_row(sample::frame(radio.center, *step));
+                    let frame = sample::frame(radio.center, *step);
+                    self.transponder.look_closer(radio.device, &frame);
+                    scope.push_row(frame);
                 }
                 Source::Sample { .. } => {}
             }
@@ -1033,7 +1041,8 @@ impl Station {
         self.at(At::On(Screen::Scan), Self::follow_scan);
         self.at(At::On(Screen::Satellites), Self::follow_satellites);
         self.at(At::On(Screen::Receive), Self::follow_transceiver);
-        self.at(At::On(Screen::Transmit), Self::follow_transponder);
+        self.at(At::On(Screen::Satellites), Self::note_transponder);
+        self.at(At::On(self.sending_screen()), Self::follow_transponder);
         self.follow_propagation(cx);
         if self.ticks.is_multiple_of(20) {
             self.follow_themes();
@@ -1500,6 +1509,7 @@ impl Station {
                 self.radios
                     .iter()
                     .for_each(|r| r.scope.borrow_mut().set_row_time(time));
+                self.transponder.near.borrow_mut().set_row_time(time);
             }
             "AGC" | rewind::KEEP | rewind::LEAD => self.sync(),
             "Bandwidth" | "Resolution" | "Window" => {
@@ -2105,6 +2115,7 @@ impl Station {
     /// Tunes the selected receiver, also if another radio shows this frequency already. Without any receiver, a radio that
     /// shows it gets one.
     pub fn jump(&mut self, frequency: f64) {
+        let frequency = self.at_radio(frequency);
         let shown = |r: &&Radio| (frequency - r.center).abs() < r.span / 2.0;
         let selected = self.receiver().map(|r| r.device);
         let Some(device) = selected.or_else(|| Some(self.radios.iter().find(shown)?.device)) else {
@@ -2139,13 +2150,18 @@ impl Station {
     /// Moves to the next multiple of the step.
     pub fn nudge(&mut self, steps: f64) {
         let Some(rx) = self.receiver() else { return };
-        let current = rx.frequency / self.step;
+        // The usual steps are wider than the stations there.
+        let step = match self.shows_qo100() {
+            true => self.step.min(rx.mode.raster()),
+            false => self.step,
+        };
+        let current = rx.frequency / step;
         let base = if steps > 0.0 {
             (current + 1e-6).floor()
         } else {
             (current - 1e-6).ceil()
         };
-        self.tune((base + steps) * self.step);
+        self.tune((base + steps) * step);
     }
 
     pub fn zoom(&mut self, device: usize, direction: i32) {
@@ -2316,6 +2332,8 @@ impl Station {
             span if span > 1e6 && fine == 2.5e3 => 25e3,
             _ => fine,
         };
+        // Where the converter has drifted, the station is still on its own frequency.
+        let hz = hz - self.drift_at(device, hz);
         Some((hz / raster).round() * raster)
     }
 
@@ -2606,7 +2624,8 @@ impl Station {
         }
         // Digits are only typed where they can be seen.
         let typing = self.is_out(Module::Controls)
-            || (self.screen == Screen::Receive && self.is_on("Controls"));
+            || (self.screen == Screen::Receive && self.is_on("Controls"))
+            || self.shows_qo100();
         match key.key.as_str() {
             "up" => self.nudge(1.0),
             "down" => self.nudge(-1.0),
@@ -2620,7 +2639,7 @@ impl Station {
             "space" => self.toggle_radio(),
             "enter" => {
                 if let Ok(mhz) = self.entry.parse::<f64>() {
-                    self.tune(mhz * 1e6);
+                    self.tune(self.at_radio(mhz * 1e6));
                 }
                 self.entry.clear();
             }

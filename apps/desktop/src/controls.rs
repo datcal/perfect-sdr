@@ -570,7 +570,8 @@ impl Station {
 
     /// The large frequency of a receiver. Wheel and click change single digits. `scale` is 1 in the controls.
     pub fn digits(&self, index: usize, scale: f32, cx: &mut Context<Self>) -> Div {
-        let hz = self.receivers.get(index).map_or(0.0, |r| r.frequency);
+        let rx = self.receivers.get(index);
+        let hz = rx.map_or(0.0, |r| r.frequency + self.shown_offset(r));
         let here = At::On(self.place());
         let look = theme();
         let height = 46.0 * scale;

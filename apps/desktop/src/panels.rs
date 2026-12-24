@@ -3,7 +3,7 @@
 //! What stands beside the spectrum: the memories and the transmit controls. Transmitting is an
 //! example so far, and says so. The SSTV picture is in `sstv.rs`.
 
-use gpui::{Context, Div, SharedString, Stateful, div, prelude::*, px, relative, rgb};
+use gpui::{AnyElement, Context, Div, SharedString, Stateful, div, prelude::*, px, relative, rgb};
 
 use crate::borders::Part;
 use crate::records::Ask;
@@ -91,27 +91,88 @@ impl Station {
             .children(buttons)
     }
 
-    /// Shows how transmitting will look. There is no code that sends anything.
-    pub fn transmit(&self, cx: &mut Context<Self>) -> Stateful<Div> {
-        let hz = self.receiver().map_or(0.0, |r| r.frequency);
-        let uplink = self.qo100_uplink();
-        let hz = uplink.unwrap_or(hz);
+    /// The lock, the large button and the words below it. There is no code that sends anything. `refused` tells why
+    /// nobody may send here.
+    pub fn send_lock(
+        &self,
+        refused: Option<&'static str>,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
         let siren = self.siren_words();
-        let ham =
-            uplink.is_some() || (144e6..=146e6).contains(&hz) || (430e6..=440e6).contains(&hz);
         let (allowed, sending) = (self.is_on("Allow transmitting"), self.transmitting);
-        let locked = !sending && !(allowed && ham && siren.is_none());
+        let locked = !sending && !(allowed && refused.is_none() && siren.is_none());
         let (label, back) = match (sending, locked) {
             (true, _) => ("Stop transmitting", hue().transmit),
             (_, true) => ("Locked", hue().section),
             _ => ("Transmit", hue().transmit_ready),
         };
-        let hint = match (ham, allowed) {
-            _ if siren.is_some() => siren.unwrap_or_default(),
-            (false, _) => "Tune to a ham band first.",
-            (_, true) => "Press to start, press again to stop.",
-            _ => "Allow transmitting first.",
+        let hint = siren.or(refused).unwrap_or(match allowed {
+            true => "Press to start, press again to stop.",
+            false => "Allow transmitting first.",
+        });
+        vec![
+            row()
+                .flex_none()
+                .gap(px(3.0))
+                .child(
+                    row()
+                        .id("allow")
+                        .gap(px(8.0))
+                        .cursor_pointer()
+                        .child(checkbox("allow box", allowed))
+                        .child("Allow transmitting")
+                        .on_click(Self::act(cx, |s| {
+                            s.toggle("Allow transmitting");
+                            s.transmitting = false;
+                        })),
+                )
+                .children(self.info("Allow transmitting", cx))
+                .into_any_element(),
+            div()
+                .id("transmit")
+                .flex()
+                .flex_none()
+                .items_center()
+                .justify_center()
+                .h(px(72.0))
+                .rounded(px(theme().radius))
+                .bg(rgb(back))
+                .text_color(rgb(if locked {
+                    hue().text_faint
+                } else {
+                    hue().text_strong
+                }))
+                .text_size(px(18.0))
+                .font_weight(MEDIUM)
+                .child(label)
+                .when(!locked, |d| {
+                    d.cursor_pointer().on_click(Self::act(cx, |s| {
+                        s.transmitting = !s.transmitting;
+                        s.transponder.sends_from = Some(s.place());
+                    }))
+                })
+                .into_any_element(),
+            self.label(hint, "Transmit button", cx)
+                .flex_none()
+                .text_color(rgb(hue().text_dim))
+                .into_any_element(),
+        ]
+    }
+
+    /// Shows how transmitting will look.
+    pub fn transmit(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+        let through = self.qo100_send();
+        let hz = match through {
+            Some(Ok(uplink)) => uplink,
+            _ => self.receiver().map_or(0.0, |r| r.frequency),
         };
+        let refused = match through {
+            Some(result) => result.err(),
+            None if (144e6..=146e6).contains(&hz) || (430e6..=440e6).contains(&hz) => None,
+            None => Some("Tune to a ham band first."),
+        };
+        let ham = refused.is_none();
+        let sending = self.transmitting;
         let power = self.value(Slider::Power);
         let output = if sending { power / 100.0 } else { 0.0 };
         self.side(
@@ -140,52 +201,7 @@ impl Station {
         .child(self.title("Send through", "Send through", cx))
         .child(self.choose("Send through", cx))
         .child(rule())
-        .child(
-            row()
-                .flex_none()
-                .gap(px(3.0))
-                .child(
-                    row()
-                        .id("allow")
-                        .gap(px(8.0))
-                        .cursor_pointer()
-                        .child(checkbox("allow box", allowed))
-                        .child("Allow transmitting")
-                        .on_click(Self::act(cx, |s| {
-                            s.toggle("Allow transmitting");
-                            s.transmitting = false;
-                        })),
-                )
-                .children(self.info("Allow transmitting", cx)),
-        )
-        .child(
-            div()
-                .id("transmit")
-                .flex()
-                .flex_none()
-                .items_center()
-                .justify_center()
-                .h(px(72.0))
-                .rounded(px(theme().radius))
-                .bg(rgb(back))
-                .text_color(rgb(if locked {
-                    hue().text_faint
-                } else {
-                    hue().text_strong
-                }))
-                .text_size(px(18.0))
-                .font_weight(MEDIUM)
-                .child(label)
-                .when(!locked, |d| {
-                    d.cursor_pointer()
-                        .on_click(Self::act(cx, |s| s.transmitting = !s.transmitting))
-                }),
-        )
-        .child(
-            self.label(hint, "Transmit button", cx)
-                .flex_none()
-                .text_color(rgb(hue().text_dim)),
-        )
+        .children(self.send_lock(refused, cx))
         .child(rule())
         .child(
             column()

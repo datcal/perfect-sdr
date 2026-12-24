@@ -61,11 +61,16 @@ pub enum Module {
     Panorama,
     Found,
     ScanControls,
+    /// The parts of the QO-100 screen.
+    CloseUp,
+    Beacon,
+    Dish,
+    Talk,
 }
 
 impl Module {
     /// All but the radios.
-    const BOXES: [Module; 18] = [
+    const BOXES: [Module; 22] = [
         Module::Controls,
         Module::Receivers,
         Module::Memories,
@@ -84,7 +89,14 @@ impl Module {
         Module::Panorama,
         Module::Found,
         Module::ScanControls,
+        Module::CloseUp,
+        Module::Beacon,
+        Module::Dish,
+        Module::Talk,
     ];
+
+    /// The parts of the Satellites screen while QO-100 is followed, without the radio.
+    const QO100: [Module; 4] = [Module::CloseUp, Module::Beacon, Module::Dish, Module::Talk];
 
     /// Whether it shows or changes the selected receiver. The list of receivers selects by itself.
     fn follows_receiver(self) -> bool {
@@ -100,6 +112,9 @@ impl Module {
                 | Module::Panorama
                 | Module::Found
                 | Module::ScanControls
+                | Module::CloseUp
+                | Module::Beacon
+                | Module::Talk
         )
     }
 
@@ -140,6 +155,10 @@ impl Module {
             Module::Panorama => "Whole band",
             Module::Found => "Found signals",
             Module::ScanControls => "Scan controls",
+            Module::CloseUp => "Close-up",
+            Module::Beacon => "Beacon",
+            Module::Dish => "Dish",
+            Module::Talk => "Talk",
         }
     }
 
@@ -163,6 +182,10 @@ impl Module {
             Module::Panorama => "wf",
             Module::Found => "tag",
             Module::ScanControls => "dsp",
+            Module::CloseUp => "zoom",
+            Module::Beacon => "lock",
+            Module::Dish => "dish",
+            Module::Talk => "radio",
         }
     }
 
@@ -187,6 +210,9 @@ impl Module {
 
     /// The screen a part belongs to, whose receiver it works with.
     pub fn screen(self) -> Screen {
+        if Module::QO100.contains(&self) {
+            return Screen::Satellites;
+        }
         let own = |s: &Screen| Module::of(*s).contains(&self);
         Screen::ALL.into_iter().find(own).unwrap_or(Screen::Receive)
     }
@@ -213,6 +239,10 @@ impl Module {
             Module::Panorama => (1100.0, 640.0),
             Module::Found => (900.0, 420.0),
             Module::ScanControls => (320.0, 760.0),
+            Module::CloseUp => (640.0, 420.0),
+            Module::Beacon => (320.0, 360.0),
+            Module::Dish => (380.0, 340.0),
+            Module::Talk => (400.0, 780.0),
         }
     }
 
@@ -233,7 +263,10 @@ impl Module {
             Part::Magnetic => Module::Magnetic,
             Part::ScanControls => Module::ScanControls,
             Part::Found => Module::Found,
-            Part::PassMap | Part::Space => return None,
+            Part::Talk => Module::Talk,
+            Part::Beacon => Module::Beacon,
+            Part::Dish => Module::Dish,
+            Part::PassMap | Part::Space | Part::Details => return None,
         })
     }
 }
@@ -702,6 +735,10 @@ impl Station {
             Module::Panorama => self.panorama(cx).into_any_element(),
             Module::Found => self.found_table(cx).flex_1().into_any_element(),
             Module::ScanControls => self.scan_controls(cx).flex_1().into_any_element(),
+            Module::CloseUp => self.close_up(cx).into_any_element(),
+            Module::Beacon => self.beacon_box(cx).into_any_element(),
+            Module::Dish => self.dish_box(cx).into_any_element(),
+            Module::Talk => self.talk(cx).into_any_element(),
         }
     }
 
@@ -780,17 +817,24 @@ impl Station {
             )
     }
 
+    fn parts(&self) -> &'static [Module] {
+        match self.shows_qo100() {
+            true => &Module::QO100,
+            false => Module::of(self.screen),
+        }
+    }
+
     /// The parts that can have a window right now, those of the present screen first.
     pub fn modules(&self) -> Vec<Module> {
         let radios = self.radios.iter().map(|r| Module::Radio(r.device));
-        let own = Module::of(self.screen);
+        let own = self.parts();
         let others = Module::BOXES.into_iter().filter(|m| !own.contains(m));
         radios.chain(own.iter().copied()).chain(others).collect()
     }
 
     /// The tab "Windows": a button for each part of the screen.
     pub fn windows_ribbon(&self, cx: &mut Context<Self>) -> Vec<Stateful<Div>> {
-        let own = Module::of(self.screen);
+        let own = self.parts();
         let buttons: Vec<_> = self
             .modules()
             .into_iter()
@@ -867,6 +911,7 @@ mod tests {
         assert_eq!(Module::from_key("radio 99"), None);
         assert_eq!(Module::from_key("radio"), None);
         let all = Screen::ALL.into_iter().flat_map(Module::of);
+        let all = all.chain(&Module::QO100);
         assert_eq!(all.count(), Module::BOXES.len());
     }
 }

@@ -1040,6 +1040,7 @@ impl Station {
             // Every part is an average already.
             follow: (1.0, 1.0),
             ages: Some(ages),
+            air: None,
         };
         // Up to where the present round has come.
         let position = searching.map(|r| (r.scanner.position() - center) / span + 0.5);

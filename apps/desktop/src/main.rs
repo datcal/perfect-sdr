@@ -35,6 +35,7 @@ mod search;
 mod sstv;
 mod station;
 mod sync;
+mod talk;
 mod theme;
 mod themes;
 mod transceiver;

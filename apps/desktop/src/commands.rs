@@ -28,7 +28,7 @@ use crate::dialogs::PAGES;
 use crate::orbit::{Outlook, SATELLITES, Satellite};
 use crate::panels::{CHOICES, GROUPS};
 use crate::propagation;
-use crate::qo100;
+use crate::qo100::{self, Kind};
 use crate::records::{Contact, Memory};
 use crate::ribbon;
 use crate::scan;
@@ -383,11 +383,29 @@ pub const TOOLS: &[Tool] = &[
          signal. Passes need the place of the station: set the text \"Grid locator\". Satellites and passes are in \
          state with all=true. QO-100 is received through a converter: set the text \"LNB, MHz\", follow QO-100 and tune to \
          tune_to_hz of a channel. The switch Beacon lock then takes out the drift, and qo100 in state tells about the \
-         beacon, how strong the station here is against it, and whether LEILA's siren sounds.",
+         beacon, how strong the station here is against it, whether LEILA's siren sounds, and what the band plan allows \
+         here. While QO-100 is followed, receivers can also be tuned to its own frequencies around 10489.75 MHz, and \
+         the Satellites screen shows its transponder. The app cannot send yet.",
         &[
             ("satellite", "string", "Name of the satellite"),
             ("pass", "integer", "Number of the pass from state"),
             ("record", "boolean", "Whether to record this pass"),
+            (
+                "go",
+                "string",
+                "Tunes to a part of QO-100 and shows its transponder: CW, Digital, Digital wide, SSB low, SSB high or Mixed. \
+                 Whole only shows it",
+            ),
+            (
+                "send_as",
+                "string",
+                "What would be sent through QO-100: Voice, CW or Digital. Sets the mode too",
+            ),
+            (
+                "move_send_hz",
+                "number",
+                "Moves the send frequency against the receiver, which switches Link send off",
+            ),
             (
                 "update",
                 "boolean",
@@ -761,6 +779,7 @@ pub fn run(
                 // Tools that belong to a screen work with its receiver, the others with that of the open screen.
                 let at = match tool {
                     "scan" => At::On(Screen::Scan),
+                    "satellite" => At::On(Screen::Satellites),
                     "transceiver" => At::On(Screen::Receive),
                     _ => At::Main,
                 };
@@ -1034,6 +1053,33 @@ impl Station {
                     let found = find("satellite", &name, all, |s| s.1.name)?;
                     self.track(found.0);
                 }
+                if let Some(name) = given.text("go")? {
+                    let goals = Self::qo100_goals().into_iter().map(|(n, p)| (n, Some(p)));
+                    let goals = goals.chain([("Whole", None)]);
+                    let goal = find("part", &name, goals, |g| g.0)?.1;
+                    self.on_qo100()?;
+                    self.show(Screen::Satellites);
+                    match goal {
+                        Some(part) => self.go_to_segment(part),
+                        None => self.show_transponder(),
+                    }
+                }
+                if let Some(name) = given.text("send_as")? {
+                    let kinds = [
+                        ("Voice", Kind::Voice),
+                        ("CW", Kind::Cw),
+                        ("Digital", Kind::Digital),
+                    ];
+                    let kind = find("kind", &name, kinds, |k| k.0)?.1;
+                    self.on_qo100()?;
+                    self.set_kind(kind);
+                }
+                if let Some(hz) = given.number("move_send_hz")? {
+                    if self.qo100_downlink().is_none() {
+                        return Err("The receiver is not on the transponder of QO-100".into());
+                    }
+                    self.send_apart(hz);
+                }
                 if let Some(pass) = given.whole("pass")? {
                     if self.sky.pass(pass).is_none() {
                         return Err(format!("There is no pass {pass}"));
@@ -1113,6 +1159,16 @@ impl Station {
             _ => {}
         }
         Ok(Value::Null)
+    }
+
+    fn on_qo100(&self) -> Result<(), String> {
+        if !qo100::is_it(self.tracked) {
+            return Err("Follow QO-100 first, with satellite".into());
+        }
+        match self.receiver() {
+            Some(_) => Ok(()),
+            None => Err("There is no receiver".into()),
+        }
     }
 
     fn scan_command(&mut self, given: &Given) -> Result<Value, String> {
@@ -1401,6 +1457,7 @@ impl Station {
     fn receiver_command(&mut self, given: &Given) -> Result<(), String> {
         let action = given.text("action")?;
         let frequency = given.number("frequency_hz")?;
+        let frequency = frequency.map(|hz| self.at_radio(hz));
         let mode = match given.text("mode")? {
             Some(name) => Some(find("mode", &name, Mode::ALL, |m| m.label())?),
             None => None,
@@ -2025,6 +2082,7 @@ mod tests {
             include_str!("panels.rs"),
             include_str!("scan.rs"),
             include_str!("sstv.rs"),
+            include_str!("talk.rs"),
         ]
         .concat();
         let quoted = |before: &'static str| {

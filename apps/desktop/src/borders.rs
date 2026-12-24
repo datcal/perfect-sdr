@@ -39,6 +39,12 @@ pub enum Part {
     ScanControls,
     /// The list of found signals.
     Found,
+    /// What is below the transponder of QO-100.
+    Details,
+    /// Receiving and sending through QO-100.
+    Talk,
+    Beacon,
+    Dish,
 }
 
 /// What a border divides.
@@ -69,6 +75,10 @@ impl Part {
             Part::Magnetic => "magnetic field",
             Part::ScanControls => "scan controls",
             Part::Found => "found signals",
+            Part::Details => "transponder details",
+            Part::Talk => "talk",
+            Part::Beacon => "beacon",
+            Part::Dish => "dish",
         }
     }
 }
@@ -85,6 +95,7 @@ impl Border {
                     | Part::ContactMap
                     | Part::Space
                     | Part::Found
+                    | Part::Details
             ),
             Border::Rows(_) => false,
             Border::Columns(_) => true,
@@ -141,6 +152,10 @@ impl Station {
             Part::Space => (90.0, 194.0, h - 180.0),
             Part::ScanControls => (240.0, 286.0, (w - 480.0) / 2.0),
             Part::Found => (80.0, (h * 0.36).round(), h - 180.0),
+            Part::Details => (180.0, 280.0, h - 240.0),
+            Part::Talk => (330.0, 372.0, w - 620.0),
+            Part::Beacon => (220.0, 262.0, (w - self.extent(Part::Talk)) * 0.4),
+            Part::Dish => (260.0, 316.0, (w - self.extent(Part::Talk)) * 0.4),
             Part::Magnetic => (240.0, 400.0, w - self.extent(Part::Bands) - 420.0),
         }
     }

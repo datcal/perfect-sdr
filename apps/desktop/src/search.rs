@@ -390,8 +390,12 @@ impl Station {
         }
 
         // Things to do that are only beside a list, in a menu or on a key.
-        let more: [Extra; 9] = [
+        let more: [Extra; 10] = [
             ("Log contact", "Logbook", "Log contact", Self::start_contact),
+            ("Talk through QO-100", "Satellites", "Go to", |s| {
+                s.show(Screen::Satellites);
+                s.open_qo100();
+            }),
             ("Search the logbook", "Logbook", "", |s| {
                 s.show(Screen::Logbook);
                 s.edit("Search");

@@ -143,14 +143,21 @@ kept in the settings folder, so everything also works without internet, for abou
 ### QO-100
 
 QO-100 sends on 10489.5 to 10490 MHz, which a converter (LNB) at the dish brings down to the reach of the radio. Enter its
-frequency in Settings, Satellites, usually 9750 MHz. Then follow QO-100 on the Satellites screen and press one of its frequencies.
+frequency in Settings, Satellites, usually 9750 MHz. Then choose QO-100 on the Satellites screen. As this satellite stands still,
+the map and the passes make room for its transponder, with the frequencies it really sends on. **Go to** tunes to a part of the band
+plan with the mode that belongs there; a click or typing a frequency such as 10489.7 works too.
 
 - **Beacon lock** finds the beacon in the middle of the transponder, measures how far converter and radio have drifted, and
   moves the receiver along. It needs about two seconds and finds the beacon up to 800 kHz beside its place.
-- **Here against beacon** compares the station you hear with the beacon. Nobody may be stronger than that.
+- **Signal here** compares the station you hear with the beacon. Nobody may be stronger than that, which is also what the dashed
+  line in the spectrum shows.
+- **Dish** tells where to point it from your grid locator, and how far to turn the LNB.
+- **Send** is a preview: it shows the send frequency and stays locked where the
+  [band plan](https://amsat-dl.org/en/p4-a-nb-transponder-bandplan-and-operating-guidelines) does not allow your mode. The app cannot
+  transmit yet, and hearing yourself with a volume of its own comes with that.
 - **LEILA** is a guard on the ground that puts a siren on stations that are too strong. The app recognizes the siren. If it is
   on your signal, sending is stopped and stays forbidden until you allow it again. The app cannot transmit yet, so for now this
-  only stops the preview of the Transmit screen.
+  only stops the preview.
 
 To try it without a dish, let the computer make up the satellite and connect the app to `127.0.0.1:1234`:
 
@@ -351,7 +358,7 @@ the radios keep playing when the screen changes. In `apps/desktop/src`, `station
 do. `screen.rs` draws the window and puts the screens together from `ribbon.rs`, `controls.rs`, `satellites.rs`,
 `propagation.rs`, `logbook.rs`, `scan.rs`, `sstv.rs`, `rewind.rs`, `panels.rs` and `dialogs.rs`, with the movable borders from `borders.rs`. `scope.rs` is the spectrum with its waterfall, `measure.rs` the box to measure in it, `draw.rs` holds the drawing tools
 and the world map, and `sample.rs` makes up signals. `update.rs` replaces the app with a newer version. `orbit.rs` knows the satellites and
-their passes, `qo100.rs` follows the beacon of QO-100, and `orbit_data.rs` loads and keeps their orbits; `propagation_data.rs` does the same for shortwave conditions. `windows.rs` gives parts their own
+their passes, `qo100.rs` follows the beacon of QO-100 and knows its band plan (`assets/qo100-band-plan.txt`), `talk.rs` draws its screen, and `orbit_data.rs` loads and keeps their orbits; `propagation_data.rs` does the same for shortwave conditions. `windows.rs` gives parts their own
 windows. `records.rs` keeps contacts and memories, `keep.rs` the controls, and `card.rs` draws QSL cards for files. `themes.rs` reads the themes in `themes`, and drawing code asks it for colors by what they are for. `mcp.rs` is the server for other programs and `commands.rs` what they can do; a test there checks that every
 switch and option is known. `search.rs` is the search of Ctrl+K. It asks the ribbon, the settings and the lists in
 `commands.rs` what there is, so new buttons made with `pictures` or `choices` and new settings are found without further
@@ -396,7 +403,8 @@ python3 scripts/check_licenses.py
 - Only the seven satellites named above. Their frequencies are part of the app and can be out of date.
 - QO-100 was tested with generated signals only, not with a dish. How LEILA's siren sounds exactly is not published: the app
   listens for any two tones that take turns evenly, and that has to be checked with the real one.
-- The spectrum shows the frequencies that arrive at the radio, so QO-100 is around 740 MHz there, and is not moved by the drift.
+- Only the screen of QO-100 shows the frequencies of the satellite. The spectrum of the other screens shows those that arrive at the
+  radio, around 740 MHz, and is not moved by the drift.
 - Passes are not recorded, and there are no reminders.
 - The audio spectrum is only drawn for sample radios.
 - The band plan is a rough one for Europe (IARU region 1). It does not say what you are allowed to use.

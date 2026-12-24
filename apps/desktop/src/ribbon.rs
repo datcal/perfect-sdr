@@ -499,7 +499,7 @@ impl Station {
                 };
                 let mut text = (i + 1).to_string();
                 if room > 100.0 || i == self.selected() {
-                    text += &format!("  {:.3}", rx.frequency / 1e6);
+                    text += &format!("  {:.3}", (rx.frequency + self.shown_offset(rx)) / 1e6);
                 }
                 if room > 142.0 {
                     text += &format!(" {}", rx.mode.label());
@@ -1006,8 +1006,10 @@ impl Station {
                 ),
             ],
             _ => {
-                let satellites: Vec<_> = self
-                    .satellites_wanted()
+                let mut wanted = self.satellites_wanted();
+                // The one that is always there goes first.
+                wanted.sort_by_key(|i| !qo100::is_it(*i));
+                let satellites: Vec<_> = wanted
                     .into_iter()
                     .map(|i| {
                         let satellite = &SATELLITES[i];
@@ -1026,19 +1028,45 @@ impl Station {
                         ))
                     })
                     .collect();
+                let track = self.group(
+                    "Track satellite",
+                    row().items_stretch().gap(px(2.0)).children(satellites),
+                    cx,
+                );
+                if self.shows_qo100() {
+                    return vec![
+                        track,
+                        self.pictures(
+                            "Frequency",
+                            vec![
+                                ("Beacon lock", "lock", qo100::LOCK, Switch(qo100::LOCK)),
+                                ("Link send", "loop", "Link send", Switch("Link send")),
+                            ],
+                            cx,
+                        ),
+                        self.small("Go to", self.qo100_places(cx), cx),
+                        self.pictures(
+                            "Show",
+                            vec![
+                                ("Band plan", "plan", "Band plan", Switch("Band plan")),
+                                (
+                                    "Beacon level",
+                                    "range",
+                                    "Beacon level",
+                                    Switch("Beacon level"),
+                                ),
+                                ("Details", "dsp", "Details", Switch("Details")),
+                            ],
+                            cx,
+                        ),
+                    ];
+                }
                 vec![
-                    self.group(
-                        "Track satellite",
-                        row().items_stretch().gap(px(2.0)).children(satellites),
-                        cx,
-                    ),
+                    track,
                     self.pictures(
                         "Radio follows",
                         vec![
-                            match self.converter() {
-                                0.0 => ("Doppler", "spec", "Doppler", Switch("Doppler")),
-                                _ => ("Beacon", "spec", qo100::LOCK, Switch(qo100::LOCK)),
-                            },
+                            ("Doppler", "spec", "Doppler", Switch("Doppler")),
                             ("Receive", "in", "Receive", Switch("Follow receive")),
                             ("Send", "out", "Send", Switch("Follow send")),
                         ],

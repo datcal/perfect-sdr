@@ -250,6 +250,19 @@ pub struct Look {
     pub follow: (f32, f32),
     /// Labels of the waterfall by their distance from its top, if its rows do not follow each other in a fixed time.
     pub ages: Option<Vec<(f32, String)>>,
+    /// A band behind a converter.
+    pub air: Option<Air>,
+}
+
+/// What is known about a band that reaches the radio through a converter.
+#[derive(Clone)]
+pub struct Air {
+    /// Added to the frequencies at the radio to get those that are sent, in Hz.
+    pub offset: f64,
+    /// Takes the place of the usual band plan: from and to at the radio in Hz, and the use.
+    pub parts: Vec<(f64, f64, &'static str)>,
+    /// A level that is marked with a line and a name.
+    pub limit: Option<(f32, &'static str)>,
 }
 
 struct Row {
@@ -825,11 +838,12 @@ impl Scope {
         ];
         let step = STEPS
             .into_iter()
-            .find(|s| s / look.span * width as f64 > 62.0)
+            .find(|s| s / look.span * width as f64 > if look.air.is_some() { 76.0 } else { 62.0 })
             .unwrap_or(5e6);
         let low = look.center - look.span / 2.0;
-        let ticks: Vec<f64> = ((low / step).ceil() as i64..)
-            .map(|n| n as f64 * step)
+        let offset = look.air.as_ref().map_or(0.0, |a| a.offset);
+        let ticks: Vec<f64> = (((low + offset) / step).ceil() as i64..)
+            .map(|n| n as f64 * step - offset)
             .take_while(|f| *f < low + look.span)
             .collect();
         for f in &ticks {
@@ -1069,7 +1083,7 @@ impl Scope {
             pen.rect(x.round(), spectrum, 1.0, 4.0, rgb(hue().mark));
             if x > GUTTER + 22.0 && x < right - 24.0 {
                 pen.text(
-                    &format!("{:.decimals$}", f / 1e6),
+                    &format!("{:.decimals$}", (f + offset) / 1e6),
                     x,
                     spectrum + 15.0,
                     TextAlign::Center,
@@ -1081,6 +1095,18 @@ impl Scope {
         if look.band_plan {
             // Bars and light stop here also where the plan has nothing to say.
             pen.rect(GUTTER, spectrum - 17.0, width, 17.0, rgb(hue().section));
+            for (i, (from, to, name)) in look.air.iter().flat_map(|a| &a.parts).enumerate() {
+                let (from, to) = (x_of(*from).max(GUTTER), x_of(*to).min(right));
+                if to - from < 1.0 {
+                    continue;
+                }
+                let back = [hue().row_selected, hue().button_lit][i % 2];
+                pen.rect(from, spectrum - 17.0, to - from - 1.0, 16.0, rgb(back));
+                if to - from > pen.width(name) + 8.0 {
+                    let (x, y) = ((from + to) / 2.0, spectrum - 5.0);
+                    pen.text(name, x, y, TextAlign::Center, rgb(hue().text));
+                }
+            }
             let shown = |p: &&Part| x_of(p.1 * 1e3) > GUTTER + 8.0 && x_of(p.0 * 1e3) < right - 8.0;
             let parts = BAND_PLAN.iter().filter(shown).any(|p| p.3);
             for (from, to, name, inner) in BAND_PLAN {
@@ -1107,6 +1133,34 @@ impl Scope {
                         TextAlign::Center,
                         rgb(hue().text),
                     );
+                }
+            }
+        }
+
+        if let Some(air) = &look.air {
+            // Outside of the band there is nothing to look for.
+            if let (Some(first), Some(last)) = (air.parts.first(), air.parts.last()) {
+                let (from, to) = (x_of(first.0), x_of(last.1));
+                for (a, b) in [(GUTTER, from.min(right)), (to.max(GUTTER), right)] {
+                    if b > a {
+                        let dark = clear(hue().background, 0x99);
+                        pen.rect(a, 0.0, b - a, spectrum, dark);
+                        pen.rect(a, below, b - a, h - below, dark);
+                    }
+                }
+            }
+            if let Some((level, name)) = air.limit {
+                let y = y_of(level).round();
+                if (0.0..spectrum - 18.0).contains(&y) {
+                    let color = rgb(hue().text);
+                    for i in 0..(width / 9.0) as usize {
+                        pen.rect(GUTTER + i as f32 * 9.0, y, 5.0, 1.0, color);
+                    }
+                    let y = if y > 18.0 { y - 5.0 } else { y + 14.0 };
+                    let x = GUTTER + width * 0.88;
+                    let wide = pen.width(name) + 8.0;
+                    pen.rect(x - wide / 2.0, y - 11.0, wide, 14.0, rgb(theme().plot));
+                    pen.text(name, x, y, TextAlign::Center, color);
                 }
             }
         }
@@ -1195,7 +1249,7 @@ impl Scope {
                 let hz = self
                     .frequency_at(pointer, look.center, look.span)
                     .map_or(look.center, |f| f.0);
-                let mut text = format!("{:.4}", hz / 1e6);
+                let mut text = format!("{:.4}", (hz + offset) / 1e6);
                 if y < spectrum {
                     text += &format!("   {:.0} {}", highest - y / spectrum * range, look.unit);
                 } else if y > below && !look.relief {

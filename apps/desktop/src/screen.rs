@@ -135,6 +135,7 @@ impl Station {
                     parts.push(self.memory_list(cx).into_any_element());
                 }
             }
+            Screen::Satellites if self.shows_qo100() => return self.qo100_screen(cx),
             Screen::Satellites => {
                 parts.push(self.satellites(cx).into_any_element());
                 if !self.is_out(Module::Passes) {
@@ -461,7 +462,7 @@ impl Station {
         let receive = own || self.screen == Screen::Receive;
         let maximized = receive && self.maximized == Some(device);
         // The small one below the satellite map has no room for the bars.
-        let small = !own && self.screen == Screen::Satellites;
+        let small = !own && self.screen == Screen::Satellites && !self.shows_qo100();
         // Narrow panes only name what must be known: that the signals are made up.
         let info = if wide {
             radio.info()
@@ -535,43 +536,7 @@ impl Station {
                 .child(close("disconnect").on_click(Self::act(cx, move |s| s.disconnect(device))))
             });
 
-        let look = Look {
-            center: radio.center,
-            span: radio.span,
-            color: radio.color(),
-            palette: self.config.palette,
-            floor: self.value(Slider::Floor),
-            contrast: self.value(Slider::Contrast),
-            peak_hold: self.config.peak_hold,
-            transmitting: self.transmitting && current,
-            marks: self.marks(device),
-            names: match self.config.names && radio.is_sample() {
-                true => sample::names()
-                    .into_iter()
-                    .map(|(hz, name)| (hz, name.into()))
-                    .collect(),
-                false => Vec::new(),
-            },
-            unit: if radio.is_sample() { "dBm" } else { "dB" },
-            band_plan: self.is_on("Band plan") && !small,
-            level_scale: self.is_on("Level scale") && !small,
-            range: match self.option("Level range") {
-                "60 dB" => 60.0,
-                "120 dB" => 120.0,
-                _ => 90.0,
-            },
-            part: self.part(),
-            style: self.signal_style(),
-            persistence: self.is_on("Persistence"),
-            relief: self.is_on("3D view"),
-            follow: match self.option("Smoothing") {
-                "Off" => (1.0, 1.0),
-                "Low" => (0.7, 0.5),
-                "High" => (0.2, 0.08),
-                _ => (0.5, 0.28),
-            },
-            ages: None,
-        };
+        let look = self.look(radio, radio.center, radio.span, small);
         let pointer = radio.scope.borrow().pointer;
         let cursor = match pointer {
             Some(p) if radio.scope.borrow().on_level_scale(p) => CursorStyle::ResizeUpDown,
@@ -662,6 +627,53 @@ impl Station {
             .when(receive && !bare && self.is_on("Navigator"), |d| {
                 d.child(self.navigator(radio, cx))
             })
+    }
+
+    /// How this part of what a radio receives is drawn. A `small` picture has no room for the bars.
+    pub fn look(&self, radio: &Radio, center: f64, span: f64, small: bool) -> Look {
+        let device = radio.device;
+        let air = self.air(radio);
+        let names = match self.config.names && radio.is_sample() {
+            true => sample::names()
+                .into_iter()
+                .map(|(hz, name)| (hz, name.into()))
+                .collect(),
+            false => self.names_on_air(air.as_ref()),
+        };
+        Look {
+            center,
+            span,
+            color: radio.color(),
+            palette: self.config.palette,
+            floor: self.value(Slider::Floor),
+            contrast: self.value(Slider::Contrast),
+            peak_hold: self.config.peak_hold,
+            transmitting: self.transmitting
+                && self.sending_screen() == self.place()
+                && self.receiver().is_some_and(|r| r.device == device),
+            marks: self.marks(device),
+            names,
+            unit: if radio.is_sample() { "dBm" } else { "dB" },
+            band_plan: self.is_on("Band plan") && !small,
+            level_scale: self.is_on("Level scale") && !small,
+            range: match self.option("Level range") {
+                "60 dB" => 60.0,
+                "120 dB" => 120.0,
+                _ => 90.0,
+            },
+            part: self.part(),
+            style: self.signal_style(),
+            persistence: self.is_on("Persistence"),
+            relief: self.is_on("3D view"),
+            follow: match self.option("Smoothing") {
+                "Off" => (1.0, 1.0),
+                "Low" => (0.7, 0.5),
+                "High" => (0.2, 0.08),
+                _ => (0.5, 0.28),
+            },
+            ages: None,
+            air,
+        }
     }
 
     /// Above the spectrum in its own window: the frequency in large digits that tune, mode, width and level.

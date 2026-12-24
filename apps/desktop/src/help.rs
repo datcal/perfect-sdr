@@ -852,6 +852,42 @@ const TEXTS: &[(&str, &str)] = &[
         "A guard on the ground that puts a siren on stations that are too strong. When it sounds on your signal, sending stops and stays forbidden until you allow it again.",
     ),
     (
+        "Link send",
+        "Keeps the send frequency where your own signal comes down on the receiver. Without it you can move the send frequency by itself, for example to meet a station that is a little beside you.",
+    ),
+    (
+        "Go to",
+        "Tunes to a part of the band plan with the mode that belongs there, and shows the whole transponder.",
+    ),
+    (
+        "Beacon level",
+        "A line at the height of the beacon. No station may stand above it.",
+    ),
+    (
+        "Details",
+        "Shows the close-up, the beacon and the direction of the dish below the transponder.",
+    ),
+    (
+        "Close-up",
+        "The stations around the receiver. Click to tune, turn the wheel for small steps.",
+    ),
+    (
+        "Dish",
+        "Where the dish has to look from your grid locator. Azimuth is the direction on the compass, measured from true north. Elevation is the height above the horizon. The skew is how far the LNB is turned in its holder.",
+    ),
+    (
+        "QO-100 receive",
+        "The frequency that the satellite sends on. The radio receives it much lower, because of the converter. Click the upper or lower half of a digit or turn the wheel on it to change it.",
+    ),
+    (
+        "Send frequency",
+        "Where you would send so that you come down on the receiver, 8089.5 MHz below it.",
+    ),
+    (
+        "QO-100 send",
+        "Shows how sending will work. The app cannot send yet. The lock stays closed near the beacons, outside of the transponder, and where your mode does not fit the band plan.",
+    ),
+    (
         "LNB, MHz",
         "What the converter at your QO-100 dish takes off the frequency. It is printed on it, usually 9750 or 9.75 GHz. 10489.7 MHz then arrives at 739.7 MHz.",
     ),
@@ -920,6 +956,8 @@ pub fn title(key: &str) -> &str {
         "Record audio" => "Audio",
         "Rewind 10 s" => "Back 10 s",
         "Start scan" => "Start",
+        "QO-100 receive" => "Receive",
+        "QO-100 send" => "Send",
         _ => key.strip_suffix(" tab").unwrap_or(key),
     }
 }

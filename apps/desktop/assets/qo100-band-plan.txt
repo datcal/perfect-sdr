@@ -1,0 +1,18 @@
+# QO-100, narrow band transponder, downlink. AMSAT-DL, "P4-A NB Transponder Bandplan and Operating Guidelines",
+# https://amsat-dl.org/en/p4-a-nb-transponder-bandplan-and-operating-guidelines, read in December 2026.
+#
+# From and to in kHz above 10489 MHz, use, frequency with a name of its own or -, name.
+# beacon: only beacons. free: kept free. cw: CW. narrow: digital modes up to 500 Hz. digital: digital modes up to 2.7 kHz.
+# voice: SSB. mixed: all of them. Nothing may be wider than 2.7 kHz.
+500 505 beacon 500 Lower beacon
+505 540 cw - CW
+540 580 narrow - Digital
+580 650 digital - Digital
+650 745 voice - SSB
+745 755 beacon 750 Middle beacon
+755 850 voice - SSB
+850 857.5 free 855 Broadcast
+857.5 865 free 860 Emergency
+865 990 mixed - Mixed modes
+990 997 beacon 993.5 Multimedia beacon
+997 1000 beacon 1000 Upper beacon

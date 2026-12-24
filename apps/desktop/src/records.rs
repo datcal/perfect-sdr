@@ -417,6 +417,10 @@ impl Station {
             return;
         }
         let changed = self.changing.clone();
+        let through = self.shows_qo100() && self.qo100_downlink().is_some();
+        if changed.is_none() && through && self.text("Satellite").is_empty() {
+            self.texts.insert("Satellite", "QO-100".into());
+        }
         let entry = match &changed {
             Some(id) => self.entry(id).ok_or("This contact was deleted".to_string()),
             None => Ok(self.new_entry(&call)),
