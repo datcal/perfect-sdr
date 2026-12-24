@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.3.0](https://github.com/datcal/perfect-sdr/compare/v0.2.1...v0.3.0) (2026-12-24)
+
+
+### Features
+
+* show whether shortwave is worth listening to right now ([f180378](https://github.com/datcal/perfect-sdr/commit/f180378bee8a2540f5f06720a99f00a11fa9e5fc))
+* show whether shortwave is worth listening to right now ([c50e6a9](https://github.com/datcal/perfect-sdr/commit/c50e6a9e16d438019be66b274bc8fccabddf2211))
+
 ## [0.2.1](https://github.com/datcal/perfect-sdr/compare/v0.2.0...v0.2.1) (2026-12-24)
 
 
