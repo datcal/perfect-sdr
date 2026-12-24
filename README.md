@@ -6,8 +6,9 @@
 A software-defined radio application for ham radio operators, written in Rust with [GPUI](https://gpui.rs).
 
 **Status: the interface and a first receiver.** It receives with an RTL-SDR on USB or over the network, shows a live spectrum and
-waterfall, and plays broadcast FM and narrow FM. All other screens (satellites, SSTV, logbook, QSL cards, transmit,
-memories, most settings) can be opened and used, but only show sample data so far, and say so. Nothing is transmitted:
+waterfall, and plays broadcast FM and narrow FM. It shows where satellites are and when they pass, and follows their Doppler
+shift. All other screens (SSTV, logbook, QSL cards, transmit, memories, most settings) can be opened and used, but only show
+sample data so far, and say so. Nothing is transmitted:
 there is no code for it. Developed on Linux; iPad and iPhone are next.
 
 ![The Receive screen with two radios, each with its spectrum and waterfall](docs/receive.png)
@@ -46,6 +47,15 @@ on this computer. On Linux the udev rules of the rtl-sdr package give access to 
 For a stick on another computer, the other end is `rtl_tcp` from the rtl-sdr package: `rtl_tcp -a 0.0.0.0`. It has no login, so use it only in a trusted network.
 Without an address the app starts with sample radios that make up their signals. Radios in the Home tab lists the sticks
 that are plugged in and takes addresses, which are remembered. `--mute` starts without sound.
+
+### Satellites
+
+Enter your grid locator, such as JO40 or JO40ab, in Settings, Station. The Satellites screen then shows the passes of the ISS,
+SO-50, RS-44, AO-7, FO-29 and Meteor-M2 4 over your station, and where QO-100 stands in your sky. While a satellite is followed,
+a receiver on one of its frequencies moves along with the Doppler shift.
+
+The orbits come from [CelesTrak](https://celestrak.org), once a day while the app runs, or as chosen in Settings, Satellites. They are
+kept in the settings folder, so everything also works without internet, for about two weeks well. Your location is not sent.
 
 ### Parts in windows of their own
 
@@ -95,6 +105,7 @@ There is no password: any program on this computer can connect while it is on, b
 | Crate | Contents |
 |---|---|
 | `crates/dsp` | Filters, demodulators, spectrum. Pure computation |
+| `crates/orbit` | Positions, passes and Doppler shift of satellites. Pure computation |
 | `crates/source` | Receivers, behind the traits `SampleStream` and `Control`. `rtl_usb` for sticks on USB, `rtl_tcp` for the network |
 | `crates/engine` | Connection, tuning, audio output and the threads. Everything an interface needs |
 | `apps/desktop` | The desktop app: the GPUI interface and the settings file |
@@ -111,7 +122,8 @@ The desktop app has one full screen per job: Receive, Satellites, SSTV, Logbook,
 the radios keep playing when the screen changes. In `apps/desktop/src`, `station.rs` holds the state and what the controls
 do. `screen.rs` draws the window and puts the screens together from `ribbon.rs`, `controls.rs`, `satellites.rs`,
 `logbook.rs`, `panels.rs` and `dialogs.rs`, with the movable borders from `borders.rs`. `scope.rs` is the spectrum with its waterfall, `draw.rs` holds the drawing tools
-and the world map, and `sample.rs` and `orbit.rs` make up signals and satellite passes. `windows.rs` gives parts their own
+and the world map, and `sample.rs` makes up signals. `orbit.rs` knows the satellites and
+their passes, and `orbit_data.rs` loads and keeps their orbits. `windows.rs` gives parts their own
 windows. `themes.rs` reads the themes in `themes`, and drawing code asks it for colors by what they are for. `mcp.rs` is the server for other programs and `commands.rs` what they can do; a test there checks that every
 switch and option is known.
 
@@ -143,10 +155,12 @@ python3 scripts/check_licenses.py
 - 24 to 1766 MHz; the direct sampling mode for shortwave is not used yet.
 - AM, USB, LSB and CW can be chosen, but have no sound yet. Filter width, AGC, noise controls and recording do nothing yet.
 - Levels of a real radio are relative to its full scale (dB, not dBm), and the S-meter is not calibrated.
-- Satellite positions and passes are made up; no orbit data is loaded, and the radio does not follow the Doppler shift.
+- Only the seven satellites named above. Their frequencies are part of the app and can be out of date.
+- QO-100 sends on 10 GHz. There is no setting for a converter (LNB) yet, so its frequencies cannot be tuned to.
+- Passes are not recorded, and there are no reminders.
 - The audio spectrum is only drawn for sample radios.
 - The band plan is a rough one for Europe (IARU region 1). It does not say what you are allowed to use.
-- Contacts, memories and most settings are forgotten when the app closes. The look of the waterfall and the sizes of the
+- Contacts, memories and most settings, the location too, are forgotten when the app closes. The look of the waterfall and the sizes of the
   boxes are kept.
 - On some networks a connection can be slow for as long as it lasts. The app notices within a second and connects again,
   up to five times in a row; if that does not help it says how much of the signal arrives.

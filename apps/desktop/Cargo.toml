@@ -15,11 +15,14 @@ hyper-util.workspace = true
 image.workspace = true
 perfect-sdr-dsp.workspace = true
 perfect-sdr-engine.workspace = true
+perfect-sdr-orbit.workspace = true
 perfect-sdr-source.workspace = true
 rmcp.workspace = true
+rustls.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
 toml.workspace = true
+ureq.workspace = true
 
 [target.'cfg(windows)'.build-dependencies]
 embed-resource = "3"

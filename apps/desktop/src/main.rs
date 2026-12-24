@@ -13,6 +13,7 @@ mod icons;
 mod logbook;
 mod mcp;
 mod orbit;
+mod orbit_data;
 mod panels;
 mod ribbon;
 mod sample;

@@ -1,0 +1,10 @@
+[package]
+name = "perfect-sdr-orbit"
+description = "Where satellites are, when they pass and how their signals shift. Pure computation, no I/O."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+sgp4.workspace = true
