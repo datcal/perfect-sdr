@@ -1,0 +1,20 @@
+name: Feature request
+description: Something you would like to do with the app
+labels: [enhancement]
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: What do you want to do on the air?
+      description: The goal helps more than a finished solution.
+    validations:
+      required: true
+  - type: textarea
+    id: today
+    attributes:
+      label: How do you do it today?
+      placeholder: Other programs, extra hardware, by hand
+  - type: input
+    id: radio
+    attributes:
+      label: Radio it is for

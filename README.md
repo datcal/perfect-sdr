@@ -1,5 +1,8 @@
 # Perfect SDR
 
+[![CI](https://github.com/datcal/perfect-sdr/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/datcal/perfect-sdr/actions/workflows/ci.yml)
+[![License: MPL-2.0](https://img.shields.io/badge/license-MPL--2.0-blue)](LICENSE)
+
 A software-defined radio application for ham radio operators, written in Rust with [GPUI](https://gpui.rs).
 
 **Status: the interface and a first receiver.** It receives with an RTL-SDR on USB or over the network, shows a live spectrum and
@@ -7,9 +10,19 @@ waterfall, and plays broadcast FM and narrow FM. All other screens (satellites, 
 memories, most settings) can be opened and used, but only show sample data so far, and say so. Nothing is transmitted:
 there is no code for it. Developed on Linux; iPad and iPhone are next.
 
+![The Receive screen with two radios, each with its spectrum and waterfall](docs/receive.png)
+
+*The Receive screen with the built-in sample signals.*
+
 ## Run
 
-Needs a current stable Rust, a C compiler and the development files of ALSA, Wayland, X11 and xkbcommon.
+Needs a current stable Rust, a C compiler and the development files of ALSA, fontconfig, Wayland, X11 and xkbcommon. On Ubuntu 24.04:
+
+```bash
+sudo apt-get install build-essential pkg-config libasound2-dev libfontconfig-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev
+```
+
+There are no ready-made downloads yet. From the source:
 
 ```bash
 cargo run --release -p perfect-sdr -- usb
@@ -121,6 +134,11 @@ python3 scripts/check_licenses.py
   boxes are kept.
 - On some networks a connection can be slow for as long as it lasts. The app notices within a second and connects again,
   up to five times in a row; if that does not help it says how much of the signal arrives.
+
+## Contributing
+
+Bug reports, tests with real radios and code are welcome, see [CONTRIBUTING.md](CONTRIBUTING.md). Please report security problems
+privately, see [SECURITY.md](SECURITY.md).
 
 ## License
 

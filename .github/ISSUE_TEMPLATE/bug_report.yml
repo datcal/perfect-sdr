@@ -1,0 +1,48 @@
+name: Bug report
+description: Something does not work as the app or the README says
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Many screens still show sample data on purpose. Please look at "Known limits" in the README first.
+        Remove private details such as host names, serial numbers and your exact location.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to see it
+      placeholder: |
+        1. Start with `cargo run --release -p perfect-sdr -- usb`
+        2. ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Commit
+      description: Output of `git rev-parse --short HEAD`
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: System
+      placeholder: Ubuntu 24.04, GNOME on Wayland, AMD graphics
+    validations:
+      required: true
+  - type: input
+    id: radio
+    attributes:
+      label: Radio
+      placeholder: RTL-SDR v3 on USB, rtl_tcp over the network, or sample radio
+  - type: textarea
+    id: output
+    attributes:
+      label: Output in the terminal
+      render: text
