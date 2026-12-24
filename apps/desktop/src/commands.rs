@@ -308,7 +308,8 @@ pub const TOOLS: &[Tool] = &[
         false,
         "Files of the whole logbook. import reads contacts from ADIF, as a file or as text, and leaves out those that \
          are there already. export and backup write all contacts into a new ADIF file in the documents folder. \
-         save_cards draws the QSL cards of all contacts in the list on the screen that need one.",
+         save_cards draws the QSL cards of all contacts in the list on the screen that need one, at most \
+         500; set Search to choose them.",
         &[
             ("action", "string", "import, export, backup or save_cards"),
             (

@@ -31,7 +31,8 @@ const ELSEWHERE: [&str; 5] = [
 ];
 
 /// Filters of the logbook, which would hide contacts after a start, and what only looks as if it did something.
-const PASSING: [&str; 5] = [
+const PASSING: [&str; 6] = [
+    "Search",
     "Band",
     "Contact mode",
     "Card state",

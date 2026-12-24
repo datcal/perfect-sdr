@@ -690,6 +690,11 @@ impl Station {
         let mut station = Self {
             texts: HashMap::from([
                 ("Call", String::new()),
+                ("Name", String::new()),
+                ("Grid", String::new()),
+                ("Satellite", String::new()),
+                ("Comment", String::new()),
+                ("Search", String::new()),
                 ("Sent", "59".into()),
                 ("Received", "59".into()),
                 ("Callsign", String::new()),

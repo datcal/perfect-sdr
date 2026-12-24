@@ -38,6 +38,8 @@ pub struct Contact {
     pub card_sent: bool,
     pub shortwave: bool,
     pub ssb: bool,
+    /// With seconds, so that two contacts in one minute stand in the right order.
+    pub moment: String,
     /// What the search looks through, in capital letters.
     pub words: String,
 }
@@ -66,6 +68,7 @@ impl Contact {
             card_sent: entry.card_sent(),
             shortwave: entry.is_shortwave(),
             ssb: entry.is_ssb(),
+            moment: format!("{} {}", entry.date(), entry.get("TIME_ON")),
             words: String::new(),
         };
         let c = &contact;
@@ -211,9 +214,10 @@ impl Records {
     pub fn problem(&self) -> Option<String> {
         match &self.contacts {
             Err(e) => Some(e.clone()),
-            Ok(store) if store.damaged > 0 => {
-                Some(format!("{} damaged lines were left out", store.damaged))
-            }
+            Ok(store) if store.damaged > 0 => Some(format!(
+                "{} left out",
+                plural(store.damaged, "damaged line")
+            )),
             Ok(_) => None,
         }
     }
@@ -259,6 +263,9 @@ pub enum Ask {
 /// Largest ADIF file that is read; a million contacts are less.
 const LARGEST: u64 = 500 << 20;
 
+/// So many cards are drawn at once. More are hardly meant, for example after an import.
+const MOST_CARDS: usize = 500;
+
 /// Today as ADIF writes it.
 fn today() -> String {
     date().replace('-', "")
@@ -288,9 +295,8 @@ impl Station {
             Ok(store) => store.all().map(|(id, f)| Contact::new(id, f)).collect(),
             Err(_) => Vec::new(),
         };
-        contacts.sort_unstable_by(|a, b| {
-            (&b.date, &b.time, &b.call, &b.id).cmp(&(&a.date, &a.time, &a.call, &a.id))
-        });
+        contacts
+            .sort_unstable_by(|a, b| (&b.moment, &b.call, &b.id).cmp(&(&a.moment, &a.call, &a.id)));
         self.contacts = contacts;
         self.contact = selected
             .and_then(|id| self.contacts.iter().position(|c| c.id == id))
@@ -468,7 +474,7 @@ impl Station {
                 (format!("Delete {name} from the memories?"), "Delete")
             }
             Some(Ask::SaveCards) => {
-                let count = plural(self.waiting_cards().len(), "card");
+                let count = plural(self.waiting_cards().map_or(0, |w| w.len()), "card");
                 (
                     format!("Save {count} as pictures? Only contacts in the list that need one."),
                     "Save",
@@ -675,13 +681,20 @@ impl Station {
     }
 
     /// The contacts in the list whose card is still to be made.
-    fn waiting_cards(&self) -> Vec<Contact> {
+    fn waiting_cards(&self) -> Result<Vec<Contact>, String> {
         let shown = self.contacts_shown().into_iter();
-        shown
+        let waiting: Vec<Contact> = shown
             .map(|i| &self.contacts[i])
             .filter(|c| c.card == Card::Make.label())
             .cloned()
-            .collect()
+            .collect();
+        match waiting.len() {
+            0 => Err("No contact in the list needs a card".into()),
+            n if n > MOST_CARDS => Err(format!(
+                "{n} cards are too many at once. Search for fewer contacts first, at most {MOST_CARDS}"
+            )),
+            _ => Ok(waiting),
+        }
     }
 
     pub fn ask_save_cards(&mut self) {
@@ -689,8 +702,8 @@ impl Station {
             self.open_settings("Station");
             self.edit("Callsign");
             self.tell(Err(e));
-        } else if self.waiting_cards().is_empty() {
-            self.say("No contact in the list needs a card");
+        } else if let Err(e) = self.waiting_cards() {
+            self.tell(Err(e));
         } else {
             self.ask(Ask::SaveCards);
         }
@@ -699,7 +712,7 @@ impl Station {
     /// Draws all waiting cards beside the window, which goes on.
     pub fn save_cards(&mut self, cx: &mut Context<Self>) -> Result<String, String> {
         let (folder, design, own, font) = self.card_job()?;
-        let contacts = self.waiting_cards();
+        let contacts = self.waiting_cards()?;
         let what = format!("{} in {}", plural(contacts.len(), "card"), folder.display());
         let done = format!("Saved {what}");
         let work = cx.background_executor().spawn(async move {
@@ -775,7 +788,12 @@ impl Station {
         if memory.name.trim().is_empty() {
             return Err("The memory needs a name".into());
         }
-        let new = vec![(memory.id.clone(), memory.fields(order))];
+        // It stands on one line in the list and on the buttons.
+        let mut fields = memory.fields(order);
+        for text in fields.values_mut() {
+            *text = text.replace(|c: char| c.is_control(), " ");
+        }
+        let new = vec![(memory.id.clone(), fields)];
         change(&mut self.records.memories, |s| s.put(new))?;
         self.list_records();
         Ok(())
