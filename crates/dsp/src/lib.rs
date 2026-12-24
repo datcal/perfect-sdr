@@ -10,6 +10,7 @@ mod fir;
 mod noise;
 mod notch;
 mod offset;
+pub mod qo100;
 mod spectrum;
 pub mod sstv;
 

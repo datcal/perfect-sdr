@@ -8,6 +8,7 @@ use gpui::{
 
 use crate::orbit::SATELLITES;
 use crate::propagation::PAGES;
+use crate::qo100;
 use crate::records::FileWish;
 use crate::search::Kind;
 use crate::station::*;
@@ -958,7 +959,10 @@ impl Station {
                     self.pictures(
                         "Radio follows",
                         vec![
-                            ("Doppler", "spec", "Doppler", Switch("Doppler")),
+                            match self.converter() {
+                                0.0 => ("Doppler", "spec", "Doppler", Switch("Doppler")),
+                                _ => ("Beacon", "spec", qo100::LOCK, Switch(qo100::LOCK)),
+                            },
                             ("Receive", "in", "Receive", Switch("Follow receive")),
                             ("Send", "out", "Send", Switch("Follow send")),
                         ],

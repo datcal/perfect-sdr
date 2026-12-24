@@ -24,6 +24,7 @@ use crate::dialogs::PAGES;
 use crate::orbit::{Outlook, SATELLITES, Satellite};
 use crate::panels::{CHOICES, GROUPS};
 use crate::propagation;
+use crate::qo100;
 use crate::records::{Contact, Memory};
 use crate::ribbon;
 use crate::station::*;
@@ -325,7 +326,9 @@ pub const TOOLS: &[Tool] = &[
         "Follows a satellite, selects a pass or marks it for recording (which does nothing yet), or loads new orbits. \
          While a satellite is followed and the switch Doppler is on, receivers on one of its channels follow its \
          signal. Passes need the place of the station: set the text \"Grid locator\". Satellites and passes are in \
-         state with all=true.",
+         state with all=true. QO-100 is received through a converter: set the text \"LNB, MHz\", follow QO-100 and tune to \
+         tune_to_hz of a channel. The switch Beacon lock then takes out the drift, and qo100 in state tells about the \
+         beacon, how strong the station here is against it, and whether LEILA's siren sounds.",
         &[
             ("satellite", "string", "Name of the satellite"),
             ("pass", "integer", "Number of the pass from state"),
@@ -1402,6 +1405,9 @@ impl Station {
             }
             let text = match field {
                 "Callsign" | "Grid locator" => text.to_uppercase(),
+                qo100::LNB if qo100::lnb(text).is_none() => {
+                    return Err("The LNB must be 4500 to 10488 MHz, usually 9750".into());
+                }
                 _ => text.to_string(),
             };
             self.texts.insert(field, text);
@@ -1553,6 +1559,7 @@ impl Station {
             "own_windows": self.config.windows.keys().collect::<Vec<_>>(),
             "question": self.question.as_ref().map(|_| self.question_text().0),
             "transmitting": self.transmitting,
+            "qo100": self.transponder_state(),
             "message": self.notice.as_ref().map(|n| n.0.as_str()),
             "sound": self.audio_error.as_deref().unwrap_or("ok"),
         })
@@ -1744,13 +1751,17 @@ impl Station {
             Outlook::Pass(_) => "rises later, see passes",
             Outlook::Never => "no pass within ten days",
         };
+        let converter = match index == self.tracked {
+            true => self.converter(),
+            false => 0.0,
+        };
         let channels: Vec<Value> = satellite
             .channels
             .iter()
             .map(|c| {
                 let hz = (c.down * 1e6).round();
                 json!({
-                    "name": c.name, "down_hz": hz, "up_mhz": c.up, "mode": c.mode,
+                    "name": c.name, "down_hz": hz, "tune_to_hz": (hz - converter).round(), "up_mhz": c.up, "mode": c.mode,
                     "doppler_hz": view.map(|v| v.doppler(hz).round()),
                 })
             })

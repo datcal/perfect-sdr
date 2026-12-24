@@ -402,7 +402,7 @@ impl Station {
         entry.set("TIME_ON", &clock().replace(':', ""));
         if let Some(rx) = self.receiver() {
             entry.set_mode(rx.mode.label());
-            entry.set_frequency(rx.frequency);
+            entry.set_frequency(self.on_air(rx));
         }
         entry.set("STATION_CALLSIGN", &self.text("Callsign").to_uppercase());
         entry.set("MY_GRIDSQUARE", self.text("Grid locator"));
