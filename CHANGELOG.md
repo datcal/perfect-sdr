@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.0](https://github.com/datcal/perfect-sdr/compare/v0.3.0...v0.4.0) (2026-12-24)
+
+
+### Features
+
+* receive SSTV pictures ([ae2a50b](https://github.com/datcal/perfect-sdr/commit/ae2a50b5768c24aaf009b2b2d337bff52e8166d9))
+
 ## [0.3.0](https://github.com/datcal/perfect-sdr/compare/v0.2.1...v0.3.0) (2026-12-24)
 
 
