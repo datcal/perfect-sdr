@@ -2064,14 +2064,12 @@ impl Station {
         self.tune(frequency);
     }
 
-    /// Tunes on the radio that already shows this frequency, if there is one.
+    /// Tunes the selected receiver, also if another radio shows this frequency already. Without any receiver, a radio that
+    /// shows it gets one.
     pub fn jump(&mut self, frequency: f64) {
-        let shown = self
-            .radios
-            .iter()
-            .find(|r| (frequency - r.center).abs() < r.span / 2.0)
-            .map(|r| r.device);
-        let Some(device) = shown.or(self.receiver().map(|r| r.device)) else {
+        let shown = |r: &&Radio| (frequency - r.center).abs() < r.span / 2.0;
+        let selected = self.receiver().map(|r| r.device);
+        let Some(device) = selected.or_else(|| Some(self.radios.iter().find(shown)?.device)) else {
             return;
         };
         let before = self.receiver().map(|r| r.frequency);
