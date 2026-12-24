@@ -16,7 +16,7 @@ You need a current stable Rust from [rustup](https://rustup.rs), a C compiler an
 sudo apt-get install build-essential pkg-config libasound2-dev libfontconfig-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev
 ```
 
-CI runs these five checks. The tests need no radio.
+CI runs these five checks on Linux. The tests need no radio.
 
 ```bash
 cargo fmt --all --check
@@ -92,6 +92,9 @@ To correct messages that are already in your pull request, use `git rebase -i ma
 
 A bot keeps one pull request open with the next version number and the changelog. When the maintainer merges it, the
 version gets its tag, and GitHub builds the downloads and publishes the release. Nobody edits version numbers by hand.
-A new crate needs an entry in `release-please-config.json`, like the others there.
+Only the app has a version: leave it out in the `Cargo.toml` of a new crate, like in the others in `crates`.
+
+Pull requests are tested on Linux. Windows and macOS are tested for each new version, and it is only published if all tests
+pass.
 
 Please follow the [code of conduct](CODE_OF_CONDUCT.md), and report security problems as described in [SECURITY.md](SECURITY.md).

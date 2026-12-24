@@ -1,12 +1,19 @@
 name: CI
 
-# Push to main: format, licenses and the tests on Linux. Pull requests, the one for a release too: Windows and macOS as well.
+# Pull requests and pushes to main are only tested on Linux. Windows and macOS take longer, so they are tested for a new
+# version: in the pull request of the release bot, and by release.yml before anything is published.
 # Without a change to code only the format and the licenses are checked. Started by hand: everything.
 on:
   push:
     branches: [main]
   pull_request:
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      version:
+        description: Tag of the version to test, on all systems
+        type: string
+        required: true
 
 permissions:
   contents: read
@@ -22,12 +29,11 @@ env:
   CARGO_PROFILE_DEV_DEBUG: 0
 
 jobs:
-  format:
-    name: Format and licenses
+  # One job, because each one has to wait for a computer and to install Rust.
+  test:
+    name: Lint and test
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    outputs:
-      code: ${{ steps.changes.outputs.code }}
+    timeout-minutes: 60
     steps:
       - name: Look whether code has changed
         id: changes
@@ -36,55 +42,46 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           BEFORE: ${{ github.event.pull_request.base.sha || github.event.before }}
           AFTER: ${{ github.event.pull_request.head.sha || github.sha }}
+          VERSION: ${{ inputs.version }}
         run: |
-          # When in doubt, for example after a force push, it counts as code.
+          # When in doubt, for example after a force push, it counts as code. A new version always does.
           code=true
-          if [ -n "$BEFORE" ] && files=$(gh api "repos/$GITHUB_REPOSITORY/compare/$BEFORE...$AFTER" --jq '.files[].filename') &&
+          if [ -z "$VERSION" ] && [ -n "$BEFORE" ] && files=$(gh api "repos/$GITHUB_REPOSITORY/compare/$BEFORE...$AFTER" --jq '.files[].filename') &&
             [ -n "$files" ] && ! grep -qvE '\.md$|^docs/|^LICENSE|^packaging/|^renovate\.json$|^\.github/(rulesets/|ISSUE_TEMPLATE/|workflows/(commits|release)\.yml$)' <<< "$files"; then
             code=false
           fi
           echo "code=$code" | tee -a "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.version }}
           persist-credentials: false
       - name: Install Rust
         run: |
-          rustup toolchain install stable --profile minimal --component rustfmt
+          rustup toolchain install stable --profile minimal --component clippy,rustfmt
           rustup default stable
       - run: cargo fmt --all --check
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: steps.changes.outputs.code == 'true'
+        with:
+          # A pull request can use what main has saved, but its own would push that out: GitHub keeps 10 GB in total.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: python3 scripts/check_licenses.py
       - run: python3 scripts/check_release.py
-
-  test:
-    name: Lint and test
-    needs: format
-    if: needs.format.outputs.code == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
       - name: Install system libraries
+        if: steps.changes.outputs.code == 'true'
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             libasound2-dev libfontconfig-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev
-      - name: Install Rust
-        run: |
-          rustup toolchain install stable --profile minimal --component clippy
-          rustup default stable
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
       # Warnings are shown but do not fail, because every new Rust version brings new ones.
       - run: cargo clippy --workspace --all-targets --locked
+        if: steps.changes.outputs.code == 'true'
       - run: cargo test --workspace --locked
+        if: steps.changes.outputs.code == 'true'
 
   systems:
     name: Test on ${{ matrix.name }}
-    needs: format
-    if: needs.format.outputs.code == 'true' && github.event_name != 'push'
+    if: inputs.version || github.event_name == 'workflow_dispatch' || startsWith(github.head_ref, 'release-please--')
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     strategy:
@@ -97,6 +94,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.version }}
           persist-credentials: false
       - name: Install Rust
         shell: bash
@@ -111,7 +109,7 @@ jobs:
   # The only required check of this file in .github/rulesets/main.json. Jobs that were not needed count as passed.
   result:
     name: CI passed
-    needs: [format, test, systems]
+    needs: [test, systems]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
