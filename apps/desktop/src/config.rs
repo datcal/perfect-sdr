@@ -21,6 +21,14 @@ pub struct Remembered {
     pub mode: Mode,
     /// 0 to 100.
     pub volume: f32,
+    /// 0 to 100, 0 is automatic.
+    pub gain: f32,
+    /// 0 to 100, 0 is off.
+    pub squelch: f32,
+    /// 0 both ears, 1 left, 2 right.
+    pub output: usize,
+    /// Width of the filter in kHz, 0 is the usual one of the mode.
+    pub width: f64,
 }
 
 impl Default for Remembered {
@@ -30,6 +38,10 @@ impl Default for Remembered {
             frequency: 100e6,
             mode: Mode::Wfm,
             volume: 60.0,
+            gain: 0.0,
+            squelch: 0.0,
+            output: 0,
+            width: 0.0,
         }
     }
 }
@@ -66,6 +78,8 @@ impl Place {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Config {
+    /// Names the files that this computer writes, see `docs/storage.md`.
+    pub device: String,
     /// `radio.NUMBER.NAME` in the file, the first one without `radio.1.`.
     pub radios: [Remembered; RADIOS],
     pub palette: Palette,
@@ -78,6 +92,8 @@ pub struct Config {
     pub sizes: BTreeMap<String, f32>,
     /// How spectrum and waterfall look, where it was changed; `view.NAME` in the file.
     pub view: BTreeMap<String, String>,
+    /// Everything else that was changed; `set.NAME` in the file. [`crate::keep`] knows what the names mean.
+    pub set: BTreeMap<String, String>,
     /// The parts that have a window of their own; `window.NAME` in the file.
     pub windows: BTreeMap<String, Place>,
 }
@@ -85,6 +101,7 @@ pub struct Config {
 impl Default for Config {
     fn default() -> Self {
         Self {
+            device: String::new(),
             radios: Default::default(),
             palette: Palette::Theme,
             peak_hold: true,
@@ -93,6 +110,7 @@ impl Default for Config {
             mcp: false,
             sizes: BTreeMap::new(),
             view: BTreeMap::new(),
+            set: BTreeMap::new(),
             windows: BTreeMap::new(),
         }
     }
@@ -153,26 +171,34 @@ fn path() -> Option<PathBuf> {
 }
 
 pub fn load() -> Config {
-    parse(
-        &path()
-            .and_then(|p| std::fs::read_to_string(p).ok())
-            .unwrap_or_default(),
-    )
+    let text = path().map(|p| (std::fs::read(&p), p));
+    let text = match text {
+        Some((Ok(bytes), _)) => String::from_utf8_lossy(&bytes).into_owned(),
+        Some((Err(e), path)) if e.kind() != std::io::ErrorKind::NotFound => {
+            eprintln!("cannot read the settings in {}: {e}", path.display());
+            String::new()
+        }
+        _ => String::new(),
+    };
+    let mut config = parse(&text);
+    if config.device.is_empty() {
+        config.device = perfect_sdr_logbook::new_id();
+    }
+    config
 }
 
-pub fn save(config: &Config) {
-    let Some(path) = path() else { return };
-    let result = path
-        .parent()
-        .map_or(Ok(()), std::fs::create_dir_all)
-        .and_then(|()| std::fs::write(&path, format(config)));
-    if let Err(e) = result {
-        eprintln!("cannot save the settings in {}: {e}", path.display());
-    }
+pub fn save(config: &Config) -> Result<(), String> {
+    let Some(path) = path() else {
+        return Err("There is no home folder".into());
+    };
+    perfect_sdr_logbook::write_safely(&path, format(config).as_bytes())
+        .map_err(|e| format!("The settings could not be saved in {}: {e}", path.display()))
 }
 
 fn format(c: &Config) -> String {
-    let mut text = String::new();
+    // Every value is one line, or a text from outside could change other settings.
+    let line = |text: &str| text.replace(|c: char| c.is_control(), " ");
+    let mut text = format!("device = {}\n", line(&c.device));
     for (i, r) in c.radios.iter().enumerate() {
         if i > 0 && *r == Remembered::default() {
             continue;
@@ -184,10 +210,14 @@ fn format(c: &Config) -> String {
         };
         text += &format!(
             "{start}address = {}\n{start}frequency = {}\n{start}mode = {}\n{start}volume = {}\n",
-            r.address,
+            line(&r.address),
             r.frequency,
             r.mode.label(),
             r.volume
+        );
+        text += &format!(
+            "{start}gain = {}\n{start}squelch = {}\n{start}output = {}\n{start}width = {}\n",
+            r.gain, r.squelch, r.output, r.width
         );
     }
     text += &format!(
@@ -203,6 +233,9 @@ fn format(c: &Config) -> String {
     }
     for (name, value) in &c.view {
         text += &format!("view.{name} = {value}\n");
+    }
+    for (name, value) in &c.set {
+        text += &format!("set.{} = {}\n", line(name), line(value));
     }
     for (name, p) in &c.windows {
         let state = if p.full { "full" } else { "normal" };
@@ -231,7 +264,12 @@ fn parse(text: &str) -> Config {
         let Some(r) = c.radios.get_mut(place) else {
             continue;
         };
+        let percent = |old: f32| number(value).map_or(old, |v| v.clamp(0.0, 100.0) as f32);
         match name {
+            // It becomes the name of a file.
+            "device" if value.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') => {
+                c.device = value.to_string()
+            }
             "address" => r.address = value.to_string(),
             "frequency" => {
                 r.frequency = number(value)
@@ -244,7 +282,15 @@ fn parse(text: &str) -> Config {
                     .find(|m| m.label() == value)
                     .unwrap_or(r.mode)
             }
-            "volume" => r.volume = number(value).map_or(r.volume, |v| v.clamp(0.0, 100.0) as f32),
+            "volume" => r.volume = percent(r.volume),
+            "gain" => r.gain = percent(r.gain),
+            "squelch" => r.squelch = percent(r.squelch),
+            "output" => r.output = value.parse().ok().filter(|o| *o < 3).unwrap_or(r.output),
+            "width" => {
+                r.width = number(value)
+                    .filter(|w| (0.0..=1000.0).contains(w))
+                    .unwrap_or(r.width)
+            }
             // Before there were themes, "palette" was always there, with Thermal if nobody had chosen.
             "palette" if value == "Thermal" => {}
             "palette" | "colors" => {
@@ -263,6 +309,8 @@ fn parse(text: &str) -> Config {
                     c.sizes.extend(size.map(|s| (name.to_string(), s as f32)));
                 } else if let Some(name) = name.strip_prefix("view.") {
                     c.view.insert(name.to_string(), value.to_string());
+                } else if let Some(name) = name.strip_prefix("set.") {
+                    c.set.insert(name.to_string(), value.to_string());
                 } else if let Some(name) = name.strip_prefix("window.") {
                     let place = Place::parse(value);
                     c.windows.extend(place.map(|p| (name.to_string(), p)));
@@ -280,6 +328,7 @@ mod tests {
     #[test]
     fn survives_a_round_trip_and_damage() {
         let config = Config {
+            device: "0b1f-22".into(),
             radios: [
                 Remembered::default(),
                 Remembered {
@@ -287,6 +336,10 @@ mod tests {
                     frequency: 145.65e6,
                     mode: Mode::Nfm,
                     volume: 33.0,
+                    gain: 58.0,
+                    squelch: 18.0,
+                    output: 2,
+                    width: 12.5,
                 },
                 Remembered::default(),
                 Remembered::default(),
@@ -298,6 +351,10 @@ mod tests {
             mcp: true,
             sizes: BTreeMap::from([("pass map".into(), 301.5)]),
             view: BTreeMap::from([("Style".into(), "Filled".into())]),
+            set: BTreeMap::from([
+                ("Callsign".into(), "TA0ABC".into()),
+                ("Height, m".into(), "a = b".into()),
+            ]),
             windows: BTreeMap::from([(
                 "radio 2".into(),
                 Place {
@@ -321,6 +378,17 @@ mod tests {
             parse("radio.0.volume = 1\nradio.9.volume = 1\nradio.x = 1"),
             Config::default()
         );
+    }
+
+    #[test]
+    fn a_text_cannot_change_other_settings() {
+        let mut config = Config::default();
+        let set = |text: &str| BTreeMap::from([("Folder".to_string(), text.to_string())]);
+        config.set = set("music\nmcp = true\rhelp = true");
+        let read = parse(&format(&config));
+        assert!(!read.mcp && !read.help);
+        assert_eq!(read.set, set("music mcp = true help = true"));
+        assert_eq!(parse("device = ../../x").device, "");
     }
 
     #[test]

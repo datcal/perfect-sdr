@@ -8,8 +8,10 @@
 //! An interface sends commands through [`Engine`] and reads [`Status`] and the spectrum whenever it draws.
 
 mod audio;
+mod file;
 
 use std::collections::VecDeque;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::sync::mpsc::{
     Receiver as MpscReceiver, RecvTimeoutError, Sender, SyncSender, TrySendError, channel,
@@ -17,12 +19,13 @@ use std::sync::mpsc::{
 };
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 pub use audio::{AudioOutput, AudioReceiver, Ear, Playback, Recording, Side};
-pub use perfect_sdr_dsp::Mode;
-pub use perfect_sdr_dsp::Window;
+use file::Recorder;
+pub use file::{Format, Recorded};
 use perfect_sdr_dsp::{AUDIO_RATE, Complex32, Demodulator, Spectrum};
+pub use perfect_sdr_dsp::{Agc, Mode, Notch, Processing, Window};
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 pub use perfect_sdr_source::rtl_usb as usb;
 use perfect_sdr_source::{Control, SampleStream};
@@ -65,6 +68,7 @@ pub struct Settings {
     pub mode: Mode,
     pub gain: Gain,
     pub squelch_db: Option<f32>,
+    pub processing: Processing,
     /// 0 to 1.
     pub volume: f32,
     /// Levels in a [`SpectrumFrame`], a power of two. More separate close signals better, but follow slower.
@@ -81,6 +85,7 @@ impl Default for Settings {
             mode: Mode::Wfm,
             gain: Gain::Auto,
             squelch_db: None,
+            processing: Processing::default(),
             volume: 0.5,
             bins: SPECTRUM_BINS,
             window: Window::default(),
@@ -121,6 +126,10 @@ pub struct Status {
     /// Part of the expected samples that arrived lately; 1 is normal. Well below 1 the network is too slow:
     /// the sound breaks up and the picture lags behind the tuning.
     pub delivery: f32,
+    /// The sound that is being recorded.
+    pub sound_file: Option<Recorded>,
+    /// The raw signal that is being recorded.
+    pub signal_file: Option<Recorded>,
 }
 
 /// One line of the waterfall.
@@ -175,6 +184,9 @@ enum Command {
     Squelch(Option<f32>),
     Volume(f32),
     Analysis(usize, Window),
+    Processing(Processing),
+    RecordSound(Option<(PathBuf, Format)>),
+    RecordSignal(Option<PathBuf>),
     Shutdown,
 }
 
@@ -182,6 +194,7 @@ enum Command {
 struct Shared {
     status: Mutex<Status>,
     spectra: Mutex<VecDeque<SpectrumFrame>>,
+    record_error: Mutex<Option<String>>,
 }
 
 /// Handle to a running engine. Dropping it closes the connection and stops the threads.
@@ -211,6 +224,9 @@ impl Engine {
             fresh_starts: FRESH_STARTS,
             wanted: (0, false),
             short: 0,
+            sound_file: None,
+            signal_file: None,
+            signal_folder: None,
         };
         let thread = std::thread::Builder::new()
             .name("sdr-dsp".into())
@@ -272,6 +288,27 @@ impl Engine {
         self.send(Command::Analysis(bins, window));
     }
 
+    /// Filter width, gain control and what is done against noise.
+    pub fn set_processing(&self, processing: Processing) {
+        self.send(Command::Processing(processing));
+    }
+
+    /// Records the sound into a new file in this folder until it is called with `None`. The volume does not matter.
+    pub fn record_sound(&self, file: Option<(PathBuf, Format)>) {
+        self.send(Command::RecordSound(file));
+    }
+
+    /// Records everything the radio receives as I and Q into a WAV file in this folder until it is called with `None`.
+    /// When the band or its width changes, the recording goes on in another file.
+    pub fn record_signal(&self, folder: Option<PathBuf>) {
+        self.send(Command::RecordSignal(folder));
+    }
+
+    /// Why a recording could not be made or ended by itself, once.
+    pub fn take_record_error(&self) -> Option<String> {
+        lock(&self.shared.record_error).take()
+    }
+
     pub fn status(&self) -> Status {
         lock(&self.shared.status).clone()
     }
@@ -313,6 +350,7 @@ fn demodulator(settings: &Settings) -> Demodulator {
     let mut demod = Demodulator::new(settings.sample_rate, settings.mode);
     demod.set_offset(settings.frequency - settings.center);
     demod.set_squelch(settings.squelch_db);
+    demod.set_processing(settings.processing);
     demod
 }
 
@@ -428,6 +466,10 @@ struct Worker {
     wanted: (u32, bool),
     /// Counts seconds in which samples were missing.
     short: u32,
+    sound_file: Option<Recorder>,
+    signal_file: Option<Recorder>,
+    /// Where the raw signal is recorded, also between two files.
+    signal_folder: Option<PathBuf>,
 }
 
 impl Worker {
@@ -513,6 +555,31 @@ impl Worker {
                 (self.settings.bins, self.settings.window) = (bins, window)
             }
             Command::Analysis(..) => {}
+            Command::Processing(processing) => self.settings.processing = processing,
+            Command::RecordSound(None) => {
+                let file = self.sound_file.take();
+                self.finish(file);
+            }
+            Command::RecordSound(Some((folder, format))) => {
+                let file = self.sound_file.take();
+                self.finish(file);
+                let name = format!(
+                    "{}_{}Hz_{}",
+                    file::time_stamp(SystemTime::now()),
+                    self.settings.frequency,
+                    self.settings.mode.label()
+                );
+                match Recorder::start(&folder, &name, format, 1, AUDIO_RATE) {
+                    Ok(file) => self.sound_file = Some(file),
+                    Err(e) => self.record_failed(&e),
+                }
+                self.show_files();
+            }
+            Command::RecordSignal(folder) => {
+                let file = self.signal_file.take();
+                self.finish(file);
+                self.signal_folder = folder;
+            }
             Command::Shutdown => {}
         }
         self.apply(&before);
@@ -569,6 +636,7 @@ impl Worker {
         } else {
             self.demod.set_offset(new.frequency - new.center);
             self.demod.set_squelch(new.squelch_db);
+            self.demod.set_processing(new.processing);
         }
         if rate_changed {
             self.delivery = Delivery::new();
@@ -579,7 +647,10 @@ impl Worker {
         if rate_changed || center_changed {
             self.spectrum.reset();
             self.settle_until = Instant::now() + SETTLE_TIME;
+            let file = self.signal_file.take();
+            self.finish(file);
         }
+        let new = &self.settings;
         let Some(control) = self.session.as_mut().and_then(|s| s.control.as_mut()) else {
             return;
         };
@@ -636,6 +707,7 @@ impl Worker {
             // Full means nobody is listening; then the audio is not needed either.
             let _ = self.audio.push((sample * volume).clamp(-1.0, 1.0));
         }
+        self.record(samples, settling);
         if !settling {
             let (center, sample_rate) = (self.settings.center, self.settings.sample_rate);
             self.spectrum.process(samples, |levels| {
@@ -660,9 +732,66 @@ impl Worker {
         status.delivery = delivery.unwrap_or(status.delivery);
         status.dropped = self.session.as_ref().map_or(0, |s| s.dropped.load(Relaxed));
         drop(status);
+        self.show_files();
         if let Some(delivery) = delivery {
             self.check_delivery(delivery);
         }
+    }
+
+    /// Adds the newest samples to the recordings.
+    fn record(&mut self, samples: &[Complex32], settling: bool) {
+        let value = |x: f32| (x.clamp(-1.0, 1.0) * 32767.0).round() as i16;
+        if let Some(file) = &mut self.sound_file {
+            // While settling it is the sound of another frequency.
+            let part = if settling { 0.0 } else { 1.0 };
+            let block = self.samples_audio.iter().map(|x| value(x * part));
+            if let Err(e) = file.push(block.collect()) {
+                self.sound_file = None;
+                self.record_failed(&e);
+            }
+        }
+        if settling {
+            return;
+        }
+        if let (None, Some(folder)) = (&self.signal_file, &self.signal_folder) {
+            let name = format!(
+                "{}_{}Hz_IQ",
+                file::time_stamp(SystemTime::now()),
+                self.settings.center
+            );
+            match Recorder::start(folder, &name, Format::Wav, 2, self.settings.sample_rate) {
+                Ok(file) => self.signal_file = Some(file),
+                Err(e) => {
+                    self.signal_folder = None;
+                    self.record_failed(&e);
+                }
+            }
+        }
+        if let Some(file) = &mut self.signal_file {
+            let block = samples.iter().flat_map(|x| [value(x.re), value(x.im)]);
+            if let Err(e) = file.push(block.collect()) {
+                self.signal_file = None;
+                self.signal_folder = None;
+                self.record_failed(&e);
+            }
+        }
+    }
+
+    fn finish(&mut self, file: Option<Recorder>) {
+        if let Some(Err(e)) = file.map(|mut f| f.finish()) {
+            self.record_failed(&e);
+        }
+        self.show_files();
+    }
+
+    fn record_failed(&mut self, error: &std::io::Error) {
+        *lock(&self.shared.record_error) = Some(error.to_string());
+    }
+
+    fn show_files(&mut self) {
+        let mut status = lock(&self.shared.status);
+        status.sound_file = self.sound_file.as_ref().map(Recorder::state);
+        status.signal_file = self.signal_file.as_ref().map(Recorder::state);
     }
 
     fn set_connection(&mut self, connection: Connection) {

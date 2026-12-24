@@ -135,6 +135,7 @@ impl Station {
                 Some(px(470.0)),
                 self.settings(cx).flex_1().min_h_0(),
             ),
+            Dialog::Question => ("Please confirm", None, self.question_box(cx).flex_none()),
         };
         let window = column()
             .id("dialog")
@@ -155,7 +156,10 @@ impl Station {
                     .pr(px(4.0))
                     .bg(rgb(hue().header))
                     .child(self.title(title, title, cx))
-                    .child(close("close dialog").on_click(Self::act(cx, |s| s.dialog = None))),
+                    .child(close("close dialog").on_click(Self::act(cx, |s| {
+                        s.dialog = None;
+                        s.question = None;
+                    }))),
             )
             .child(content)
             // A click inside must not reach the cover.
@@ -163,6 +167,7 @@ impl Station {
             .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation());
         Self::cover("dialog cover", cx, |s| {
             s.dialog = None;
+            s.question = None;
             s.editing = None;
         })
         .flex()
@@ -170,6 +175,29 @@ impl Station {
         .justify_center()
         .bg(rgba(0x0000008c))
         .child(window)
+    }
+
+    fn question_box(&self, cx: &mut Context<Self>) -> Div {
+        let (text, yes) = self.question_text();
+        let answer = cx.listener(|this, _: &gpui::ClickEvent, _, cx| {
+            this.answer_yes(cx);
+            cx.notify();
+        });
+        column()
+            .px(px(14.0))
+            .py(px(14.0))
+            .gap(px(16.0))
+            .child(text)
+            .child(
+                row()
+                    .justify_end()
+                    .gap(px(6.0))
+                    .child(button("no", "Cancel", false).on_click(Self::act(cx, |s| {
+                        s.dialog = None;
+                        s.question = None;
+                    })))
+                    .child(button("yes", yes, true).on_click(answer)),
+            )
     }
 
     fn radio_list(&self, cx: &mut Context<Self>) -> Div {
@@ -363,11 +391,12 @@ impl Station {
                 "Keeps one encrypted file in your own Drive. Preview, nothing is copied yet."
             }
             ("Station", _) => {
-                "The place is used for satellites and distances and never sent anywhere. It is not kept yet when the \
-                 app closes."
+                "The place is used for satellites and distances. The callsign and the place are written into new contacts, and \
+                 stay on this computer until you share a logbook."
             }
-            ("Satellites", _) => "The reminder is a preview. These settings are not kept yet.",
-            _ => "Preview. These settings are not used or kept yet.",
+            ("Satellites", _) => "The reminder is a preview.",
+            ("Recording", _) => "Passes are not recorded by themselves yet.",
+            _ => "Preview. These settings are kept, but not used yet.",
         };
         row()
             .items_stretch()
@@ -453,7 +482,10 @@ impl Station {
             .child(entry("Save to memories").on_click(Self::act(cx, move |s| {
                 s.tune_radio(device, frequency);
                 s.show(Screen::Receive);
-                s.on.insert("Memories");
+                if !s.is_on("Memories") {
+                    s.toggle("Memories");
+                }
+                s.save_memory();
             })))
             .child(entry("Log contact").on_click(Self::act(cx, move |s| {
                 s.tune_radio(device, frequency);
@@ -479,7 +511,7 @@ impl Station {
             "AGC" => &["Off", "Fast", "Medium", "Slow"],
             "Hours ahead" => &["2 h", "3 h", "4 h", "6 h"],
             "Satellites shown" => &["All", "Amateur", "Weather"],
-            "Band" => &["All", "2 m", "70 cm"],
+            "Band" => &["All", "HF", "2 m", "70 cm", "Other"],
             "Contact mode" => &["All", "FM", "SSB", "CW"],
             "Card state" => &["All", "Make card", "Sent", "Received"],
             "Bandwidth" => &["Automatic", "0.96 MHz", "1.92 MHz", "2.4 MHz"],

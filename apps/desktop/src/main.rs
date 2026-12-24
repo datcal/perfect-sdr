@@ -3,18 +3,22 @@
 //! Perfect SDR, the desktop app.
 
 mod borders;
+mod card;
 mod commands;
 mod config;
 mod controls;
 mod dialogs;
 mod draw;
+mod files;
 mod help;
 mod icons;
+mod keep;
 mod logbook;
 mod mcp;
 mod orbit;
 mod orbit_data;
 mod panels;
+mod records;
 mod ribbon;
 mod sample;
 mod satellites;
@@ -39,6 +43,23 @@ Without one it starts with made-up sample signals.
   --mute         start without sound
   --mcp[=PORT]   let programs on this computer control the app through MCP
   --help         show this text";
+
+/// Every font the app brings along, for the screen and for pictures of cards.
+pub const FONTS: [&[u8]; 13] = [
+    include_bytes!("../assets/fonts/Roboto-Regular.ttf"),
+    include_bytes!("../assets/fonts/Roboto-Medium.ttf"),
+    include_bytes!("../assets/fonts/Roboto-Bold.ttf"),
+    include_bytes!("../assets/fonts/Saira-Regular.ttf"),
+    include_bytes!("../assets/fonts/Saira-Medium.ttf"),
+    include_bytes!("../assets/fonts/Saira-Bold.ttf"),
+    include_bytes!("../assets/fonts/SairaCondensed-Regular.ttf"),
+    include_bytes!("../assets/fonts/SairaCondensed-Medium.ttf"),
+    include_bytes!("../assets/fonts/SairaCondensed-Bold.ttf"),
+    include_bytes!("../assets/fonts/WorkSans-Regular.ttf"),
+    include_bytes!("../assets/fonts/WorkSans-Medium.ttf"),
+    include_bytes!("../assets/fonts/WorkSans-Bold.ttf"),
+    include_bytes!("../assets/fonts/BowlbyOne-Regular.ttf"),
+];
 
 fn main() {
     let mut config = config::load();
@@ -74,22 +95,7 @@ fn main() {
     gpui_platform::application()
         .with_assets(icons::Icons)
         .run(move |cx: &mut App| {
-            let fonts: [&[u8]; 13] = [
-                include_bytes!("../assets/fonts/Roboto-Regular.ttf"),
-                include_bytes!("../assets/fonts/Roboto-Medium.ttf"),
-                include_bytes!("../assets/fonts/Roboto-Bold.ttf"),
-                include_bytes!("../assets/fonts/Saira-Regular.ttf"),
-                include_bytes!("../assets/fonts/Saira-Medium.ttf"),
-                include_bytes!("../assets/fonts/Saira-Bold.ttf"),
-                include_bytes!("../assets/fonts/SairaCondensed-Regular.ttf"),
-                include_bytes!("../assets/fonts/SairaCondensed-Medium.ttf"),
-                include_bytes!("../assets/fonts/SairaCondensed-Bold.ttf"),
-                include_bytes!("../assets/fonts/WorkSans-Regular.ttf"),
-                include_bytes!("../assets/fonts/WorkSans-Medium.ttf"),
-                include_bytes!("../assets/fonts/WorkSans-Bold.ttf"),
-                include_bytes!("../assets/fonts/BowlbyOne-Regular.ttf"),
-            ];
-            if let Err(e) = cx.text_system().add_fonts(fonts.map(Cow::Borrowed).into()) {
+            if let Err(e) = cx.text_system().add_fonts(FONTS.map(Cow::Borrowed).into()) {
                 eprintln!("cannot load the fonts: {e}");
             }
             themes::set_fonts(cx.text_system().all_font_names());

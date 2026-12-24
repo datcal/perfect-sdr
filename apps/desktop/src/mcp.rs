@@ -7,7 +7,7 @@
 
 use std::io::Write;
 use std::net::{Ipv4Addr, TcpListener};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -181,8 +181,8 @@ impl Handler {
                 };
                 let mut result = measure(&sound);
                 result["seconds"] = json!(sound.len() as f32 / recording.rate as f32);
-                if save {
-                    let path = write_wav(&sound, &recording).map_err(|e| e.to_string())?;
+                if let Some(folder) = save {
+                    let path = write_wav(&folder, &sound, &recording).map_err(|e| e.to_string())?;
                     result["file"] = json!(path);
                 }
                 Ok(vec![ContentBlock::text(result.to_string())])
@@ -248,30 +248,8 @@ fn measure(sound: &[[f32; 2]]) -> Value {
     json!({"left": side(0), "right": side(1), "alike": alike})
 }
 
-/// The music folder of the desktop, in which the recordings get a folder of their own.
-fn music_folder() -> Option<PathBuf> {
-    let home = std::env::home_dir()?;
-    let named = std::fs::read_to_string(home.join(".config/user-dirs.dirs"))
-        .ok()
-        .and_then(|text| {
-            let line = text
-                .lines()
-                .find_map(|l| l.strip_prefix("XDG_MUSIC_DIR="))?;
-            Some(PathBuf::from(
-                line.trim_matches('"')
-                    .replace("$HOME", &home.to_string_lossy()),
-            ))
-        });
-    Some(
-        named
-            .unwrap_or_else(|| home.join("Music"))
-            .join("Perfect SDR"),
-    )
-}
-
-fn write_wav(sound: &[[f32; 2]], recording: &Recording) -> std::io::Result<PathBuf> {
-    let folder = music_folder().ok_or(std::io::ErrorKind::NotFound)?;
-    std::fs::create_dir_all(&folder)?;
+fn write_wav(folder: &Path, sound: &[[f32; 2]], recording: &Recording) -> std::io::Result<PathBuf> {
+    std::fs::create_dir_all(folder)?;
     let path = folder.join(format!("{:.0}.wav", crate::station::now()));
     let mut file = std::io::BufWriter::new(std::fs::File::create_new(&path)?);
     file.write_all(&wav(sound, recording.rate))?;
