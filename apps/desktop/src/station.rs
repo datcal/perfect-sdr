@@ -38,6 +38,7 @@ use crate::sample;
 use crate::scan::Scan;
 use crate::scope::{Aim, Mark, Palette, ROW_TIME, Scope};
 use crate::search::Search;
+use crate::sound::{self, Output};
 use crate::sync::{self, Sync};
 use crate::themes::{self, Signal, theme};
 use crate::transceiver::{self, Transceiver};
@@ -443,6 +444,8 @@ pub enum Slider {
     PassTime,
     /// How far above the noise a signal is, to be found by a scan.
     Threshold,
+    /// Of everything that is played, on top of the volume of each receiver.
+    Main,
 }
 
 /// The tabs at the top. Each one is a whole screen for one job; the radios keep running when it changes.
@@ -617,8 +620,10 @@ pub struct Station {
     pub choice: Choice,
     pub audio: Option<AudioOutput>,
     pub audio_error: Option<String>,
+    /// What the output was asked for and how it stands, see `sound.rs`.
+    pub output: Output,
     /// Sound switched off for the whole program by `--mute`.
-    silent: bool,
+    pub silent: bool,
 
     pub screen: Screen,
     /// Last ribbon tab of each screen, "Home" if there is none.
@@ -759,10 +764,6 @@ impl Station {
     pub fn new(start: Start, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
-        let (audio, audio_error) = match AudioOutput::start() {
-            Ok(output) => (Some(output), None),
-            Err(e) => (None, Some(format!("No sound: {e}"))),
-        };
         cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor()
@@ -815,6 +816,10 @@ impl Station {
                 ("Callsign", String::new()),
                 ("Grid locator", String::new()),
                 ("Height, m", String::new()),
+                (sound::SPEAKER, String::new()),
+                (sound::SPEAKER_NAME, String::new()),
+                (sound::MICROPHONE, String::new()),
+                (sound::MICROPHONE_NAME, String::new()),
                 ("Correction, ppm", "0".into()),
                 (qo100::LNB, qo100::USUAL_LNB.into()),
                 ("Folder", "Perfect SDR".into()),
@@ -833,8 +838,9 @@ impl Station {
             radios: Vec::new(),
             receivers: Vec::new(),
             choice: Choice::default(),
-            audio,
-            audio_error,
+            audio: None,
+            audio_error: None,
+            output: Output::default(),
             silent: start.mute,
             screen: Screen::Receive,
             tabs: HashMap::new(),
@@ -865,12 +871,13 @@ impl Station {
                 (Slider::Power, 35.0),
                 (Slider::Microphone, 50.0),
                 (Slider::PassTime, 50.0),
+                (Slider::Main, 100.0),
             ]),
             editing: None,
             options: HashMap::from([
-                ("Speaker", "System default"),
-                ("Microphone", "System default"),
                 ("Delay", "Normal"),
+                (sound::LOW_CUT, "Off"),
+                (sound::HIGH_CUT, "Off"),
                 ("Orbit data", "Daily"),
                 ("Lowest pass", "0°"),
                 ("Propagation data", "By itself"),
@@ -945,6 +952,7 @@ impl Station {
         station.prepare_scan();
         station.defaults = station.defaults();
         station.restore();
+        station.start_sound();
         station.load_accounts();
         station.list_records();
         if start.mcp.is_some() || station.config.mcp {
@@ -1035,6 +1043,7 @@ impl Station {
             }
         }
         self.follow_past();
+        self.follow_sound();
         for index in 0..self.radios.len() {
             // Another receiver is heard now, or none.
             if self.left(self.radios[index].device).is_none() {

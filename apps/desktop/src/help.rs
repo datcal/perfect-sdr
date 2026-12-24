@@ -421,15 +421,53 @@ const TEXTS: &[(&str, &str)] = &[
         "Height, m",
         "Height of your station above sea level. It makes satellite passes a little more exact.",
     ),
-    ("Speaker", "Where the sound is played."),
-    ("Microphone", "The microphone used when you transmit."),
+    (
+        "Speaker",
+        "Where the sound of all radios is played. System default goes along when you choose another one on your desktop. If the chosen one is unplugged, the system default plays until it is back.",
+    ),
+    (
+        "Sound output",
+        "Where the sound goes right now. Test plays a note on the left and then a higher one on the right.",
+    ),
+    (
+        "Output level",
+        "How loud the left and the right side are. If a bar turns red, the sound is too loud and distorted: lower a volume.",
+    ),
+    (
+        "Main volume",
+        "The volume of everything the app plays. The volumes of the receivers stay as they are to each other.",
+    ),
+    (
+        "Low cut",
+        "Takes away deep tones below this frequency, such as hum. 300 Hz suits voices, Off suits music.",
+    ),
+    (
+        "High cut",
+        "Takes away high tones above this frequency, such as hiss. 3 kHz suits voices, Off suits music.",
+    ),
+    (
+        "Same in both ears",
+        "Plays everything on both sides, also radios that are set to the left or to the right. For listening with one ear.",
+    ),
+    (
+        "Swap left and right",
+        "For headphones worn the other way round or speakers that are connected the wrong way.",
+    ),
+    (
+        "Gaps in the sound",
+        "How often the sound of a radio broke off since the start, because the network or the computer was too slow. If it goes up while you listen, choose a longer delay. Stopping a radio counts too.",
+    ),
+    (
+        "Microphone",
+        "The microphone that will be used to transmit.",
+    ),
     (
         "Lower sound while sending",
         "Turns the receivers down while you transmit, so your voice does not echo.",
     ),
     (
         "Delay",
-        "Low reacts faster. Safe avoids gaps in the sound on slower computers.",
+        "How much sound is kept in reserve. Low is heard 0.1 seconds later, Normal 0.3 and Safe 0.6. A longer reserve bridges a slow network or computer.",
     ),
     (
         "Peak hold",

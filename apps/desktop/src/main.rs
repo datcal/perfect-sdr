@@ -32,6 +32,7 @@ mod scan;
 mod scope;
 mod screen;
 mod search;
+mod sound;
 mod sstv;
 mod station;
 mod sync;

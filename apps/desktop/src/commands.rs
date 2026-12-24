@@ -32,6 +32,7 @@ use crate::qo100::{self, Kind};
 use crate::records::{Contact, Memory};
 use crate::ribbon;
 use crate::scan;
+use crate::sound;
 use crate::station::*;
 use crate::sync;
 use crate::themes;
@@ -167,7 +168,9 @@ pub const TOOLS: &[Tool] = &[
          switches Reduction, Blanker and Notch with the sliders Noise reduction (0.3 dB per step), Noise blanker and Notch \
          frequency (50 Hz per step, 0 finds whistles by itself). Record audio and Record spectrum record the radio of the \
          selected receiver into files, which begin as long before as the option Begin recordings earlier says; state shows \
-         them.",
+         them. Speaker takes a name from sound_output in state, or System default; what is done to all sound together are the \
+         slider Main volume, the options Delay, Low cut and High cut, and the switches Same in both ears and Swap left and \
+         right.",
         &[(
             "values",
             "object",
@@ -590,7 +593,7 @@ const CHANGED_CONTACT: &[(&str, &str, &str)] = contact_arguments!(
 );
 
 /// The switches that are off at the start; [`ON`] has the others.
-const OFF: [&str; 25] = [
+const OFF: [&str; 27] = [
     transceiver::SWITCH,
     "Peak hold",
     "Signal names",
@@ -616,9 +619,12 @@ const OFF: [&str; 25] = [
     "Start with the program",
     "Record every pass",
     "Lower sound while sending",
+    sound::MONO,
+    sound::SWAPPED,
 ];
 
-pub const SLIDERS: [(&str, Slider); 9] = [
+pub const SLIDERS: [(&str, Slider); 10] = [
+    (sound::MAIN, Slider::Main),
     ("Noise reduction", Slider::Reduction),
     ("Noise blanker", Slider::Blanker),
     ("Notch frequency", Slider::Notch),
@@ -1577,7 +1583,15 @@ impl Station {
                 .filter(|v| (0.01..=1000.0).contains(v))
                 .ok_or("The step must be 0.01 to 1000 kHz")?
                 * 1e3;
+        } else if let Some(kind) = [sound::SPEAKER, sound::MICROPHONE].into_iter().find(same) {
+            let wanted = value
+                .as_str()
+                .ok_or_else(|| format!("{kind} must be text"))?;
+            self.choose_by_name(kind, wanted)?;
         } else if let Some(field) = self.texts.keys().copied().find(same) {
+            if [sound::SPEAKER_NAME, sound::MICROPHONE_NAME].contains(&field) {
+                return Err("Set Speaker or Microphone instead".into());
+            }
             if ADDRESSES.contains(&field) {
                 return Err("Use radio with action=connect for addresses".into());
             }
@@ -1751,6 +1765,7 @@ impl Station {
             "qo100": self.seen_at(At::On(Screen::Satellites), Self::transponder_state),
             "message": self.notice.as_ref().map(|n| n.0.as_str()),
             "sound": self.audio_error.as_deref().unwrap_or("ok"),
+            "sound_output": self.sound_state(),
         })
     }
 

@@ -16,6 +16,7 @@ use crate::records::FileWish;
 use crate::rewind;
 use crate::screen::mhz;
 use crate::search;
+use crate::sound;
 use crate::station::*;
 use crate::sync;
 use crate::theme::*;
@@ -28,6 +29,11 @@ pub enum Item {
     Check,
     Options,
     Info(&'static str),
+    Slide(Slider),
+    /// The speakers or microphones, see `sound.rs`.
+    Devices,
+    /// How loud the left and the right side are at the moment.
+    Level,
     /// Something that is said by the app, and what can be done about it.
     State(fn(&Station) -> String, fn(&Station) -> Option<Deed>),
 }
@@ -99,10 +105,21 @@ pub fn items(page: &str, way: &str) -> Vec<(&'static str, Item)> {
             items
         }
         "Audio" => vec![
-            ("Speaker", Options),
-            ("Microphone", Options),
+            (sound::SPEAKER, Devices),
+            (
+                "Sound output",
+                State(Station::output_words, |_| {
+                    Some(("Test", Station::test_sound))
+                }),
+            ),
+            ("Output level", Level),
+            (sound::MAIN, Slide(Slider::Main)),
+            (sound::LOW_CUT, Options),
+            (sound::HIGH_CUT, Options),
+            (sound::MONO, Check),
+            (sound::SWAPPED, Check),
             ("Delay", Options),
-            ("Lower sound while sending", Check),
+            ("Gaps in the sound", State(Station::gap_words, |_| None)),
         ],
         "Display" => vec![
             ("Theme", Options),
@@ -128,6 +145,8 @@ pub fn items(page: &str, way: &str) -> Vec<(&'static str, Item)> {
             ]
         }
         "Transmit" => vec![
+            (sound::MICROPHONE, Devices),
+            ("Lower sound while sending", Check),
             ("Longest transmission", Options),
             ("Only inside ham bands", Check),
         ],
@@ -279,7 +298,7 @@ impl Station {
             Dialog::Radios => ("Radios", None, self.radio_list(cx).flex_none()),
             Dialog::Settings => (
                 "Settings",
-                Some(px(470.0)),
+                Some(px(600.0)),
                 self.settings(cx).flex_1().min_h_0(),
             ),
             Dialog::Question => ("Please confirm", None, self.question_box(cx).flex_none()),
@@ -509,6 +528,20 @@ impl Station {
                                 .flex_none()
                                 .on_click(Self::act(cx, run))
                         })),
+                    Item::Slide(slider) => row()
+                        .w(px(300.0))
+                        .gap(px(10.0))
+                        .child(self.slider(slider, cx))
+                        .child(
+                            row()
+                                .w(px(40.0))
+                                .flex_none()
+                                .justify_end()
+                                .text_color(rgb(hue().text_soft))
+                                .child(format!("{:.0} %", self.value(slider))),
+                        ),
+                    Item::Devices => self.device_list(name, cx),
+                    Item::Level => self.output_meter(),
                     Item::Info(text) => div().text_color(rgb(hue().text_soft)).child(text),
                     Item::Options => {
                         let key = if name == "Waterfall colors" {
@@ -534,6 +567,7 @@ impl Station {
                 };
                 row()
                     .id(SharedString::from(format!("row {name}")))
+                    .flex_none()
                     .min_h(px(40.0))
                     .py(px(3.0))
                     .gap(px(12.0))
@@ -586,7 +620,12 @@ impl Station {
                 "The past is kept in memory, up to 5 MB per second and radio, so a minute takes about 290 MB. \
                  Passes are not recorded by themselves yet."
             }
-            _ => "Preview. These settings are kept, but not used yet.",
+            ("Audio", _) => {
+                "For the sound of all radios together. Volume, filter, noise reduction and the ear of a single receiver are in its \
+                 controls on the Receive screen. Recordings are not changed by any of this."
+            }
+            ("Radios", _) => "The correction and connecting again are not used yet.",
+            _ => "Not available yet: the app cannot transmit. These settings are kept for later.",
         };
         row()
             .items_stretch()
@@ -602,8 +641,10 @@ impl Station {
             )
             .child(
                 column()
+                    .id("settings page")
                     .flex_1()
                     .min_w_0()
+                    .overflow_y_scroll()
                     .px(px(16.0))
                     .py(px(8.0))
                     .children(rows)
@@ -703,9 +744,9 @@ impl Station {
     pub fn entries(name: &str) -> Vec<&'static str> {
         let choices: &[&str] = match name {
             "Theme" => return themes::names(),
-            "Speaker" => &["System default", "Headphones"],
-            "Microphone" => &["System default", "USB microphone"],
             "Delay" => &["Low", "Normal", "Safe"],
+            sound::LOW_CUT => &["Off", "100 Hz", "200 Hz", "300 Hz"],
+            sound::HIGH_CUT => &["Off", "3 kHz", "5 kHz", "8 kHz"],
             "Orbit data" => &["Daily", "Weekly", "By hand"],
             "Propagation data" => &["By itself", "By hand"],
             "Map band" => return BANDS.iter().map(|b| b.name).collect(),

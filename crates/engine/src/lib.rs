@@ -27,7 +27,10 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant, SystemTime};
 
-pub use audio::{AudioOutput, AudioReceiver, Ear, Playback, Recording, Side};
+pub use audio::{
+    AudioOutput, AudioReceiver, Delay, Device as SoundDevice, Ear, OutputState, Playback,
+    Recording, Side, Sound, Wish,
+};
 use examine::Examiner;
 pub use examine::{Examination, Examined, Progress};
 use file::{Early, Recorder};

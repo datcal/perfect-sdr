@@ -22,7 +22,7 @@ num-complex = "0.4"
 rustfft = "6"
 rtrb = "0.3"
 sgp4 = { version = "2.4", default-features = false, features = ["std"] }
-cpal = "0.18"
+cpal = { version = "0.18", features = ["pulseaudio"] }
 dns-lookup = "3"
 nusb = "0.2"
 gpui = { version = "0.3", default-features = false, features = ["font-kit"] }

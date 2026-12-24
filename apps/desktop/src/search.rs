@@ -522,7 +522,14 @@ impl Station {
                             all.push(Function::new(name, &group, "", Kind::Do, run));
                         }
                     }
-                    Item::Info(_) => {}
+                    Item::Devices => {
+                        all.extend(self.device_choices(name).into_iter().map(|(id, device)| {
+                            let run = move |s: &mut Self| s.choose_device(name, id.clone());
+                            Function::new(format!("{name}: {device}"), &group, name, Kind::Do, run)
+                        }))
+                    }
+                    // The sliders are found among all the others.
+                    Item::Info(_) | Item::Slide(_) | Item::Level => {}
                 }
             }
         }

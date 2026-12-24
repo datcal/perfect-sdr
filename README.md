@@ -237,6 +237,9 @@ copy, and nothing is lost without a connection. What is copied and how: [docs/sy
 - **Recordings begin earlier**: a recording contains the 5 seconds before the button was pressed (Settings, Recording: 3 to 10 seconds, or
   off). If you listen to the past, it begins at what you hear instead. The raw signal goes back at most to where the radio moved
   to this part of the band.
+- **Sound**: Settings, Audio chooses the speaker, with a test sound, the level of both sides, a main volume, filters against hum
+  and hiss, the same sound in both ears, left and right swapped, and how much sound is kept in reserve against gaps. If the
+  chosen speaker is unplugged, the system default plays until it is back.
 - **Recording**: Audio records the sound of the selected radio as FLAC or WAV, no matter how loud it is played. Spectrum records
   everything the radio receives as a WAV file with I and Q, about 10 MB per second at 2.4 MHz; when the radio moves to another
   part of the band, a new file begins. The files are in `Perfect SDR` in the music folder, which can be changed in Settings,
@@ -410,7 +413,7 @@ python3 scripts/check_licenses.py
 - The band plan is a rough one for Europe (IARU region 1). It does not say what you are allowed to use.
 - Contacts, memories and settings stay on this computer; sharing them between devices is not built yet. Neither is printing
   cards.
-- Some settings are kept but do nothing yet, such as the audio devices.
+- Some settings are kept but do nothing yet, such as the correction in ppm and everything about transmitting.
 - On some networks a connection can be slow for as long as it lasts. The app notices within a second and connects again,
   up to five times in a row; if that does not help it says how much of the signal arrives.
 
