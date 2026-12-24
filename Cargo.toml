@@ -15,7 +15,7 @@ perfect-sdr-source = { path = "crates/source" }
 perfect-sdr-engine = { path = "crates/engine" }
 num-complex = "0.4"
 rustfft = "6"
-rtrb = "0.3"
+rtrb = "0.4"
 cpal = "0.18"
 dns-lookup = "3"
 nusb = "0.2"
