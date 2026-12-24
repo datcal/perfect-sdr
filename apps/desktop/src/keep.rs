@@ -12,12 +12,11 @@ use crate::panels::CHOICES;
 use crate::station::*;
 
 /// Switches that start the same way every time. Whoever wants to transmit has to allow it by hand after every start.
-const NEVER: [&str; 6] = [
+const NEVER: [&str; 5] = [
     "Allow transmitting",
     "Record audio",
     "Record spectrum",
     "Repeat",
-    "Picture saved",
     "Control through MCP",
 ];
 

@@ -7,9 +7,9 @@ A software-defined radio application for ham radio operators, written in Rust wi
 
 **Status: the interface and a first receiver.** It receives with an RTL-SDR on USB or over the network, shows a live spectrum and
 waterfall, plays FM, AM, SSB and Morse code (CW), and records the sound and the raw signal. It shows where satellites are and
-when they pass, and follows their Doppler shift. It keeps a logbook with QSL cards, memories and your settings. The other
-screens (SSTV, transmit) can be opened and used, but only show sample data so far, and say so. Nothing is transmitted:
-there is no code for it. Developed on Linux; iPad and iPhone are next.
+when they pass, and follows their Doppler shift. It receives SSTV pictures and saves them. It keeps a logbook with QSL cards,
+memories and your settings. The Transmit screen can be opened, but only shows a preview so far, and says so. Nothing is
+transmitted: there is no code for it. Developed on Linux; iPad and iPhone are next.
 
 ![The Receive screen with two radios, each with its spectrum and waterfall](docs/receive.png)
 
@@ -125,6 +125,25 @@ go to `Perfect SDR` in your documents folder. Everything else is in the folder f
   part of the band, a new file begins. The files are in `Perfect SDR` in the music folder, which can be changed in Settings,
   Recording. Above 4 GB they are RF64 files, which not every program reads.
 
+### SSTV pictures
+
+Tune to a station that sends pictures, for example the ISS on 145.800 MHz in NFM. The SSTV screen draws each picture while it
+arrives, and saves it when it ends as a PNG file in `Perfect SDR/SSTV` in your pictures folder. This also works while another
+screen is open, on every connected radio, in NFM, AM, USB and LSB. Volume, squelch, notch and noise reduction do not affect
+the picture.
+
+- **Recognized by themselves**: Robot 36 and 72, Martin 1 and 2, Scottie 1, 2 and DX, PD50 to PD290, Pasokon P3, P5 and P7,
+  Wraase SC2-120 and SC2-180.
+- **Beginning missed**: the app usually finds out the mode from the lines after a few seconds, and draws from the first line it
+  heard. If the signal is too weak for that, choose the mode by hand under Picture mode.
+- **Corrected by themselves**: slant, a receiver that is up to 200 Hz off the frequency, and gaps when the network loses samples.
+
+To decode a WAV recording of the app, without the app:
+
+```bash
+cargo run --release -p perfect-sdr-dsp --example sstv -- recording.wav
+```
+
 ### Themes
 
 Receive > View > Theme changes the look of the whole app, and Signal display how the spectrum is drawn. Four themes come
@@ -141,7 +160,7 @@ In this folder Claude Code finds it by itself (`.mcp.json`), elsewhere:
 claude mcp add --transport http perfect-sdr http://127.0.0.1:7373/mcp
 ```
 
-An assistant can read the state, use radios, receivers, screens, switches and options, search and change the logbook and the memories, measure and record the sound of
+An assistant can read the state, use radios, receivers, screens, switches and options, search and change the logbook and the memories, look at SSTV pictures, measure and record the sound of
 each side, and take pictures of the window (Linux only so far). For everything else it can click and type in the window.
 There is no password: any program on this computer can connect while it is on, but no other computer and no web page.
 "Allow transmitting" can only be switched on by hand.
@@ -166,7 +185,7 @@ There is no password: any program on this computer can connect while it is on, b
 
 | Crate | Contents |
 |---|---|
-| `crates/dsp` | Filters, demodulators, gain control, noise reduction, spectrum. Pure computation |
+| `crates/dsp` | Filters, demodulators, gain control, noise reduction, spectrum, SSTV decoder. Pure computation |
 | `crates/orbit` | Positions, passes and Doppler shift of satellites. Pure computation |
 | `crates/source` | Receivers, behind the traits `SampleStream` and `Control`. `rtl_usb` for sticks on USB, `rtl_tcp` for the network |
 | `crates/engine` | Connection, tuning, audio output, recordings and the threads. Everything an interface needs |
@@ -184,7 +203,7 @@ address, frequency, mode and volume of each. Of several receivers on one radio, 
 The desktop app has one full screen per job: Receive, Satellites, SSTV, Logbook, Transmit. Each has its own ribbon, and
 the radios keep playing when the screen changes. In `apps/desktop/src`, `station.rs` holds the state and what the controls
 do. `screen.rs` draws the window and puts the screens together from `ribbon.rs`, `controls.rs`, `satellites.rs`,
-`logbook.rs`, `panels.rs` and `dialogs.rs`, with the movable borders from `borders.rs`. `scope.rs` is the spectrum with its waterfall, `draw.rs` holds the drawing tools
+`logbook.rs`, `sstv.rs`, `panels.rs` and `dialogs.rs`, with the movable borders from `borders.rs`. `scope.rs` is the spectrum with its waterfall, `draw.rs` holds the drawing tools
 and the world map, and `sample.rs` makes up signals. `orbit.rs` knows the satellites and
 their passes, and `orbit_data.rs` loads and keeps their orbits. `windows.rs` gives parts their own
 windows. `records.rs` keeps contacts and memories, `keep.rs` the controls, and `card.rs` draws QSL cards for files. `themes.rs` reads the themes in `themes`, and drawing code asks it for colors by what they are for. `mcp.rs` is the server for other programs and `commands.rs` what they can do; a test there checks that every
@@ -215,7 +234,8 @@ python3 scripts/check_licenses.py
 ## Known limits
 
 - Mono only, no RDS.
-- 24 to 1766 MHz; the direct sampling mode for shortwave is not used yet.
+- 24 to 1766 MHz; the direct sampling mode for shortwave is not used yet. SSTV on 14.230 MHz therefore cannot be received yet.
+- The SSTV decoder was tested with generated signals, but not with a real radio yet. It cannot send pictures.
 - AM, USB, LSB, CW, the noise controls and recording were tested with generated signals, but not with a real radio yet.
 - Recordings cannot be played in the app yet, and passes are not recorded by themselves.
 - Levels of a real radio are relative to its full scale (dB, not dBm), and the S-meter is not calibrated.
