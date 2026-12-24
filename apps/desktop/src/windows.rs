@@ -485,6 +485,10 @@ impl Station {
 
     /// The window that was clicked last has the menus. Those of another one close.
     pub fn touched(&mut self, module: Option<Module>) {
+        if module.is_none() {
+            // Somebody uses it the way it is.
+            self.opens_full = false;
+        }
         if self.front != module {
             self.front = module;
             self.menu = None;
@@ -545,6 +549,11 @@ impl Station {
             full: false,
             monitor: String::new(),
         });
+        if self.opens_full && !window.is_fullscreen() {
+            self.config.main = Some(old);
+            return;
+        }
+        self.opens_full = false;
         self.config.main = Some(place_of(window, old, cx));
     }
 

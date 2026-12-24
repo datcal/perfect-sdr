@@ -134,7 +134,11 @@ pub const TOOLS: &[Tool] = &[
             ("width_khz", "number", "Filter width in kHz"),
             ("volume", "number", "0 to 100"),
             ("squelch", "number", "0 to 100, 0 is off"),
-            ("output", "string", "both, left or right"),
+            (
+                "output",
+                "string",
+                "both, left or right. Changes all receivers of the same radio, which share one sound",
+            ),
             ("muted", "boolean", "Silences only this receiver"),
         ],
     ),

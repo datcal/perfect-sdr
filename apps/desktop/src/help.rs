@@ -237,7 +237,7 @@ const TEXTS: &[(&str, &str)] = &[
     ),
     (
         "Out",
-        "Which ear the receiver plays in: left, right or both. Useful for listening to two signals at once.",
+        "Which ear plays the radio: left, right or both. Useful for listening to two radios at once. All receivers of one radio share it, because only one of them is heard.",
     ),
     (
         "Mute",
