@@ -12,6 +12,7 @@ publish = false
 [workspace.dependencies]
 perfect-sdr-dsp = { path = "crates/dsp" }
 perfect-sdr-orbit = { path = "crates/orbit" }
+perfect-sdr-propagation = { path = "crates/propagation" }
 perfect-sdr-source = { path = "crates/source" }
 perfect-sdr-engine = { path = "crates/engine" }
 perfect-sdr-logbook = { path = "crates/logbook" }

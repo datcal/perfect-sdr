@@ -31,6 +31,11 @@ pub enum Part {
     Transmit,
     Card,
     ContactMap,
+    /// The column with the state of the bands.
+    Bands,
+    /// What is below the propagation map.
+    Space,
+    Magnetic,
 }
 
 /// What a border divides.
@@ -56,6 +61,9 @@ impl Part {
             Part::Transmit => "transmit",
             Part::Card => "card",
             Part::ContactMap => "contact map",
+            Part::Bands => "bands",
+            Part::Space => "space",
+            Part::Magnetic => "magnetic field",
         }
     }
 }
@@ -66,7 +74,7 @@ impl Border {
         match self {
             Border::Part(part) => !matches!(
                 part,
-                Part::Receivers | Part::Map | Part::PassMap | Part::ContactMap
+                Part::Receivers | Part::Map | Part::PassMap | Part::ContactMap | Part::Space
             ),
             Border::Rows(_) => false,
             Border::Columns(_) => true,
@@ -119,6 +127,9 @@ impl Station {
             Part::Transmit => (340.0, 440.0, w - 560.0),
             Part::Card => (320.0, 400.0, w - 700.0),
             Part::ContactMap => (80.0, 228.0, h - 220.0),
+            Part::Bands => (460.0, 520.0, w - 560.0),
+            Part::Space => (90.0, 194.0, h - 180.0),
+            Part::Magnetic => (240.0, 400.0, w - self.extent(Part::Bands) - 420.0),
         }
     }
 
@@ -252,7 +263,7 @@ impl Station {
                 // These lie left of or above their border.
                 let leads = matches!(
                     part,
-                    Part::Controls | Part::Frequencies | Part::Map | Part::PassMap
+                    Part::Controls | Part::Frequencies | Part::Map | Part::PassMap | Part::Magnetic
                 );
                 let (least, _, most) = self.limits(part);
                 let size = if leads {
