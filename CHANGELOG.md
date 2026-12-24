@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.10.1](https://github.com/datcal/perfect-sdr/compare/v0.10.0...v0.10.1) (2026-12-24)
+
+
+### Bug Fixes
+
+* list a radio on the network only once ([3e971d9](https://github.com/datcal/perfect-sdr/commit/3e971d9470e7e03428d5346179d8442d9871a848))
+
 ## [0.10.0](https://github.com/datcal/perfect-sdr/compare/v0.9.0...v0.10.0) (2026-12-24)
 
 
