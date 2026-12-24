@@ -31,6 +31,17 @@ jobs:
     steps:
       - id: release
         uses: googleapis/release-please-action@27f1e904f8f8f51ba798e71484ab92895a74d0dc # v5.0.4
+      # If the release pull request is merged while the action updates it, the action opens it again, without a label.
+      # The next version would take that one over with its old title.
+      - name: Close a repeated release pull request
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh pr list --head release-please--branches--main--components--perfect-sdr --json number,labels,isCrossRepository \
+            --jq '.[] | select(.isCrossRepository | not) | select(all(.labels[]; .name != "autorelease: pending")) | .number' |
+            xargs -rn 1 gh pr close --comment "Opened by mistake: this version has just been released."
 
   # At the same time as the builds, but nothing is published without it.
   tests:
