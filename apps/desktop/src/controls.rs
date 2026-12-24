@@ -10,6 +10,8 @@ use gpui::{
     Stateful, TextAlign, canvas, div, fill, point, prelude::*, px, relative, rgb, size,
 };
 
+use perfect_sdr_engine::HEARD_STEP;
+
 use crate::borders::Part;
 use crate::choice::At;
 use crate::draw::{Brush, drawing, section};
@@ -365,7 +367,7 @@ impl Station {
             ))
     }
 
-    /// What is heard, by tone. Made up for the sample radios; the sound of a real one is not measured yet.
+    /// What is heard, by tone. Made up for the sample radios.
     fn audio_spectrum(
         &self,
         rx: &Receiver,
@@ -373,37 +375,67 @@ impl Station {
         level: Option<(f32, f32)>,
         cx: &mut Context<Self>,
     ) -> Div {
-        let sample = radio.is_sample();
-        let loud = sample && !rx.muted && level.is_some_and(|l| l.1 > 10.0);
-        let time = (self.ticks / 6 % 997) as f32;
+        const WIDTH: f32 = 262.0;
+        // From 100 Hz to 5 kHz, each octave with the same width.
+        let place = |hz: f32| (hz / 100.0).ln() / 50f32.ln();
+        let curve: Vec<(f32, f32)> = match &radio.source {
+            Source::Sample { .. } => {
+                let loud = !rx.muted && level.is_some_and(|l| l.1 > 10.0);
+                let time = (self.ticks / 6 % 997) as f32;
+                let height = |x: f32| {
+                    let voice = (-((x - 80.0 - 18.0 * (time * 0.13).sin()) / 62.0).powi(2)).exp();
+                    if loud {
+                        48.0 * voice * (0.55 + 0.45 * (x * 0.31 + time * 0.21).sin().abs())
+                            + 3.0 * (x + time).sin().abs()
+                    } else {
+                        1.5 * (x * 1.9 + time).sin().abs()
+                    }
+                };
+                (0..=52)
+                    .map(|i| i as f32 * 5.0)
+                    .map(|x| (x, 60.0 - height(x)))
+                    .collect()
+            }
+            // Only one receiver of a radio is heard.
+            Source::Live { engine, .. }
+                if radio.running && self.audible(radio.device).is_some_and(|r| r.id == rx.id) =>
+            {
+                let heard = engine.heard();
+                heard
+                    .iter()
+                    .enumerate()
+                    .map(|(i, level)| (place(i as f32 * HEARD_STEP), level))
+                    .filter(|(x, _)| (0.0..=1.0).contains(x))
+                    // From -85 dB at the bottom to -5 dB at the top.
+                    .map(|(x, level)| (x * WIDTH, 60.0 - ((level + 85.0) * 0.75).clamp(0.0, 60.0)))
+                    .collect()
+            }
+            Source::Live { .. } => Vec::new(),
+        };
+        let silent = curve.is_empty();
         let color = radio.color();
-        let picture = drawing(262.0, move |b| {
-            for x in [40.0, 95.0, 150.0, 205.0] {
-                b.rect(x, 0.0, 1.0, 62.0, rgb(theme().grid));
+        let picture = drawing(WIDTH, move |b| {
+            for hz in [300.0, 1000.0, 3000.0] {
+                b.rect(place(hz) * WIDTH, 0.0, 1.0, 62.0, rgb(theme().grid));
             }
             for y in [21.0, 42.0] {
-                b.rect(0.0, y, 262.0, 1.0, rgb(theme().grid));
+                b.rect(0.0, y, WIDTH, 1.0, rgb(theme().grid));
             }
-            if !sample {
+            let (Some(first), Some(last)) = (curve.first(), curve.last()) else {
                 return;
-            }
-            let curve = (0..=52).map(|i| {
-                let x = i as f32 * 5.0;
-                let voice = (-((x - 80.0 - 18.0 * (time * 0.13).sin()) / 62.0).powi(2)).exp();
-                let height = if loud {
-                    48.0 * voice * (0.55 + 0.45 * (x * 0.31 + time * 0.21).sin().abs())
-                        + 3.0 * (x + time).sin().abs()
-                } else {
-                    1.5 * (x * 1.9 + time).sin().abs()
-                };
-                (x, 60.0 - height)
-            });
-            let curve: Vec<_> = curve.collect();
+            };
             let mut area = curve.clone();
-            area.extend([(262.0, 62.0), (0.0, 62.0)]);
+            area.extend([(last.0, 62.0), (first.0, 62.0)]);
             b.shape(&area, None, gpui::Hsla::from(rgb(color)).opacity(0.22));
             b.shape(&curve, Some(1.2), rgb(color));
         });
+        let tone = |hz: f32, text: &'static str| {
+            div()
+                .absolute()
+                .left(relative(place(hz)))
+                .ml(px(-14.0))
+                .child(text)
+        };
         column()
             .child(
                 div()
@@ -412,25 +444,20 @@ impl Station {
                     .overflow_hidden()
                     .bg(rgb(theme().plot))
                     .child(picture)
-                    .when(!sample, |d| {
-                        d.child(
-                            dim("Not measured yet")
-                                .absolute()
-                                .left(px(8.0))
-                                .top(px(22.0)),
-                        )
+                    .when(silent, |d| {
+                        d.child(dim("Not heard now").absolute().left(px(8.0)).top(px(22.0)))
                     }),
             )
             .child(
                 row()
-                    .justify_between()
+                    .relative()
                     .pt(px(1.0))
                     .text_size(px(small()))
                     .text_color(rgb(hue().text_dim))
                     .child(self.label("Audio", "Audio spectrum", cx))
-                    .child("300 Hz")
-                    .child("1 kHz")
-                    .child("3 kHz"),
+                    .child(tone(300.0, "300 Hz"))
+                    .child(tone(1000.0, "1 kHz"))
+                    .child(tone(3000.0, "3 kHz")),
             )
     }
 

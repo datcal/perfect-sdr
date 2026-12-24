@@ -12,8 +12,8 @@ use std::time::{Duration, Instant};
 
 use perfect_sdr_dsp::sstv::test_signal;
 use perfect_sdr_engine::{
-    Agc, AudioReceiver, Connection, Engine, Format, Gain, Mode, Notch, PictureChannel, PictureMode,
-    Processing, SPECTRUM_BINS, Settings, Status,
+    Agc, AudioReceiver, Connection, Engine, Format, Gain, HEARD_STEP, Mode, Notch, PictureChannel,
+    PictureMode, Processing, SPECTRUM_BINS, Settings, Status,
 };
 
 /// Connections are slow (a fifth of the samples) until number `good`. Returns the address and the connection count.
@@ -481,6 +481,11 @@ fn hears_am_and_records_sound_and_signal() {
     std::thread::sleep(Duration::from_millis(900));
     let heard = periods(&mut audio);
     assert!((498..=502).contains(&heard), "{heard}");
+    // The strongest tone is where it is heard.
+    let tones = engine.heard();
+    let strongest = (0..tones.len()).max_by(|a, b| tones[*a].total_cmp(&tones[*b]));
+    let pitch = strongest.unwrap() as f32 * HEARD_STEP;
+    assert!((pitch - 1000.0).abs() < 25.0, "{pitch}");
     engine.set_volume(0.0);
     let status = engine.status();
     let (sound, signal) = (status.sound_file.unwrap(), status.signal_file.unwrap());

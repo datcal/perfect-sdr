@@ -81,6 +81,11 @@ pub const MAX_CORRECTION: f64 = 200.0;
 /// Usual number of levels in a [`SpectrumFrame`].
 pub const SPECTRUM_BINS: usize = 4096;
 const SPECTRUM_FPS: f32 = 25.0;
+/// Parts of the spectrum of the sound, half of them for tones below 0 Hz, which are thrown away.
+const HEARD_BINS: usize = 2048;
+/// Distance between two entries of [`Engine::heard`] in Hz.
+pub const HEARD_STEP: f32 = AUDIO_RATE as f32 / HEARD_BINS as f32;
+
 /// Spectrum frames kept for an interface that is slow to fetch them.
 const SPECTRUM_QUEUE: usize = 50;
 /// After tuning, this much old signal is still on its way from the receiver.
@@ -279,6 +284,7 @@ enum Command {
 struct Shared {
     status: Mutex<Status>,
     spectra: Mutex<VecDeque<SpectrumFrame>>,
+    heard: Mutex<Vec<f32>>,
     record_error: Mutex<Option<String>>,
     pictures: Arc<pictures::Shared>,
     transponder: Arc<Mutex<Option<TransponderReport>>>,
@@ -304,6 +310,7 @@ impl Engine {
             demod: demodulator(&settings),
             offset: OffsetFilter::new(settings.sample_rate),
             spectrum: spectrum(&settings),
+            heard: Spectrum::new(AUDIO_RATE, HEARD_BINS, 12.0, Window::Hann),
             settings,
             shared: shared.clone(),
             audio,
@@ -502,6 +509,12 @@ impl Engine {
         lock(&self.shared.spectra).drain(..).collect()
     }
 
+    /// How loud each tone is in what this receiver hears now, before the volume, in dB below the loudest sound there can
+    /// be. The entries are [`HEARD_STEP`] Hz apart, beginning with 0 Hz. Empty until something was heard.
+    pub fn heard(&self) -> Vec<f32> {
+        lock(&self.shared.heard).clone()
+    }
+
     fn send(&self, command: Command) {
         // Fails only if the worker panicked, and then there is nothing left to control.
         let _ = self.commands.send(command);
@@ -525,6 +538,15 @@ fn started(past: Option<&Past>) -> String {
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn show_heard(spectrum: &mut Spectrum, shared: &Shared, sound: &[f32]) {
+    let sound: Vec<Complex32> = sound.iter().map(|s| Complex32::new(*s, 0.0)).collect();
+    spectrum.process(&sound, |levels| {
+        // A tone has half of its strength on each side of 0 Hz, a quarter of its power.
+        let upper = levels[HEARD_BINS / 2..].iter().map(|level| level + 6.0);
+        *lock(&shared.heard) = upper.collect();
+    });
 }
 
 fn spectrum(settings: &Settings) -> Spectrum {
@@ -660,6 +682,7 @@ struct Worker {
     demod: Demodulator,
     offset: OffsetFilter,
     spectrum: Spectrum,
+    heard: Spectrum,
     audio: rtrb::Producer<f32>,
     samples_audio: Vec<f32>,
     /// Sound of the channel with pictures, which nobody hears.
@@ -1118,6 +1141,9 @@ impl Worker {
             // Full means nobody is listening; then the audio is not needed either.
             let _ = self.audio.push((sample * volume).clamp(-1.0, 1.0));
         }
+        if self.replay.is_none() && !settling {
+            show_heard(&mut self.heard, &self.shared, &self.samples_audio);
+        }
         self.record(samples, settling);
         if let Some(block) = block {
             self.history.push(block);
@@ -1237,6 +1263,7 @@ impl Worker {
         };
         let volume = self.settings.volume * self.settings.volume;
         let goes_on = replay.play(&self.history, &self.settings, |sound| {
+            show_heard(&mut self.heard, &self.shared, sound);
             for sample in sound {
                 let _ = self.audio.push((sample * volume).clamp(-1.0, 1.0));
             }
