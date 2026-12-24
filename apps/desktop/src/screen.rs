@@ -41,6 +41,7 @@ impl Render for Station {
         self.take_picture(None);
         self.note_main_window(window, cx);
         let menus = self.front.is_none();
+        let search = self.search_window(menus, window, cx);
         div()
             .id("station")
             .track_focus(&self.focus)
@@ -50,6 +51,7 @@ impl Render for Station {
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                 // Escape closes what is open first.
                 let open = this.dialog.is_some() || this.menu.is_some() || this.popup.is_some();
+                let open = open || this.search.is_open();
                 let busy = open || this.hint.is_some() || this.editing.is_some();
                 if (busy && event.keystroke.key != "f11") || !screen_key(event, window) {
                     this.key(event, cx);
@@ -97,6 +99,7 @@ impl Render for Station {
                     .filter(|_| menus)
                     .map(|hint| self.explanation(hint, window, cx)),
             )
+            .children(search)
     }
 }
 
@@ -355,6 +358,14 @@ impl Station {
                 row().child(button("update", label, true).on_click(Self::act(cx, open)))
             }))
             .child(row().child(format!("{} UTC", clock())))
+            .child(row().child(
+                flat("search", format!("Search  {}", crate::search::KEYS)).on_click(cx.listener(
+                    |this, _: &ClickEvent, _, cx| {
+                        this.open_search(cx);
+                        cx.notify();
+                    },
+                )),
+            ))
             .child(
                 row().child(
                     flat("settings", "Settings")

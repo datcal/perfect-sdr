@@ -31,6 +31,7 @@ use crate::propagation::Propagation;
 use crate::records::{Ask, Contact, FileWish, Memory, Records};
 use crate::sample;
 use crate::scope::{Mark, Palette, ROW_TIME, Scope};
+use crate::search::Search;
 use crate::sync::{self, Sync};
 use crate::themes::{self, Signal, theme};
 use crate::transceiver::{self, Transceiver};
@@ -580,6 +581,7 @@ pub struct Station {
     pub page: &'static str,
     pub menu: Option<Menu>,
     pub popup: Option<Popup>,
+    pub search: Search,
     /// Info button whose explanation is open.
     pub hint: Option<(&'static str, Point<Pixels>)>,
     /// Names of everything that is switched on.
@@ -782,6 +784,7 @@ impl Station {
             page: "Station",
             menu: None,
             popup: None,
+            search: Search::default(),
             hint: None,
             on: ON.into(),
             unfolded: HashSet::from(["Mode", "Filter", "Noise reduction"]),
@@ -1843,6 +1846,25 @@ impl Station {
             .for_each(|d| self.set_running(d, running));
     }
 
+    /// Starts or stops the radio of the selected receiver.
+    pub fn toggle_radio(&mut self) {
+        if let Some((device, running)) = self.current().map(|r| (r.device, r.running)) {
+            self.set_running(device, !running);
+        }
+    }
+
+    pub fn toggle_mute(&mut self) {
+        if let Some(rx) = self.receivers.get_mut(self.selected) {
+            rx.muted = !rx.muted;
+        }
+        self.sync();
+    }
+
+    pub fn start_contact(&mut self) {
+        self.show(Screen::Logbook);
+        self.edit("Call");
+    }
+
     pub fn select(&mut self, index: usize) {
         self.selected = index;
         self.entry.clear();
@@ -2370,14 +2392,19 @@ impl Station {
 
     pub fn key(&mut self, event: &KeyDownEvent, cx: &mut Context<Self>) {
         cx.notify();
+        if self.search.is_open() {
+            return self.search_key(event, cx);
+        }
+        if event.keystroke.key == "k" && event.keystroke.modifiers.secondary(cx) {
+            return self.open_search(cx);
+        }
         if let Some(field) = self.editing {
             return self.edit_key(field, event, cx);
         }
         let key = &event.keystroke;
         if key.modifiers.secondary(cx) {
             if key.key == "l" {
-                self.show(Screen::Logbook);
-                self.edit("Call");
+                self.start_contact();
             }
             return;
         }
@@ -2404,17 +2431,8 @@ impl Station {
             "tab" if !self.receivers.is_empty() => {
                 self.select((self.selected + 1) % self.receivers.len())
             }
-            "m" => {
-                if let Some(rx) = self.receivers.get_mut(self.selected) {
-                    rx.muted = !rx.muted;
-                }
-                self.sync();
-            }
-            "space" => {
-                if let Some((device, running)) = self.current().map(|r| (r.device, r.running)) {
-                    self.set_running(device, !running);
-                }
-            }
+            "m" => self.toggle_mute(),
+            "space" => self.toggle_radio(),
             "enter" => {
                 if let Ok(mhz) = self.entry.parse::<f64>() {
                     self.tune(mhz * 1e6);

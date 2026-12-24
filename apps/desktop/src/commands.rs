@@ -183,6 +183,20 @@ pub const TOOLS: &[Tool] = &[
         ],
     ),
     tool(
+        "search",
+        false,
+        "Finds every function of the app by words in its name, its place or its explanation, like Ctrl+K, and runs one. \
+         Use it for what has no tool of its own, before input. A function may open its screen.",
+        &[
+            ("text", "string", "Words to look for. Default: list all"),
+            (
+                "run",
+                "string",
+                "Instead: run the function with exactly this name from the list",
+            ),
+        ],
+    ),
+    tool(
         "window",
         false,
         "Gives a part of the app its own window, for example a waterfall on a second monitor, puts it back, or fills \
@@ -905,6 +919,10 @@ impl Station {
                 }
             }
             "show" => self.show_command(given)?,
+            "search" => {
+                let text = given.text("text")?.unwrap_or_default();
+                return self.search_command(&text, given.text("run")?, cx);
+            }
             "window" => self.window_command(given)?,
             "satellite" => {
                 if let Some(name) = given.text("satellite")? {

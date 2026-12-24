@@ -545,6 +545,10 @@ const TEXTS: &[(&str, &str)] = &[
         "Opens the logbook with time, band and mode filled in.",
     ),
     (
+        "Search",
+        "Finds every function, setting, band and memory by its name and runs it. Type a frequency in MHz to tune to it, or a value behind the name of a slider, such as volume 40.",
+    ),
+    (
         "Control through MCP",
         "Claude and other assistants can then see and use everything in this app. Only programs on this computer can connect.",
     ),
