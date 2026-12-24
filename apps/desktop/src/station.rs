@@ -1497,10 +1497,9 @@ impl Station {
     /// Notes the real radios and their receivers in the settings.
     fn note_radios(&mut self) {
         // Radios that were left out of this start, because others were asked for, keep their receivers.
-        let mut heard = std::mem::take(&mut self.config.receivers);
-        heard.retain(|h| self.config.radios[h.radio].connected && self.radio(h.radio).is_none());
+        let old = std::mem::take(&mut self.config.receivers);
         let now = self.receivers.iter().enumerate();
-        heard.extend(now.filter(|(_, r)| r.device < SAMPLES).map(|(i, r)| Heard {
+        let open = now.filter(|(_, r)| r.device < SAMPLES).map(|(i, r)| Heard {
             radio: r.device,
             frequency: r.frequency,
             mode: r.mode.demodulation(),
@@ -1510,8 +1509,10 @@ impl Station {
             output: r.output,
             muted: r.muted,
             selected: i == self.selected,
-        }));
-        self.config.receivers = heard;
+        });
+        self.config.receivers = config::receivers_to_keep(old, open.collect(), |radio| {
+            self.config.radios[radio].connected && self.radio(radio).is_none()
+        });
         for (device, name) in ADDRESSES.into_iter().enumerate() {
             let address = self.text(name).trim().to_string();
             let radio = &mut self.config.radios[device];
@@ -1830,7 +1831,9 @@ impl Station {
     pub fn add_receiver(&mut self, device: usize, frequency: f64) {
         self.menu = None;
         if self.receivers.len() < MAX_RECEIVERS && self.radio(device).is_some() {
-            let output = self.audible(device).map_or(0, |r| r.output);
+            // The side stays if the radio has no receiver at the moment.
+            let kept = self.config.radios.get(device).map_or(0, |r| r.output);
+            let output = self.audible(device).map_or(kept, |r| r.output);
             self.receivers.push(Receiver {
                 output,
                 ..Receiver::new(device, frequency, Mode::Nfm, 50.0)
@@ -1851,6 +1854,7 @@ impl Station {
     }
 
     pub fn close_receiver(&mut self, index: usize) {
+        self.note_radios();
         self.receivers.remove(index);
         if self.selected > index || self.selected == self.receivers.len() {
             self.selected = self.selected.saturating_sub(1);
