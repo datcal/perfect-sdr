@@ -2,7 +2,7 @@
 
 //! The main window: what is in it and what the controls do. The other files draw it.
 //!
-//! A radio is either connected over the network or a sample that makes up its signals. Each connected radio has one
+//! A radio is either a real one or, with `--samples`, one that makes up its signals. Each connected radio has one
 //! engine and therefore one receiver with sound: the one selected last. Other receivers are only drawn so far.
 
 use std::cell::{Cell, RefCell};
@@ -22,7 +22,7 @@ use perfect_sdr_engine::{
 use perfect_sdr_orbit::Location;
 
 use crate::borders::{Border, Pull};
-use crate::config::{self, Config};
+use crate::config::{self, Config, Heard};
 use crate::files::{self, Folder};
 use crate::keep::Defaults;
 use crate::mcp;
@@ -461,7 +461,7 @@ pub const FORM: [&str; 11] = [
 ];
 
 /// Switches that are on at the start.
-pub const ON: [&str; 23] = [
+pub const ON: [&str; 24] = [
     "Controls",
     "Receivers",
     "Band plan",
@@ -479,6 +479,7 @@ pub const ON: [&str; 23] = [
     "Contact map",
     "Lower sound while sending",
     "Reconnect by itself",
+    "Start with the program",
     "Only inside ham bands",
     "Sync logbook",
     "Sync settings",
@@ -516,15 +517,23 @@ pub const VIEW_SWITCHES: [&str; 2] = ["Persistence", "3D view"];
 
 pub struct Start {
     pub config: Config,
-    /// Network radios to connect right away.
+    /// Real radios to connect right away.
     pub connect: Vec<usize>,
+    /// These were asked for now, and not only connected the last time.
+    pub asked: bool,
     pub mute: bool,
+    /// Offer radios that make up their signals.
+    pub samples: bool,
     /// Port of the MCP server, if it runs even when it is off in the settings.
     pub mcp: Option<u16>,
 }
 
 pub struct Station {
     pub config: Config,
+    /// The settings as they were written last.
+    written: Option<Config>,
+    /// Whether there are radios that make up their signals.
+    pub samples: bool,
     pub radios: Vec<Radio>,
     pub receivers: Vec<Receiver>,
     pub selected: usize,
@@ -714,6 +723,8 @@ impl Station {
                 ("Server address", "https://".into()),
             ]),
             config: start.config,
+            written: None,
+            samples: start.samples,
             radios: Vec::new(),
             receivers: Vec::new(),
             selected: 0,
@@ -850,17 +861,25 @@ impl Station {
                 .into_iter()
                 .filter(|s| kept.get(*s).is_some_and(|v| v == "true")),
         );
-        for device in &start.connect {
+        // Connecting notes the receivers that are there by then.
+        let (kept, layout) = (station.config.receivers.clone(), station.layout);
+        let wanted = start.asked || station.is_on("Start with the program");
+        for device in start.connect.iter().filter(|_| wanted) {
             station.connect(*device);
         }
-        if start.connect.is_empty() {
+        station.reopen(&kept);
+        if layout != Layout::Stacked {
+            station.layout = layout;
+        }
+        station.notice = None;
+        if start.samples && start.connect.is_empty() {
             station.connect(SAMPLES);
             station.add_receiver(SAMPLES, 145.825e6);
             station.connect(SAMPLES + 1);
             (station.receivers[0].volume, station.receivers[1].volume) = (62.0, 30.0);
             station.receivers[1].muted = true;
+            station.selected = 0;
         }
-        station.selected = 0;
         station.sync();
         station
     }
@@ -929,9 +948,17 @@ impl Station {
         self.follow_recordings();
         self.follow_pictures(cx);
         self.arrange_windows(cx);
-        if self.unsaved && self.ticks.is_multiple_of(40) {
+        // Whatever changed, by whichever way, is on the disk within two seconds, also if the app is killed then.
+        if self
+            .ticks
+            .is_multiple_of(if self.unsaved { 40 } else { 80 })
+        {
             self.unsaved = false;
-            self.save();
+            self.note_radios();
+            self.note_controls();
+            if self.written.as_ref() != Some(&self.config) {
+                self.write();
+            }
         }
         if self.dialog == Some(Dialog::Radios) && self.ticks.is_multiple_of(40) {
             self.look_for_sticks();
@@ -1380,6 +1407,77 @@ impl Station {
     }
 
     pub fn save(&mut self) {
+        self.note_radios();
+        self.note_controls();
+        self.write();
+    }
+
+    fn write(&mut self) {
+        if let Err(e) = config::save(&self.config) {
+            eprintln!("{e}");
+            self.notice = Some((e, self.ticks + 240));
+        }
+        self.written = Some(self.config.clone());
+    }
+
+    /// Opens the receivers as they were when the app was closed, on the radios that are there again.
+    fn reopen(&mut self, kept: &[Heard]) {
+        let there = |device: usize| self.radio(device).is_some();
+        let kept: Vec<&Heard> = kept.iter().filter(|k| there(k.radio)).collect();
+        let is_kept = |device: usize| kept.iter().any(|k| k.radio == device);
+        let mut receivers: Vec<Receiver> = kept
+            .iter()
+            .take(MAX_RECEIVERS)
+            .map(|k| {
+                let mode = Mode::from_engine(k.mode);
+                Receiver {
+                    width: k.width.clamp(0.2, mode.widest()),
+                    squelch: k.squelch,
+                    output: k.output,
+                    muted: k.muted,
+                    ..Receiver::new(k.radio, k.frequency, mode, k.volume)
+                }
+            })
+            .collect();
+        // Radios that had none keep the one they got when they were connected.
+        receivers.extend(
+            std::mem::take(&mut self.receivers)
+                .into_iter()
+                .filter(|r| !is_kept(r.device)),
+        );
+        receivers.truncate(MAX_RECEIVERS);
+        self.selected = kept.iter().position(|k| k.selected).unwrap_or(0);
+        self.receivers = receivers;
+        for (device, frequency) in self
+            .radios
+            .iter()
+            .filter_map(|r| Some((r.device, self.audible(r.device)?.frequency)))
+            .collect::<Vec<_>>()
+        {
+            if let Some(radio) = self.radio_mut(device) {
+                radio.center = frequency;
+            }
+        }
+    }
+
+    /// Notes the real radios and their receivers in the settings.
+    fn note_radios(&mut self) {
+        // Radios that were left out of this start, because others were asked for, keep their receivers.
+        let mut heard = std::mem::take(&mut self.config.receivers);
+        heard.retain(|h| self.config.radios[h.radio].connected && self.radio(h.radio).is_none());
+        let now = self.receivers.iter().enumerate();
+        heard.extend(now.filter(|(_, r)| r.device < SAMPLES).map(|(i, r)| Heard {
+            radio: r.device,
+            frequency: r.frequency,
+            mode: r.mode.demodulation(),
+            width: r.width,
+            volume: r.volume,
+            squelch: r.squelch,
+            output: r.output,
+            muted: r.muted,
+            selected: i == self.selected,
+        }));
+        self.config.receivers = heard;
         for (device, name) in ADDRESSES.into_iter().enumerate() {
             let address = self.text(name).trim().to_string();
             let radio = &mut self.config.radios[device];
@@ -1393,13 +1491,9 @@ impl Station {
                 radio.mode = rx.mode.demodulation();
             }
             if let Some(connected) = self.radios.iter().find(|r| r.device == device) {
-                self.config.radios[device].gain = connected.gain;
+                let radio = &mut self.config.radios[device];
+                (radio.gain, radio.span) = (connected.gain, connected.span);
             }
-        }
-        self.note_controls();
-        if let Err(e) = config::save(&self.config) {
-            eprintln!("{e}");
-            self.notice = Some((e, self.ticks + 240));
         }
     }
 
@@ -1584,13 +1678,19 @@ impl Station {
         } else {
             DEVICES[device].name
         };
+        if let Some(kept) = self.config.radios.get_mut(device) {
+            kept.connected = true;
+        }
         self.radios.push(Radio {
             device,
             label,
             slot,
             source,
             center: frequency,
-            span: DEVICES[device].span,
+            span: match self.config.radios.get(device).map(|r| r.span) {
+                Some(kept) if kept > 0.0 => kept.clamp(SPANS[0], SPANS[SPANS.len() - 1]),
+                _ => DEVICES[device].span,
+            },
             around: Cell::new(frequency),
             running: true,
             gain: match DEVICES[device].sample {
@@ -1627,14 +1727,18 @@ impl Station {
     }
 
     pub fn disconnect(&mut self, device: usize) {
-        self.save();
         self.keep_unfinished_pictures(Some(device));
+        self.note_radios();
+        if let Some(kept) = self.config.radios.get_mut(device) {
+            kept.connected = false;
+        }
         self.radios.retain(|r| r.device != device);
         self.receivers.retain(|r| r.device != device);
         self.selected = 0;
         self.maximized = None;
         self.menu = None;
         self.sync();
+        self.save();
     }
 
     pub fn set_running(&mut self, device: usize, running: bool) {

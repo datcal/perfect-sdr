@@ -82,8 +82,9 @@ on this computer. On Linux the udev rules of the rtl-sdr package give access to 
 (RTL-SDR v3; not tried on a real one yet) and FC0012 (cheap DVB-T sticks).
 
 For a stick on another computer, the other end is `rtl_tcp` from the rtl-sdr package: `rtl_tcp -a 0.0.0.0`. It has no login, so use it only in a trusted network.
-Without an address the app starts with sample radios that make up their signals. Radios in the Home tab lists the sticks
-that are plugged in and takes addresses, which are remembered. `--mute` starts without sound.
+Radios in the Home tab lists the sticks that are plugged in and takes addresses. Without an address on the command line the app
+connects to the radios that were connected when it was closed, with the same receivers and settings. `--samples` adds radios
+that make up their signals, to look around without a radio. `--mute` starts without sound.
 
 ### Satellites
 
@@ -260,8 +261,7 @@ python3 scripts/check_licenses.py
 - The band plan is a rough one for Europe (IARU region 1). It does not say what you are allowed to use.
 - Contacts, memories and settings stay on this computer; sharing them between devices is not built yet. Neither is printing
   cards.
-- Some settings are kept but do nothing yet, such as the audio devices. The arrangement of the radios and which receivers
-  were open are not kept.
+- Some settings are kept but do nothing yet, such as the audio devices.
 - On some networks a connection can be slow for as long as it lasts. The app notices within a second and connects again,
   up to five times in a row; if that does not help it says how much of the signal arrives.
 

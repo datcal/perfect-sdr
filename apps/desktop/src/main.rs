@@ -34,16 +34,17 @@ mod windows;
 
 use std::borrow::Cow;
 
-use gpui::{App, Bounds, TitlebarOptions, WindowBounds, WindowOptions, prelude::*, px, size};
+use gpui::{App, TitlebarOptions, WindowOptions, prelude::*, px, size};
 use perfect_sdr_engine::usb;
 
 const HELP: &str = "Usage: perfect-sdr [options] [usb | host:port ...]
 
 Receives with RTL-SDR sticks on USB and through rtl_tcp servers, up to four at once.
-With addresses it connects right away: usb is the first stick, host:port a server.
-Without one it starts with made-up sample signals.
+With addresses it connects to those: usb is the first stick, host:port a server.
+Without one it connects to the radios that were connected when it was closed.
 
   --mute         start without sound
+  --samples      show radios with made-up signals, to try the app without a radio
   --mcp[=PORT]   let programs on this computer control the app through MCP
   --help         show this text";
 
@@ -66,10 +67,11 @@ pub const FONTS: [&[u8]; 13] = [
 
 fn main() {
     let mut config = config::load();
-    let (mut mute, mut mcp, mut addresses) = (false, None, Vec::new());
+    let (mut mute, mut samples, mut mcp, mut addresses) = (false, false, None, Vec::new());
     for argument in std::env::args().skip(1) {
         match argument.as_str() {
             "--mute" => mute = true,
+            "--samples" => samples = true,
             "--mcp" => mcp = Some(mcp::PORT),
             a if a
                 .strip_prefix("--mcp=")
@@ -93,7 +95,13 @@ fn main() {
             a => addresses.push(a.to_string()),
         }
     }
-    let connect = config.place(&addresses);
+    let asked = !addresses.is_empty();
+    let connect = if !asked && !samples {
+        let wanted = |i: &usize| config.radios[*i].connected;
+        (0..config::RADIOS).filter(wanted).collect()
+    } else {
+        config.place(&addresses)
+    };
 
     gpui_platform::application()
         .with_assets(icons::Icons)
@@ -102,9 +110,10 @@ fn main() {
                 eprintln!("cannot load the fonts: {e}");
             }
             themes::set_fonts(cx.text_system().all_font_names());
-            let bounds = Bounds::centered(None, size(px(1440.0), px(900.0)), cx);
+            let (bounds, display) = windows::main_window(config.main.as_ref(), cx);
             let options = WindowOptions {
-                window_bounds: Some(WindowBounds::Windowed(bounds)),
+                window_bounds: Some(bounds),
+                display_id: display,
                 window_min_size: Some(size(px(1280.0), px(720.0))),
                 titlebar: Some(TitlebarOptions {
                     title: Some("Perfect SDR".into()),
@@ -120,7 +129,9 @@ fn main() {
                         station::Start {
                             config,
                             connect,
+                            asked,
                             mute,
+                            samples,
                             mcp,
                         },
                         window,

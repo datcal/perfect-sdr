@@ -10,10 +10,10 @@ use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
 
 use gpui::{
-    AnyElement, App, Bounds, Context, Div, Entity, FocusHandle, KeyDownEvent, MouseButton,
-    MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Render, SharedString, Stateful,
-    TitlebarOptions, Window, WindowBounds, WindowHandle, WindowOptions, div, point, prelude::*, px,
-    rgb, size,
+    AnyElement, App, Bounds, Context, DisplayId, Div, Entity, FocusHandle, KeyDownEvent,
+    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Render, SharedString,
+    Stateful, TitlebarOptions, Window, WindowBounds, WindowHandle, WindowOptions, div, point,
+    prelude::*, px, rgb, size,
 };
 
 use crate::borders::Part;
@@ -281,6 +281,53 @@ pub fn monitors(cx: &App) -> Vec<(String, Bounds<Pixels>)> {
         .collect()
 }
 
+/// Where a window is now. What the system does not tell stays as it was.
+fn place_of(window: &Window, old: Place, cx: &App) -> Place {
+    let mut new = old;
+    new.full = window.is_fullscreen();
+    let monitor = window.display(cx).and_then(|d| d.uuid().ok());
+    new.monitor = monitor.map_or(new.monitor, |id| id.to_string());
+    let (WindowBounds::Windowed(b) | WindowBounds::Maximized(b) | WindowBounds::Fullscreen(b)) =
+        window.window_bounds();
+    // X11 tells the size of the screen here, not the one to go back to.
+    if !new.full && b.size.width > px(0.0) {
+        (new.x, new.y) = (b.origin.x.into(), b.origin.y.into());
+        (new.width, new.height) = (b.size.width.into(), b.size.height.into());
+    }
+    new
+}
+
+/// Size of the main window at the first start.
+const USUAL: (f32, f32) = (1440.0, 900.0);
+
+/// Where the main window opens: where it was, if that is still on a monitor, or in the middle.
+pub fn main_window(kept: Option<&Place>, cx: &App) -> (WindowBounds, Option<DisplayId>) {
+    let middle = |width: f32, height: f32| Bounds::centered(None, size(px(width), px(height)), cx);
+    let Some(place) = kept else {
+        return (WindowBounds::Windowed(middle(USUAL.0, USUAL.1)), None);
+    };
+    let bounds = Bounds {
+        origin: point(px(place.x), px(place.y)),
+        size: size(px(place.width), px(place.height)),
+    };
+    // Its title has to be within reach.
+    let title = point(bounds.center().x, bounds.origin.y + px(10.0));
+    let display = cx
+        .displays()
+        .into_iter()
+        .find(|d| d.bounds().contains(&title));
+    let bounds = match display {
+        Some(_) => bounds,
+        None => middle(place.width, place.height),
+    };
+    let bounds = if place.full {
+        WindowBounds::Fullscreen(bounds)
+    } else {
+        WindowBounds::Windowed(bounds)
+    };
+    (bounds, display.map(|d| d.id()))
+}
+
 impl Station {
     /// Whether the part is missing in its screen because it has a window.
     pub fn is_out(&self, module: Module) -> bool {
@@ -483,28 +530,22 @@ impl Station {
         if self.again.contains(&module) {
             return;
         }
-        let full = window.is_fullscreen();
-        let monitor = window
-            .display(cx)
-            .and_then(|d| d.uuid().ok())
-            .map(|id| id.to_string());
-        let (WindowBounds::Windowed(b) | WindowBounds::Maximized(b) | WindowBounds::Fullscreen(b)) =
-            window.window_bounds();
-        let Some(place) = self.config.windows.get_mut(&module.key()) else {
-            return;
-        };
-        let mut new = place.clone();
-        new.full = full;
-        new.monitor = monitor.unwrap_or(new.monitor);
-        // X11 tells the size of the screen here, not the one to go back to.
-        if !full && b.size.width > px(0.0) {
-            (new.x, new.y) = (b.origin.x.into(), b.origin.y.into());
-            (new.width, new.height) = (b.size.width.into(), b.size.height.into());
+        if let Some(place) = self.config.windows.get_mut(&module.key()) {
+            *place = place_of(window, place.clone(), cx);
         }
-        if new != *place {
-            *place = new;
-            self.unsaved = true;
-        }
+    }
+
+    /// The same for the main window.
+    pub fn note_main_window(&mut self, window: &Window, cx: &App) {
+        let old = self.config.main.take().unwrap_or(Place {
+            x: 0.0,
+            y: 0.0,
+            width: USUAL.0,
+            height: USUAL.1,
+            full: false,
+            monitor: String::new(),
+        });
+        self.config.main = Some(place_of(window, old, cx));
     }
 
     fn part_window(

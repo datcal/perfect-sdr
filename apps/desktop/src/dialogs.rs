@@ -263,6 +263,7 @@ impl Station {
             .collect();
 
         let mut order: Vec<usize> = (0..DEVICES.len())
+            .filter(|i| self.samples || DEVICES[*i].sample.is_none())
             // Of the network radios without an address, only the first is offered.
             .filter(|i| {
                 let empty = |d: usize| self.radio(d).is_none() && self.address(d).is_empty();
@@ -314,7 +315,7 @@ impl Station {
             .child(column().child(head.h(px(26.0)).text_color(rgb(hue().text_dim))).children(rows))
             .child(dim(
                 "Connect up to four radios. Each one gets its own spectrum, and any receiver can listen on any of them. \
-                 Radios on USB or with an address are real. The others show made-up signals.",
+                 Radios that are connected when the app is closed are there again at the next start.",
             ))
     }
 
