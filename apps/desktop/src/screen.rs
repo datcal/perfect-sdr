@@ -312,7 +312,15 @@ impl Station {
             .pl(px(12.0))
             .pr(px(6.0))
             .gap(px(18.0))
-            .child(row().child(bold("Perfect SDR")))
+            .child(
+                row()
+                    .id("about")
+                    .gap(px(7.0))
+                    .cursor_pointer()
+                    .child(bold("Perfect SDR"))
+                    .child(dim(crate::VERSION))
+                    .on_click(Self::act(cx, |s| s.open_settings("About"))),
+            )
             .child(row().items_stretch().children(Screen::ALL.map(|screen| {
                 let on = screen == self.screen;
                 div()

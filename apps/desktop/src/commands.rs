@@ -84,7 +84,7 @@ pub const TOOLS: &[Tool] = &[
     tool(
         "state",
         true,
-        "Everything the app shows: radios, receivers with frequency, mode, volume, output and level, the open \
+        "Everything the app shows: its version, radios, receivers with frequency, mode, volume, output and level, the open \
          screen, and with all=true also every switch, option (with its choices), slider, text field, memory, \
          satellite (where it is, its channels), satellite pass and the latest contacts. Radios with sample=true, which are \
          only there if the app was started with --samples, make up their signals.",
@@ -1440,6 +1440,7 @@ impl Station {
             .collect();
         let layout = LAYOUTS.iter().find(|l| l.1 == self.layout).map(|l| l.0);
         json!({
+            "version": crate::VERSION,
             "radios": radios,
             "receivers": receivers,
             "recordings": recordings,

@@ -38,6 +38,9 @@ use std::borrow::Cow;
 use gpui::{App, TitlebarOptions, WindowOptions, prelude::*, px, size};
 use perfect_sdr_engine::usb;
 
+/// With the commit, unless this is a release. Set by build.rs.
+pub const VERSION: &str = env!("PERFECT_SDR_VERSION");
+
 const HELP: &str = "Usage: perfect-sdr [options] [usb | host:port ...]
 
 Receives with RTL-SDR sticks on USB and through rtl_tcp servers, up to four at once.
@@ -47,6 +50,7 @@ Without one it connects to the radios that were connected when it was closed.
   --mute         start without sound
   --samples      show radios with made-up signals, to try the app without a radio
   --mcp[=PORT]   let programs on this computer control the app through MCP
+  --version      show the version
   --help         show this text";
 
 /// Every font the app brings along, for the screen and for pictures of cards.
@@ -81,6 +85,7 @@ fn main() {
                 mcp = a[6..].parse().ok()
             }
             "--help" | "-h" => return println!("{HELP}"),
+            "--version" | "-V" => return println!("perfect-sdr {VERSION}"),
             a if a.starts_with('-') => {
                 eprintln!("unknown option {a}\n\n{HELP}");
                 std::process::exit(2);

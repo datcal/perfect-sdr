@@ -31,7 +31,7 @@ enum Item {
 /// Label of a button and what it does.
 type Deed = (&'static str, fn(&mut Station));
 
-pub const PAGES: [&str; 12] = [
+pub const PAGES: [&str; 13] = [
     "Station",
     "Radios",
     "Audio",
@@ -44,7 +44,19 @@ pub const PAGES: [&str; 12] = [
     "Keyboard",
     "Control",
     "Help",
+    "About",
 ];
+
+/// What the app was built for.
+fn system() -> String {
+    let name = match std::env::consts::OS {
+        "linux" => "Linux",
+        "macos" => "macOS",
+        "windows" => "Windows",
+        other => other,
+    };
+    format!("{name}, {}", std::env::consts::ARCH)
+}
 
 fn items(page: &str, keep_in: &str) -> Vec<(&'static str, Item)> {
     use Item::*;
@@ -162,6 +174,31 @@ fn items(page: &str, keep_in: &str) -> Vec<(&'static str, Item)> {
             ("Control through MCP", Check),
             ("Address for MCP", Info(mcp::ADDRESS)),
         ],
+        "About" => vec![
+            (
+                "Version",
+                State(
+                    |_| crate::VERSION.into(),
+                    |_| Some(("What is new", |s| s.open_site("/releases"))),
+                ),
+            ),
+            ("System", State(|_| system(), |_| None)),
+            ("License", Info("Mozilla Public License 2.0")),
+            (
+                "Source code",
+                State(
+                    |_| "On GitHub".into(),
+                    |_| Some(("Open", |s| s.open_site(""))),
+                ),
+            ),
+            (
+                "Report a problem",
+                State(
+                    |_| String::new(),
+                    |_| Some(("Open", |s| s.open_site("/issues/new/choose"))),
+                ),
+            ),
+        ],
         _ => vec![("Show info buttons", Check)],
     }
 }
@@ -171,6 +208,11 @@ const COLORS: [&str; 9] = [
 ];
 
 impl Station {
+    /// Opens a page of the project in the browser.
+    fn open_site(&mut self, page: &str) {
+        self.shared.open = Some(format!("https://github.com/datcal/perfect-sdr{page}"));
+    }
+
     /// Covers the screen; a click beside the window on top closes it.
     fn cover(id: &'static str, cx: &mut Context<Self>, dismiss: fn(&mut Self)) -> Stateful<Div> {
         let press =
@@ -451,7 +493,7 @@ impl Station {
             .collect();
         let note = match (self.page, keep_in) {
             ("Help", _) => "Info buttons are off by default.",
-            ("Display" | "Keyboard", _) => "",
+            ("Display" | "Keyboard" | "About", _) => "",
             ("Control", _) => {
                 "Lets Claude and other assistants on this computer use everything in the app. \
                  Only you can allow transmitting."
