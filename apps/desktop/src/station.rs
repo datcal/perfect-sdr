@@ -764,7 +764,11 @@ pub struct Station {
 
     /// Runs while other programs may control the app.
     server: Option<mcp::Server>,
-    port: u16,
+    /// What had a tick in the menu bar when it was last drawn.
+    pub menu_ticks: Vec<bool>,
+    /// Text for the clipboard.
+    pub copy: Option<String>,
+    pub port: u16,
     requests: mcp::Requests,
     /// What happens right now was asked for by another program, not by hand.
     pub remote: bool,
@@ -994,6 +998,8 @@ impl Station {
             ticks: 0,
             focus,
             server: None,
+            menu_ticks: Vec::new(),
+            copy: None,
             port: start.mcp.unwrap_or(mcp::PORT),
             requests,
             remote: false,
@@ -1048,15 +1054,22 @@ impl Station {
         }
         station.notice = None;
         if start.samples && start.connect.is_empty() {
-            station.connect(SAMPLES);
-            station.add_receiver(SAMPLES, 145.825e6);
-            station.connect(SAMPLES + 1);
-            (station.receivers[0].volume, station.receivers[1].volume) = (62.0, 30.0);
-            station.receivers[1].muted = true;
-            station.select(0);
+            station.connect_samples();
         }
         station.sync();
         station
+    }
+
+    /// Two radios that make up their signals.
+    pub fn connect_samples(&mut self) {
+        self.connect(SAMPLES);
+        self.add_receiver(SAMPLES, 145.825e6);
+        self.connect(SAMPLES + 1);
+        if let [first, second, ..] = &mut self.receivers[..] {
+            (first.volume, second.volume) = (62.0, 30.0);
+            second.muted = true;
+        }
+        self.select(0);
     }
 
     /// Zooming with two fingers and chosen files.
@@ -1081,6 +1094,11 @@ impl Station {
         self.ticks += 1;
         #[cfg(target_os = "ios")]
         self.follow_ipad(cx);
+        self.follow_menus(cx);
+        if let Some(text) = self.copy.take() {
+            cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
+            self.say("Copied");
+        }
         for radio in &mut self.radios {
             radio.follow();
             let mut scope = radio.scope.borrow_mut();
@@ -1273,7 +1291,7 @@ impl Station {
     }
 
     /// The location from the settings, if it makes sense.
-    fn location(&self) -> Option<Location> {
+    pub fn location(&self) -> Option<Location> {
         let height = self.text("Height, m").trim().replace(',', ".");
         Some(Location {
             height: height
@@ -1570,6 +1588,11 @@ impl Station {
                 hz => Notch::At(hz),
             }),
         }
+    }
+
+    /// Whether other programs can control the app.
+    pub fn serves(&self) -> bool {
+        self.server.is_some()
     }
 
     /// Starts or stops the server that lets other programs on this computer control the app.

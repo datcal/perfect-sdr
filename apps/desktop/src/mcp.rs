@@ -27,7 +27,6 @@ use crate::commands::{Arguments, Outcome, TOOLS};
 
 /// 73 are the best regards in Morse code.
 pub const PORT: u16 = 7373;
-pub const ADDRESS: &str = "http://127.0.0.1:7373/mcp";
 
 /// Something to be done by the window, which answers through `reply`.
 pub struct Request {

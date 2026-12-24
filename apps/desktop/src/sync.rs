@@ -262,7 +262,7 @@ struct Status {
 }
 
 /// How long something is over, in seconds.
-fn ago(seconds: f64) -> String {
+pub fn ago(seconds: f64) -> String {
     match seconds.max(0.0) as u64 {
         s @ 0..60 => format!("{s} s ago"),
         s @ 60..3600 => format!("{} min ago", s / 60),

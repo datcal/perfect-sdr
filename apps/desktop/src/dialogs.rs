@@ -11,7 +11,6 @@ use perfect_sdr_engine::usb;
 
 use crate::correct;
 use crate::help;
-use crate::mcp;
 use crate::orbit;
 use crate::passes;
 use crate::qo100;
@@ -84,6 +83,7 @@ pub fn items(page: &str, way: &str) -> Vec<(&'static str, Item)> {
             ("Callsign", Text("YOURCALL")),
             ("Grid locator", Text("")),
             ("Height, m", Text("")),
+            ("Position", State(Station::position_words, |_| None)),
         ],
         "Radios" => vec![
             ("Reconnect by itself", Check),
@@ -173,7 +173,21 @@ pub fn items(page: &str, way: &str) -> Vec<(&'static str, Item)> {
             ("List of space stations", Check),
             (qo100::LNB, Text(qo100::USUAL_LNB)),
         ],
-        "Propagation" => vec![("Propagation data", Options)],
+        "Propagation" => vec![
+            ("Propagation data", Options),
+            (
+                "Last loaded",
+                State(Station::propagation_words, |_| {
+                    Some(("Load now", Station::update_propagation))
+                }),
+            ),
+            ("Map", Heading),
+            ("Map band", Options),
+            ("Heard paths", Check),
+            ("Beacons", Check),
+            ("Night", Check),
+            ("Names", Check),
+        ],
         "Recording" => {
             vec![
                 ("Folder", Text("")),
@@ -232,6 +246,16 @@ pub fn items(page: &str, way: &str) -> Vec<(&'static str, Item)> {
                         },
                     ),
                 )),
+                sync::HERE => items.push((
+                    "Backup",
+                    State(
+                        |s| match s.contacts.len() {
+                            1 => "1 contact".into(),
+                            n => format!("{n} contacts"),
+                        },
+                        |_| Some(("Back up the logbook", Station::save_backup)),
+                    ),
+                )),
                 _ => {}
             }
             if way != sync::HERE {
@@ -261,14 +285,29 @@ pub fn items(page: &str, way: &str) -> Vec<(&'static str, Item)> {
             ("Back 10 s", Info("Arrow left")),
             ("Ahead 10 s", Info("Arrow right")),
             ("Live", Info("End")),
-            ("Log contact", Info("Ctrl L")),
+            ("Log contact", Info(LOG_KEYS)),
             ("Search", Info(search::KEYS)),
             ("Full screen", Info("F11")),
             ("Close what is open", Info("Escape")),
         ],
         "Control" => vec![
             ("Control through MCP", Check),
-            ("Address for MCP", Info(mcp::ADDRESS)),
+            (
+                "Address for MCP",
+                State(Station::mcp_words, |s| {
+                    s.serves().then_some(("Copy", Station::copy_address))
+                }),
+            ),
+            (
+                "Add to Claude Code",
+                State(
+                    |_| "In a terminal".into(),
+                    |s| {
+                        s.serves()
+                            .then_some(("Copy the command", Station::copy_command))
+                    },
+                ),
+            ),
         ],
         "About" => vec![
             (
@@ -303,7 +342,31 @@ pub fn items(page: &str, way: &str) -> Vec<(&'static str, Item)> {
                 ),
             ),
         ],
-        _ => vec![("Show info buttons", Check)],
+        _ => vec![
+            ("Show info buttons", Check),
+            ("Search for a function", Info(search::KEYS)),
+            (
+                "First steps",
+                State(
+                    |_| String::new(),
+                    |_| Some(("Open", |s| s.open_site("#readme"))),
+                ),
+            ),
+            (
+                "Keys",
+                State(
+                    |_| String::new(),
+                    |_| Some(("Show", |s| s.open_settings("Keyboard"))),
+                ),
+            ),
+            (
+                "Report a problem",
+                State(
+                    |_| String::new(),
+                    |_| Some(("Open", |s| s.open_site("/issues/new/choose"))),
+                ),
+            ),
+        ],
     }
 }
 
@@ -311,9 +374,57 @@ const COLORS: [&str; 9] = [
     FROM_THEME, "Thermal", "Green", "Gray", "Classic", "Ice", "Plasma", "Viridis", "Rainbow",
 ];
 
+const LOG_KEYS: &str = if cfg!(target_os = "macos") {
+    "Cmd L"
+} else {
+    "Ctrl L"
+};
+
 impl Station {
+    /// Where the grid locator is, so that a wrong letter is noticed.
+    fn position_words(&self) -> String {
+        match self.location() {
+            Some(place) => {
+                let part = |value: f64, names: [&str; 2]| {
+                    format!("{:.2}° {}", value.abs(), names[usize::from(value < 0.0)])
+                };
+                format!(
+                    "{}, {}",
+                    part(place.latitude, ["north", "south"]),
+                    part(place.longitude, ["east", "west"])
+                )
+            }
+            None if self.text("Grid locator").trim().is_empty() => {
+                "Type a grid locator, such as JO40".into()
+            }
+            None => "This is not a grid locator".into(),
+        }
+    }
+
+    fn mcp_address(&self) -> String {
+        format!("http://127.0.0.1:{}/mcp", self.port)
+    }
+
+    fn copy_address(&mut self) {
+        self.copy = Some(self.mcp_address());
+    }
+
+    fn copy_command(&mut self) {
+        self.copy = Some(format!(
+            "claude mcp add --transport http perfect-sdr {}",
+            self.mcp_address()
+        ));
+    }
+
+    fn mcp_words(&self) -> String {
+        match self.serves() {
+            true => self.mcp_address(),
+            false => "Off".into(),
+        }
+    }
+
     /// Opens a page of the project in the browser.
-    fn open_site(&mut self, page: &str) {
+    pub fn open_site(&mut self, page: &str) {
         self.shared.open = Some(format!("https://github.com/datcal/perfect-sdr{page}"));
     }
 
@@ -651,7 +762,9 @@ impl Station {
             })
             .collect();
         let note = match (self.page, way) {
-            ("Help", _) => "Info buttons are off by default.",
+            ("Help", _) => {
+                "With info buttons, a small i beside every control explains what it does."
+            }
             ("Display" | "Keyboard", _) => "",
             ("About", _) => self.updates.by_hand(),
             ("Control", _) => {

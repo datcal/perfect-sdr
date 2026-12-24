@@ -336,6 +336,7 @@ There is no password: any program on this computer can connect while it is on, b
 | Action | How |
 |---|---|
 | Find any function, setting, band or memory | Ctrl+K (Cmd+K on a Mac), then type a part of its name. Also takes a frequency, or a value such as `volume 40` |
+| Menu bar on a Mac | Everything common is also in the menus at the top of the screen, with the usual keys such as Cmd+, for the settings and Cmd+1 to Cmd+7 for the screens |
 | Tune | Click in the spectrum or waterfall. The bright strip under the mouse shows how much would be heard |
 | Step to the next channel | Mouse wheel over the spectrum, or the arrow keys |
 | Listen to a signal you missed | Right mouse button on it in the waterfall, Listen from here |

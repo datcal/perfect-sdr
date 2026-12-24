@@ -7,6 +7,7 @@ use gpui::{
 };
 
 use crate::orbit::SATELLITES;
+use crate::panels::CHOICES;
 use crate::passes;
 use crate::propagation::PAGES;
 use crate::qo100;
@@ -84,6 +85,17 @@ const SERVICES: [(&str, f64, Mode); 7] = [
     ("Time", 10.0, Mode::Am),
 ];
 
+/// Where SSTV is usual: shortwave in Europe and America, 2 m, and the space station when it sends pictures.
+const PICTURES: [(&str, f64, Mode); 7] = [
+    ("80 m", 3.73, Mode::Lsb),
+    ("40 m", 7.165, Mode::Lsb),
+    ("20 m", 14.23, Mode::Usb),
+    ("15 m", 21.34, Mode::Usb),
+    ("10 m", 28.68, Mode::Usb),
+    ("2 m", 144.5, Mode::Nfm),
+    ("ISS", 145.8, Mode::Nfm),
+];
+
 /// Name, icon, explanation, and what it does or switches.
 pub enum Action {
     Do(fn(&mut Station)),
@@ -113,14 +125,41 @@ const BROWSE: Entry = (
     "Browse",
     Do(|s| s.open_recordings = true),
 );
-const BACK: Entry = ("Back 10 s", "back", "Rewind 10 s", Do(Station::jump_back));
-const AHEAD: Entry = ("Ahead 10 s", "fwd", "Ahead 10 s", Do(Station::jump_ahead));
-const LIVE: Entry = ("Live", "play", "Live", Do(Station::go_live));
-const NEW: Entry = ("New RX", "plus", "New RX", Do(|s| s.copy_receiver(25e3)));
+const BACK: Entry = (
+    "Back 10 s",
+    "back",
+    "Rewind 10 s",
+    Do(|s| {
+        if s.has_receiver() {
+            s.jump_back()
+        }
+    }),
+);
+const AHEAD: Entry = (
+    "Ahead 10 s",
+    "fwd",
+    "Ahead 10 s",
+    Do(|s| {
+        if s.has_receiver() {
+            s.jump_ahead()
+        }
+    }),
+);
+const LIVE: Entry = (
+    "Live",
+    "play",
+    "Live",
+    Do(|s| {
+        if s.has_receiver() {
+            s.go_live()
+        }
+    }),
+);
+const NEW: Entry = ("New RX", "plus", "New RX", Do(Station::new_receiver));
 
 impl Station {
     /// Adds a receiver like the selected one, this far beside it.
-    fn copy_receiver(&mut self, distance: f64) {
+    pub fn copy_receiver(&mut self, distance: f64) {
         let Some((device, hz, mode)) = self.receiver().map(|r| (r.device, r.frequency, r.mode))
         else {
             return;
@@ -301,8 +340,26 @@ impl Station {
     }
 
     fn signal_group(&self, cx: &mut Context<Self>) -> Stateful<Div> {
-        let measure: Entry = ("Measure", "ruler", "Measure", Do(Self::toggle_measuring));
-        let identify: Entry = ("Identify", "what", "Identify", Do(Self::identify));
+        let measure: Entry = (
+            "Measure",
+            "ruler",
+            "Measure",
+            Do(|s| {
+                if s.has_receiver() {
+                    s.toggle_measuring()
+                }
+            }),
+        );
+        let identify: Entry = (
+            "Identify",
+            "what",
+            "Identify",
+            Do(|s| {
+                if s.has_receiver() {
+                    s.identify()
+                }
+            }),
+        );
         let buttons = [
             self.lit(measure, self.measuring.on, cx),
             self.picture(identify, cx),
@@ -395,8 +452,32 @@ impl Station {
                 format!("{name}, {} MHz", hz / 1e6),
                 "",
                 Kind::Do,
-                move |s| s.jump_with(hz, mode),
+                move |s| {
+                    if s.has_radio() {
+                        s.jump_with(hz, mode)
+                    }
+                },
             ))
+    }
+
+    /// The same buttons as beside the picture.
+    fn choices_of(&self, name: &'static str, cx: &mut Context<Self>) -> Stateful<Div> {
+        let chosen = self.choice(name);
+        let labels = CHOICES
+            .iter()
+            .find(|c| c.0 == name)
+            .map_or(&[][..], |c| c.1);
+        let buttons = labels.iter().enumerate().map(|(i, &label)| {
+            let full = format!("{name}: {label}");
+            button(label, label, i == chosen).on_click(self.does(
+                cx,
+                full,
+                name,
+                Kind::Choice(name, i),
+                move |s| s.set_choice(name, i),
+            ))
+        });
+        self.small(name, buttons.collect(), cx)
     }
 
     fn bands(
@@ -563,7 +644,21 @@ impl Station {
                 self.pictures("Receiver", vec![RADIOS], cx),
                 self.modes(cx),
                 self.pictures("Record", vec![AUDIO], cx),
-                self.pictures("Pictures", vec![BROWSE], cx),
+                self.choices_of("Picture mode", cx),
+                self.bands("Where pictures are sent, MHz", &PICTURES, cx),
+                self.pictures(
+                    "Pictures",
+                    vec![
+                        (
+                            "Save picture",
+                            "save",
+                            "SSTV picture",
+                            Do(Self::save_this_picture),
+                        ),
+                        BROWSE,
+                    ],
+                    cx,
+                ),
             ],
             Screen::Transmit => vec![
                 self.pictures("Transmit", vec![RADIOS], cx),
@@ -749,23 +844,23 @@ impl Station {
                         "Manage",
                         vec![
                             NEW,
-                            ("Copy", "copy", "Copy", Do(|s| s.copy_receiver(0.0))),
                             (
-                                "Close",
-                                "cross",
-                                "Close",
+                                "Copy",
+                                "copy",
+                                "Copy",
                                 Do(|s| {
-                                    if !s.receivers.is_empty() {
-                                        s.close_receiver(s.selected());
+                                    if s.has_receiver() {
+                                        s.copy_receiver(0.0)
                                     }
                                 }),
                             ),
+                            ("Close", "cross", "Close", Do(Self::close_selected)),
                             (
                                 "Close others",
                                 "cross",
                                 "Close others",
                                 Do(|s| {
-                                    if s.receivers.len() > 1 {
+                                    if s.has_receiver() && s.receivers.len() > 1 {
                                         let kept = s.receivers.swap_remove(s.selected());
                                         s.receivers = vec![kept];
                                         s.select(0);
@@ -783,26 +878,44 @@ impl Station {
                                 "Mute all",
                                 "mute",
                                 "Mute all",
-                                Do(|s| s.mute_all(|_, _| true)),
+                                Do(|s| {
+                                    if s.has_receiver() {
+                                        s.mute_all(|_, _| true)
+                                    }
+                                }),
                             ),
                             (
                                 "Mute others",
                                 "mute",
                                 "Mute others",
-                                Do(|s| s.mute_all(|i, selected| i != selected)),
+                                Do(|s| {
+                                    if s.has_receiver() {
+                                        s.mute_all(|i, selected| i != selected)
+                                    }
+                                }),
                             ),
                             (
                                 "Unmute all",
                                 "sound",
                                 "Unmute all",
-                                Do(|s| s.mute_all(|_, _| false)),
+                                Do(|s| {
+                                    if s.has_receiver() {
+                                        s.mute_all(|_, _| false)
+                                    }
+                                }),
                             ),
                         ],
                         cx,
                     ),
                     self.group(
                         "Select receiver",
-                        row().items_stretch().gap(px(2.0)).children(receivers),
+                        row()
+                            .items_stretch()
+                            .gap(px(2.0))
+                            .when(receivers.is_empty(), |d| {
+                                d.child(row().px(px(6.0)).child(dim("No receiver yet")))
+                            })
+                            .children(receivers),
                         cx,
                     ),
                 ]
@@ -862,9 +975,27 @@ impl Station {
             }
             _ => {
                 let run: Entry = if self.any_running() {
-                    ("Stop all", "stop", "Stop all", Do(Self::toggle_all))
+                    (
+                        "Stop all",
+                        "stop",
+                        "Stop all",
+                        Do(|s| {
+                            if s.has_radio() {
+                                s.toggle_all()
+                            }
+                        }),
+                    )
                 } else {
-                    ("Start all", "play", "Start all", Do(Self::toggle_all))
+                    (
+                        "Start all",
+                        "play",
+                        "Start all",
+                        Do(|s| {
+                            if s.has_radio() {
+                                s.toggle_all()
+                            }
+                        }),
+                    )
                 };
                 let mut groups = vec![
                     self.pictures(
@@ -885,16 +1016,7 @@ impl Station {
                     self.pictures(
                         "Frequency",
                         vec![
-                            (
-                                "Previous",
-                                "prev",
-                                "Previous",
-                                Do(|s| {
-                                    if let Some(hz) = s.history.first().copied() {
-                                        s.jump(hz);
-                                    }
-                                }),
-                            ),
+                            ("Previous", "prev", "Previous", Do(Self::previous_frequency)),
                             ("History", "hist", "History", List("History")),
                         ],
                         cx,

@@ -275,6 +275,15 @@ impl Station {
         }
     }
 
+    /// How old the newest data is.
+    pub fn propagation_words(&self) -> String {
+        let loaded = self.propagation.loaded.iter().flatten().copied();
+        match loaded.reduce(f64::max) {
+            Some(time) => crate::sync::ago(now() - time),
+            None => "Not yet".into(),
+        }
+    }
+
     pub fn update_propagation(&mut self) {
         let text = if self.propagation.load(now()) {
             "Loading the propagation data"

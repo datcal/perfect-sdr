@@ -21,6 +21,7 @@ mod layouts;
 mod logbook;
 mod mcp;
 mod measure;
+mod menus;
 mod orbit;
 mod orbit_data;
 mod panels;
@@ -41,6 +42,7 @@ mod screen;
 mod search;
 mod sound;
 mod sstv;
+mod start;
 mod station;
 mod sync;
 mod talk;
@@ -168,6 +170,7 @@ fn main() {
             cx.spawn(async move |cx| match opened.await {
                 // The windows of single parts go with the main one.
                 Ok(main) => cx.update(|cx| {
+                    menus::start(main, cx);
                     let main = main.window_id();
                     cx.on_window_closed(move |cx, id| {
                         if id == main {

@@ -844,6 +844,18 @@ impl Station {
     }
 
     /// The tab "Windows": a button for each part of the screen.
+    pub fn put_all_back(&mut self) {
+        let out: Vec<_> = self
+            .modules()
+            .into_iter()
+            .filter(|m| self.is_out(*m))
+            .collect();
+        if out.is_empty() {
+            self.say("Everything is in the main window already");
+        }
+        out.into_iter().for_each(|m| self.put_back(m));
+    }
+
     pub fn windows_ribbon(&self, cx: &mut Context<Self>) -> Vec<Stateful<Div>> {
         let own = self.parts();
         let buttons: Vec<_> = self
@@ -886,11 +898,7 @@ impl Station {
             "Put all back",
             false,
         );
-        let all = all.on_click(self.does(cx, "Put all back", "", Kind::Do, |s| {
-            for module in s.modules() {
-                s.put_back(module);
-            }
-        }));
+        let all = all.on_click(self.does(cx, "Put all back", "", Kind::Do, Self::put_all_back));
         let all = self.group("All windows", line(vec![all]), cx);
         let full = self.large(
             "main full",

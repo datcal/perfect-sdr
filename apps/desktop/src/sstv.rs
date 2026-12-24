@@ -223,6 +223,21 @@ impl Station {
         }
     }
 
+    /// Saves the picture that is shown, and says so.
+    pub fn save_this_picture(&mut self) {
+        let result = match self.picture_device() {
+            _ if self.current().is_some_and(Radio::is_sample) => {
+                Err("The sample picture cannot be saved".into())
+            }
+            Some(device) => self.save_picture(device),
+            None => Err("There is no picture yet".into()),
+        };
+        self.say(match result {
+            Ok(path) => format!("Picture saved: {}", name(&path)),
+            Err(e) => e,
+        });
+    }
+
     /// Saves what is there of the picture of this radio. A picture that has grown replaces its earlier file.
     fn save_picture(&mut self, device: usize) -> Result<PathBuf, String> {
         let live = self.pictures.live.get_mut(&device);
@@ -603,17 +618,7 @@ impl Station {
                                 if done {
                                     return;
                                 }
-                                let sample = s.current().is_some_and(Radio::is_sample);
-                                let result = match s.picture_device() {
-                                    _ if sample => Err("The sample picture cannot be saved".into()),
-                                    Some(device) => s.save_picture(device),
-                                    None => Err("There is no picture yet".into()),
-                                };
-                                let text = match result {
-                                    Ok(path) => format!("Picture saved: {}", name(&path)),
-                                    Err(e) => e,
-                                };
-                                s.notice = Some((text, s.ticks));
+                                s.save_this_picture();
                             }),
                         ),
                     )

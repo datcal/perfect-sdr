@@ -1035,6 +1035,35 @@ const TEXTS: &[(&str, &str)] = &[
         "Close what is open",
         "Closes the menu, the window on top or the box of a measurement.",
     ),
+    (
+        "Position",
+        "The middle of your grid locator. With six characters it is exact to a few kilometers, which is enough for satellites.",
+    ),
+    (
+        "Last loaded",
+        "When the newest values were loaded. They are used for a while, even without the internet.",
+    ),
+    (
+        "Backup",
+        "Writes a copy of the logbook with the date in its name to your documents.",
+    ),
+    (
+        "Add to Claude Code",
+        "Copies a command. Run it once in a terminal, and Claude Code can use this app while it is open.",
+    ),
+    (
+        "First steps",
+        "The instructions, on the page of the project.",
+    ),
+    ("Keys", "Every key that does something in the app."),
+    (
+        "Search for a function",
+        "Type a word and the app lists every button, switch and setting that fits.",
+    ),
+    (
+        "Where pictures are sent, MHz",
+        "Frequencies where radio amateurs usually send SSTV. The space station sends pictures only on some days.",
+    ),
 ];
 
 pub fn text(key: &str) -> &'static str {

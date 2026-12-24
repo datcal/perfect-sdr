@@ -146,7 +146,14 @@ impl Station {
             .bg(rgb(hue().panel))
             .overflow_y_scroll();
         let (Some(rx), Some(radio)) = (self.receiver(), self.current()) else {
-            return panel.p(px(12.0)).child(dim("No receiver"));
+            return panel
+                .p(px(12.0))
+                .gap(px(8.0))
+                .child(bold("No receiver"))
+                .child(dim(
+                    "Frequency, mode, filter, volume and noise reduction of the selected receiver are here as soon as a radio \
+                     is connected.",
+                ));
         };
         let sample = radio.is_sample();
         let unit = if sample { "dBm" } else { "dB" };

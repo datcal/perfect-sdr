@@ -423,16 +423,7 @@ impl Station {
             return self.away(out.filter(|m| self.is_out(*m)).collect(), cx);
         }
         if radios.is_empty() {
-            return area
-                .items_center()
-                .justify_center()
-                .gap(px(10.0))
-                .bg(rgb(hue().panel))
-                .child(dim("No radio is connected"))
-                .child(
-                    button("add", "Add a radio", false)
-                        .on_click(Self::act(cx, |s| s.dialog = Some(Dialog::Radios))),
-                );
+            return area.child(self.start_page(cx));
         }
         // Notes the size, which is needed when the border beside it is dragged.
         let note = |column: bool, index: usize| {
@@ -1062,6 +1053,13 @@ impl Station {
             .bg(rgb(hue().panel))
             .overflow_y_scroll()
             .child(head.flex_none().h(px(25.0)).text_color(rgb(hue().text_dim)))
+            .when(rows.is_empty(), |d| {
+                let text = match self.radios.is_empty() {
+                    true => "Connect a radio, then its receivers are listed here with their level and volume.",
+                    false => "No receiver yet. Press New RX, or click a signal in the spectrum.",
+                };
+                d.child(dim(text).p(px(8.0)))
+            })
             .children(rows)
     }
 
