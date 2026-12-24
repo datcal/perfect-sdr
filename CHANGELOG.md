@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.1](https://github.com/datcal/perfect-sdr/compare/v0.2.0...v0.2.1) (2026-12-24)
+
+
+### Bug Fixes
+
+* build the downloads again with the new crates ([#13](https://github.com/datcal/perfect-sdr/issues/13)) ([151e273](https://github.com/datcal/perfect-sdr/commit/151e2733c591baf77daf0a599ba686d724d9032a))
+
 ## [0.2.0](https://github.com/datcal/perfect-sdr/compare/v0.1.0...v0.2.0) (2026-12-24)
 
 
