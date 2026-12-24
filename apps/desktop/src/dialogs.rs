@@ -14,6 +14,7 @@ use crate::mcp;
 use crate::records::FileWish;
 use crate::rewind;
 use crate::screen::mhz;
+use crate::search;
 use crate::station::*;
 use crate::sync;
 use crate::theme::*;
@@ -21,7 +22,7 @@ use crate::themes;
 use crate::transceiver;
 use perfect_sdr_propagation::reports::BANDS;
 
-enum Item {
+pub enum Item {
     Text(&'static str),
     Check,
     Options,
@@ -31,7 +32,7 @@ enum Item {
 }
 
 /// Label of a button and what it does.
-type Deed = (&'static str, fn(&mut Station));
+pub type Deed = (&'static str, fn(&mut Station));
 
 pub const PAGES: [&str; 14] = [
     "Station",
@@ -62,7 +63,7 @@ fn system() -> String {
 }
 
 /// `way` is the choice that decides what else there is to set, on the pages that have one.
-fn items(page: &str, way: &str) -> Vec<(&'static str, Item)> {
+pub fn items(page: &str, way: &str) -> Vec<(&'static str, Item)> {
     use Item::*;
     match page {
         "Station" => vec![
@@ -196,6 +197,7 @@ fn items(page: &str, way: &str) -> Vec<(&'static str, Item)> {
             ("Mute", Info("M")),
             ("Start or stop", Info("Space")),
             ("Log contact", Info("Ctrl L")),
+            ("Search", Info(search::KEYS)),
         ],
         "Control" => vec![
             ("Control through MCP", Check),
@@ -249,7 +251,11 @@ impl Station {
     }
 
     /// Covers the screen; a click beside the window on top closes it.
-    fn cover(id: &'static str, cx: &mut Context<Self>, dismiss: fn(&mut Self)) -> Stateful<Div> {
+    pub fn cover(
+        id: &'static str,
+        cx: &mut Context<Self>,
+        dismiss: fn(&mut Self),
+    ) -> Stateful<Div> {
         let press =
             move |this: &mut Self, _: &MouseDownEvent, _: &mut Window, cx: &mut Context<Self>| {
                 dismiss(this);
@@ -455,6 +461,14 @@ impl Station {
             ))
     }
 
+    /// The choice that decides what else there is to set on this page, see [`items`].
+    pub fn way(&self, page: &str) -> &'static str {
+        self.option(match page {
+            "Transceiver" => transceiver::WAY,
+            _ => sync::PLACE,
+        })
+    }
+
     fn settings(&self, cx: &mut Context<Self>) -> Div {
         let pages = PAGES.map(|page| {
             row()
@@ -468,10 +482,7 @@ impl Station {
                 .child(page)
                 .on_click(Self::act(cx, move |s| s.page = page))
         });
-        let way = self.option(match self.page {
-            "Transceiver" => transceiver::WAY,
-            _ => sync::PLACE,
-        });
+        let way = self.way(self.page);
         let rows: Vec<_> = items(self.page, way)
             .into_iter()
             .map(|(name, item)| {

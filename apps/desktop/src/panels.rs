@@ -62,6 +62,12 @@ impl Station {
         self.choices.get(name).copied().unwrap_or(0)
     }
 
+    pub fn set_choice(&mut self, name: &'static str, choice: usize) {
+        self.choices.insert(name, choice);
+        self.unsaved = true;
+        self.sync();
+    }
+
     /// Buttons of which one is chosen.
     pub fn choose(&self, name: &'static str, cx: &mut Context<Self>) -> Stateful<Div> {
         let labels = CHOICES
@@ -73,11 +79,8 @@ impl Station {
             .iter()
             .enumerate()
             .map(|(i, label)| {
-                button(*label, *label, i == chosen).on_click(Self::act(cx, move |s| {
-                    s.choices.insert(name, i);
-                    s.unsaved = true;
-                    s.sync();
-                }))
+                button(*label, *label, i == chosen)
+                    .on_click(Self::act(cx, move |s| s.set_choice(name, i)))
             })
             .collect();
         row()

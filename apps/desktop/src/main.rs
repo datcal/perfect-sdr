@@ -27,6 +27,7 @@ mod sample;
 mod satellites;
 mod scope;
 mod screen;
+mod search;
 mod sstv;
 mod station;
 mod sync;

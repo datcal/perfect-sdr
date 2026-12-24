@@ -236,13 +236,14 @@ In this folder Claude Code finds it by itself (`.mcp.json`), elsewhere:
 claude mcp add --transport http perfect-sdr http://127.0.0.1:7373/mcp
 ```
 
-An assistant can read the state, update the app, use radios, receivers, screens, switches and options, search and change the logbook and the memories, look at SSTV pictures, measure and record the sound of
+An assistant can read the state, update the app, use radios, receivers, screens, switches and options, search and change the logbook and the memories, find and run every function that Ctrl+K knows, look at SSTV pictures, measure and record the sound of
 each side, and take pictures of the window (Linux only so far). For everything else it can click and type in the window.
 There is no password: any program on this computer can connect while it is on, but no other computer and no web page.
 "Allow transmitting" can only be switched on by hand.
 
 | Action | How |
 |---|---|
+| Find any function, setting, band or memory | Ctrl+K (Cmd+K on a Mac), then type a part of its name. Also takes a frequency, or a value such as `volume 40` |
 | Tune | Click in the spectrum or waterfall |
 | Step to the next channel | Mouse wheel over the spectrum, or the arrow keys |
 | Listen to a signal you missed | Right mouse button on it in the waterfall, Listen from here |
@@ -291,7 +292,9 @@ do. `screen.rs` draws the window and puts the screens together from `ribbon.rs`,
 and the world map, and `sample.rs` makes up signals. `update.rs` replaces the app with a newer version. `orbit.rs` knows the satellites and
 their passes, and `orbit_data.rs` loads and keeps their orbits; `propagation_data.rs` does the same for shortwave conditions. `windows.rs` gives parts their own
 windows. `records.rs` keeps contacts and memories, `keep.rs` the controls, and `card.rs` draws QSL cards for files. `themes.rs` reads the themes in `themes`, and drawing code asks it for colors by what they are for. `mcp.rs` is the server for other programs and `commands.rs` what they can do; a test there checks that every
-switch and option is known.
+switch and option is known. `search.rs` is the search of Ctrl+K. It asks the ribbon, the settings and the lists in
+`commands.rs` what there is, so new buttons made with `pictures` or `choices` and new settings are found without further
+work. A button of the ribbon with its own click handler uses `does` instead of `act` for that.
 
 `crates` holds what all apps share and knows nothing about the interface. `apps` holds one folder per app.
 

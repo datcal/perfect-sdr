@@ -18,6 +18,7 @@ use gpui::{
 
 use crate::borders::Part;
 use crate::config::Place;
+use crate::search::Kind;
 use crate::station::*;
 use crate::theme::*;
 
@@ -569,6 +570,7 @@ impl Station {
         self.take_picture(Some(module));
         let content = self.within(inside, window, |s| s.part_content(module, cx));
         let menus = self.front == Some(module);
+        let search = self.search_window(menus, window, cx);
         div()
             .id("part window")
             .track_focus(focus)
@@ -576,7 +578,7 @@ impl Station {
                 this.touched(Some(module));
             }))
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
-                let menu = this.menu.is_some() || this.hint.is_some();
+                let menu = this.menu.is_some() || this.hint.is_some() || this.search.is_open();
                 if menu || !screen_key(event, window) {
                     this.key(event, cx);
                 }
@@ -621,6 +623,7 @@ impl Station {
                     .filter(|_| menus)
                     .map(|hint| self.explanation(hint, window, cx)),
             )
+            .children(search)
             .into_any_element()
     }
 
@@ -748,40 +751,54 @@ impl Station {
                     _ => hue().text,
                 };
                 let out = self.is_out(m);
+                let name = match out {
+                    true => format!("Put back {}", self.window_title(m)),
+                    false => format!("{} in its own window", self.window_title(m)),
+                };
                 self.large(
                     m.key(),
                     icon(m.icon(), 21.0, color).into_any_element(),
                     self.window_title(m),
                     out,
                 )
-                .on_click(Self::act(cx, move |s| {
-                    if out { s.put_back(m) } else { s.take_out(m) }
-                }))
+                .on_click(self.does(
+                    cx,
+                    name,
+                    "In its own window",
+                    Kind::Do,
+                    move |s| {
+                        if out { s.put_back(m) } else { s.take_out(m) }
+                    },
+                ))
             })
             .collect();
+        let line =
+            |buttons: Vec<Stateful<Div>>| row().items_stretch().gap(px(2.0)).children(buttons);
+        let buttons = self.group("In its own window", line(buttons), cx);
         let all = self.large(
             "all back",
             icon("grid", 21.0, hue().text).into_any_element(),
             "Put all back",
             false,
         );
-        let all = all.on_click(Self::act(cx, |s| {
+        let all = all.on_click(self.does(cx, "Put all back", "", Kind::Do, |s| {
             for module in s.modules() {
                 s.put_back(module);
             }
         }));
+        let all = self.group("All windows", line(vec![all]), cx);
         let full = self.large(
             "main full",
             icon("full", 21.0, hue().text).into_any_element(),
             "Full screen",
             false,
         );
-        let full = full.on_click(|_, window, _| window.toggle_fullscreen());
-        let line =
-            |buttons: Vec<Stateful<Div>>| row().items_stretch().gap(px(2.0)).children(buttons);
+        let full = full.on_click(self.does(cx, "Full screen", "", Kind::Do, |s| {
+            s.search.full_screen = true
+        }));
         vec![
-            self.group("In its own window", line(buttons), cx),
-            self.group("All windows", line(vec![all]), cx),
+            buttons,
+            all,
             self.group("This window, F11", line(vec![full]), cx),
         ]
     }

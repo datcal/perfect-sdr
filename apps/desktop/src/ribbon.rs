@@ -9,6 +9,7 @@ use gpui::{
 use crate::orbit::SATELLITES;
 use crate::propagation::PAGES;
 use crate::records::FileWish;
+use crate::search::Kind;
 use crate::station::*;
 use crate::theme::*;
 use perfect_sdr_propagation::reports::BANDS;
@@ -160,6 +161,7 @@ impl Station {
 
     /// Names of elements must be unique inside the closest parent with an id, or they take each other's clicks.
     pub fn group(&self, name: &'static str, content: Div, cx: &mut Context<Self>) -> Stateful<Div> {
+        self.found_group(name);
         column()
             .id(SharedString::from(format!("group {name}")))
             .flex_none()
@@ -222,10 +224,16 @@ impl Station {
         };
         let button = self.large(help, top, label, on);
         let button = match action {
-            Do(run) => button.on_click(Self::act(cx, run)),
-            Switch(key) => button.on_click(Self::act(cx, move |s| s.toggle(key))),
-            Nothing => button.on_click(Self::act(cx, move |s| s.not_yet(name))),
+            Do(run) => button.on_click(self.does(cx, name, help, Kind::Do, run)),
+            Switch(key) => {
+                button
+                    .on_click(self.does(cx, name, help, Kind::Switch(key), move |s| s.toggle(key)))
+            }
+            Nothing => {
+                button.on_click(self.does(cx, name, help, Kind::Preview, move |s| s.not_yet(name)))
+            }
             List(key) => {
+                self.found_list(key, name, help);
                 let places = self.places.clone();
                 let place = canvas(
                     move |bounds, _, _| {
@@ -302,7 +310,9 @@ impl Station {
         let buttons = options
             .iter()
             .map(|&o| {
-                button(o, o, chosen == o).on_click(Self::act(cx, move |s| s.set_option(key, o)))
+                let (label, kind) = (format!("{key}: {o}"), Kind::Option(key, o));
+                button(o, o, chosen == o)
+                    .on_click(self.does(cx, label, key, kind, move |s| s.set_option(key, o)))
             })
             .collect();
         self.small(name, buttons, cx)
@@ -311,8 +321,13 @@ impl Station {
     fn modes(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         let mode = self.receiver().map(|r| r.mode);
         let buttons = Mode::ALL.map(|m| {
-            button(m.label(), m.label(), mode == Some(m))
-                .on_click(Self::act(cx, move |s| s.set_mode(m)))
+            button(m.label(), m.label(), mode == Some(m)).on_click(self.does(
+                cx,
+                format!("Mode: {}", m.label()),
+                "Mode",
+                Kind::Do,
+                move |s| s.set_mode(m),
+            ))
         });
         self.small("Mode", buttons.into(), cx)
     }
@@ -320,8 +335,13 @@ impl Station {
     fn steps(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         let buttons = [0.1, 1.0, 2.5, 5.0, 12.5, 25.0].map(|khz: f64| {
             let name = SharedString::from(khz.to_string());
-            button(name.clone(), name, self.step == khz * 1e3)
-                .on_click(Self::act(cx, move |s| s.step = khz * 1e3))
+            button(name.clone(), name, self.step == khz * 1e3).on_click(self.does(
+                cx,
+                format!("Step: {khz} kHz"),
+                "Step, kHz",
+                Kind::Do,
+                move |s| s.step = khz * 1e3,
+            ))
         });
         self.small("Step, kHz", buttons.into(), cx)
     }
@@ -343,7 +363,13 @@ impl Station {
             .line_height(px(21.0))
             .into_any_element();
         self.large(id, top, name.to_string(), on)
-            .on_click(Self::act(cx, move |s| s.jump_with(hz, mode)))
+            .on_click(self.does(
+                cx,
+                format!("{name}, {} MHz", hz / 1e6),
+                "",
+                Kind::Do,
+                move |s| s.jump_with(hz, mode),
+            ))
     }
 
     fn bands(
@@ -623,7 +649,13 @@ impl Station {
                             format!("{}, {}", i + 1, rx.mode.label()),
                             i == self.selected,
                         )
-                        .on_click(Self::act(cx, move |s| s.select(i)))
+                        .on_click(self.does(
+                            cx,
+                            format!("Select receiver {}", i + 1),
+                            "",
+                            Kind::Do,
+                            move |s| s.select(i),
+                        ))
                     })
                     .collect();
                 vec![
@@ -908,7 +940,13 @@ impl Station {
                             satellite.name,
                             i == self.tracked,
                         )
-                        .on_click(Self::act(cx, move |s| s.track(i)))
+                        .on_click(self.does(
+                            cx,
+                            format!("Track {}", satellite.name),
+                            "Track",
+                            Kind::Do,
+                            move |s| s.track(i),
+                        ))
                     })
                     .collect();
                 vec![
@@ -960,8 +998,13 @@ impl Station {
                         .iter()
                         .map(|page| {
                             let top = icon("own", 21.0, hue().text).into_any_element();
-                            self.large(page.0, top, page.0, false)
-                                .on_click(Self::act(cx, move |s| s.propagation.open = Some(page.1)))
+                            self.large(page.0, top, page.0, false).on_click(self.does(
+                                cx,
+                                page.0,
+                                "Web pages tab",
+                                Kind::Do,
+                                move |s| s.propagation.open = Some(page.1),
+                            ))
                         })
                         .collect();
                     self.group(
@@ -985,7 +1028,13 @@ impl Station {
                     .into_any_element();
                 self.large(name, top, "m", name == chosen)
                     .min_w(px(46.0))
-                    .on_click(Self::act(cx, move |s| s.set_option("Map band", name)))
+                    .on_click(self.does(
+                        cx,
+                        format!("Map band: {name}"),
+                        "Map band",
+                        Kind::Option("Map band", name),
+                        move |s| s.set_option("Map band", name),
+                    ))
             })
             .collect();
         vec![
