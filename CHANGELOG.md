@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.6.2](https://github.com/datcal/perfect-sdr/compare/v0.6.1...v0.6.2) (2026-12-24)
+
+
+### Bug Fixes
+
+* **engine:** remove the steady line in the middle of the band ([76025ed](https://github.com/datcal/perfect-sdr/commit/76025ed5b924b1f0bf2e03f1bd083b803b462dd2))
+* **engine:** remove the steady line in the middle of the band ([9c44540](https://github.com/datcal/perfect-sdr/commit/9c445404c97de11a733971b20d4861f543366700))
+
 ## [0.6.1](https://github.com/datcal/perfect-sdr/compare/v0.6.0...v0.6.1) (2026-12-24)
 
 
