@@ -137,6 +137,10 @@ Enter your grid locator, such as JO40 or JO40ab, in Settings, Station. The Satel
 SO-50, RS-44, AO-7, FO-29 and Meteor-M2 4 over your station, and where QO-100 stands in your sky. While a satellite is followed,
 a receiver on one of its frequencies moves along with the Doppler shift.
 
+Tick a pass in the list and it is recorded by itself, from rise to set; **Every pass** in the tab Recording does that for all of them.
+The receiver of the Satellites screen is tuned to the satellite and goes back afterwards. **Record as** chooses sound, spectrum or
+both. The app and your desktop remind you before the satellite you follow rises, and before a pass that will be recorded.
+
 The orbits come from [CelesTrak](https://celestrak.org), once a day while the app runs, or as chosen in Settings, Satellites. They are
 kept in the settings folder, so everything also works without internet, for about two weeks well. Your location is not sent.
 
@@ -366,7 +370,7 @@ the radios keep playing when the screen changes. In `apps/desktop/src`, `station
 do. `screen.rs` draws the window and puts the screens together from `ribbon.rs`, `controls.rs`, `satellites.rs`,
 `propagation.rs`, `logbook.rs`, `scan.rs`, `sstv.rs`, `rewind.rs`, `panels.rs` and `dialogs.rs`, with the movable borders from `borders.rs`. `scope.rs` is the spectrum with its waterfall, `measure.rs` the box to measure in it, `draw.rs` holds the drawing tools
 and the world map, and `sample.rs` makes up signals. `update.rs` replaces the app with a newer version. `orbit.rs` knows the satellites and
-their passes, `qo100.rs` follows the beacon of QO-100 and knows its band plan (`assets/qo100-band-plan.txt`), `talk.rs` draws its screen, and `orbit_data.rs` loads and keeps their orbits; `propagation_data.rs` does the same for shortwave conditions. `windows.rs` gives parts their own
+their passes, `qo100.rs` follows the beacon of QO-100 and knows its band plan (`assets/qo100-band-plan.txt`), `talk.rs` draws its screen, `passes.rs` records passes and reminds of them, and `orbit_data.rs` loads and keeps their orbits; `propagation_data.rs` does the same for shortwave conditions. `windows.rs` gives parts their own
 windows. `records.rs` keeps contacts and memories, `keep.rs` the controls, and `card.rs` draws QSL cards for files. `themes.rs` reads the themes in `themes`, and drawing code asks it for colors by what they are for. `mcp.rs` is the server for other programs and `commands.rs` what they can do; a test there checks that every
 switch and option is known. `search.rs` is the search of Ctrl+K. It asks the ribbon, the settings and the lists in
 `commands.rs` what there is, so new buttons made with `pictures` or `choices` and new settings are found without further
@@ -404,7 +408,6 @@ python3 scripts/check_licenses.py
 - Scanning was tested with generated signals, but not with a real radio yet.
 - Identifying signals was tested with generated signals, but not with a real radio yet. Weak AM can look like a bare carrier, and
   weak data is often only recognized as data. Signals of sample radios cannot be identified.
-- Recordings cannot be played in the app yet, and passes are not recorded by themselves.
 - Rewinding was tested with generated signals, but not with a real radio yet. Of a satellite that moves fast, the past is heard with
   the Doppler shift of now, so it can be a little off the frequency. Sample radios have no past.
 - Levels of a real radio are relative to its full scale (dB, not dBm), and the S-meter is not calibrated.
@@ -413,11 +416,9 @@ python3 scripts/check_licenses.py
   listens for any two tones that take turns evenly, and that has to be checked with the real one.
 - Only the screen of QO-100 shows the frequencies of the satellite. The spectrum of the other screens shows those that arrive at the
   radio, around 740 MHz, and is not moved by the drift.
-- Passes are not recorded, and there are no reminders.
 - The audio spectrum is only drawn for sample radios.
 - The band plan is a rough one for Europe (IARU region 1). It does not say what you are allowed to use.
-- Contacts, memories and settings stay on this computer; sharing them between devices is not built yet. Neither is printing
-  cards.
+- Cards cannot be printed yet.
 - Everything about transmitting is only kept for later.
 - On some networks a connection can be slow for as long as it lasts. The app notices within a second and connects again,
   up to five times in a row; if that does not help it says how much of the signal arrives.

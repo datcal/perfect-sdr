@@ -12,6 +12,7 @@ use perfect_sdr_engine::usb;
 use crate::correct;
 use crate::help;
 use crate::mcp;
+use crate::passes;
 use crate::qo100;
 use crate::records::FileWish;
 use crate::rewind;
@@ -149,7 +150,8 @@ pub fn items(page: &str, way: &str) -> Vec<(&'static str, Item)> {
                 ("Audio format", Options),
                 (rewind::LEAD, Options),
                 (rewind::KEEP, Options),
-                ("Record every pass", Check),
+                (passes::EVERY, Check),
+                (passes::RECORD_AS, Options),
             ]
         }
         "Transmit" => vec![
@@ -640,10 +642,12 @@ impl Station {
             ("Propagation", _) => {
                 "By itself loads from NOAA and wspr.live while the screen is open. Your location is not sent."
             }
-            ("Satellites", _) => "The reminder is a preview.",
+            ("Satellites", _) => {
+                "Reminds you of the satellite you follow and of all passes that will be recorded, also on the desktop."
+            }
             ("Recording", _) => {
                 "The past is kept in memory, up to 5 MB per second and radio, so a minute takes about 290 MB. \
-                 Passes are not recorded by themselves yet."
+                 A recorded spectrum takes about 10 MB per second."
             }
             ("Audio", _) => {
                 "For the sound of all radios together. Volume, filter, noise reduction and the ear of a single receiver are in its \
@@ -802,7 +806,8 @@ impl Station {
             "Speed" => &["Slow", "Normal", "Fast"],
             "Resolution" => &["Low", "Medium", "High"],
             "Window" => &["Hann", "Blackman-Harris", "Flat top"],
-            "Remind me before a pass" => &["Off", "2 min", "10 min"],
+            passes::REMIND => &["Off", "2 min", "5 min", "10 min", "30 min"],
+            passes::RECORD_AS => passes::RECORD_CHOICES,
             _ => return crate::scan::entries(name),
         };
         choices.to_vec()

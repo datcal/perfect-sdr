@@ -21,6 +21,7 @@ mod measure;
 mod orbit;
 mod orbit_data;
 mod panels;
+mod passes;
 mod playback;
 mod propagation;
 mod propagation_data;

@@ -52,7 +52,7 @@ const PAUSE: Duration = Duration::from_secs(15 * 60);
 /// Settings that a person wants everywhere. What is not here belongs to one computer: its devices and folders, what is
 /// used while listening, such as filters and steps, and everything about transmitting, which nobody should be able to
 /// change from elsewhere.
-const EVERYWHERE: [&str; 17] = [
+const EVERYWHERE: [&str; 16] = [
     "Callsign",
     "Grid locator",
     "Height, m",
@@ -60,7 +60,6 @@ const EVERYWHERE: [&str; 17] = [
     "Orbit data",
     "Lowest pass",
     "Remind me before a pass",
-    "Record every pass",
     "Propagation data",
     "Audio format",
     "Satellites shown",

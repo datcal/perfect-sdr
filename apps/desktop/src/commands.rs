@@ -621,7 +621,7 @@ const CHANGED_CONTACT: &[(&str, &str, &str)] = contact_arguments!(
 );
 
 /// The switches that are off at the start; [`ON`] has the others.
-const OFF: [&str; 27] = [
+const OFF: [&str; 26] = [
     transceiver::SWITCH,
     "Peak hold",
     "Signal names",
@@ -638,7 +638,6 @@ const OFF: [&str; 27] = [
     "Repeat",
     "Follow receive",
     "Follow send",
-    "Automatic",
     "List of CubeSats",
     "List of new satellites",
     "Reduction",
@@ -1128,8 +1127,7 @@ impl Station {
                     self.pass = pass;
                 }
                 match given.truth("record")? {
-                    Some(true) => _ = self.recorded.insert(self.pass),
-                    Some(false) => _ = self.recorded.remove(&self.pass),
+                    Some(record) => self.set_pass_recorded(self.pass, record),
                     None => {}
                 }
                 if given.truth("update")? == Some(true) {
@@ -1881,7 +1879,7 @@ impl Station {
                 json!({
                     "pass": p.number, "satellite": p.satellite().name, "rises_utc": utc(p.rise), "starts_in_s": (p.rise - now).round(),
                     "ends_in_s": (p.set - now).round(), "highest_degrees": p.highest.round(),
-                    "record": self.recorded.contains(&p.number),
+                    "record": self.will_record(p),
                 })
             })
             .collect();

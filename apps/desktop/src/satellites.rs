@@ -214,14 +214,7 @@ impl Station {
                     "Not in view".into()
                 },
             ),
-            (
-                "Recording",
-                if self.is_on("Automatic") {
-                    "By itself".into()
-                } else {
-                    "Off".into()
-                },
-            ),
+            ("Recording", self.pass_recording_words(index).into()),
         ];
 
         let [past, next] = self.sky.track(index, now);
@@ -892,13 +885,9 @@ impl Station {
                     m if m >= 60 => format!("{} h {:02}", m / 60, m % 60),
                     m => format!("{m} min"),
                 };
-                let on = self.recorded.contains(&i);
-                let tick = checkbox("record", on).on_click(Self::act(cx, move |s| {
-                    if !s.recorded.remove(&i) {
-                        s.recorded.insert(i);
-                        s.not_yet("Record pass");
-                    }
-                }));
+                let on = self.will_record(p);
+                let tick =
+                    checkbox("record", on).on_click(Self::act(cx, move |s| s.toggle_pass(i)));
                 let color = if wait == "Now" {
                     hue().text_strong
                 } else {

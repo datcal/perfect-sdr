@@ -265,6 +265,7 @@ enum Command {
     Processing(Processing),
     RecordSound(Option<(PathBuf, Format)>),
     RecordSignal(Option<PathBuf>),
+    RecordLabel(String),
     PictureMode(Option<PictureMode>),
     PictureChannel(Option<PictureChannel>),
     Examine(Option<(f64, f64)>),
@@ -320,6 +321,7 @@ impl Engine {
             signal_file: None,
             signal_folder: None,
             signal_from: None,
+            label: String::new(),
             ending: Vec::new(),
             history: History::default(),
             lead: Duration::ZERO,
@@ -479,6 +481,11 @@ impl Engine {
     /// Why a recording could not be made or ended by itself, once.
     pub fn take_record_error(&self) -> Option<String> {
         lock(&self.shared.record_error).take()
+    }
+
+    /// A word for the names of the files that are begun from now on, such as what is recorded. Empty for none.
+    pub fn label_recordings(&self, label: &str) {
+        self.send(Command::RecordLabel(label.to_string()));
     }
 
     /// The controls of the recording this engine plays, once it does.
@@ -673,6 +680,8 @@ struct Worker {
     signal_file: Option<Recorder>,
     /// Where the raw signal is recorded, also between two files.
     signal_folder: Option<PathBuf>,
+    /// At the end of the names of new files, with a `_` before it.
+    label: String,
     /// Where the next file with the raw signal begins, if it is not the present.
     signal_from: Option<Instant>,
     /// Files that take no more but are not complete yet.
@@ -800,10 +809,11 @@ impl Worker {
                 self.finish(Kind::Sound, file);
                 let past = self.recording_start().map(|t| self.history.since(t));
                 let name = format!(
-                    "{}_{}Hz_{}",
+                    "{}_{}Hz_{}{}",
                     started(past.as_ref()),
                     self.settings.frequency,
-                    self.settings.mode.label()
+                    self.settings.mode.label(),
+                    self.label
                 );
                 let settings = self.settings.clone();
                 let past: Early = match past {
@@ -821,6 +831,14 @@ impl Worker {
                 self.finish(Kind::Signal, file);
                 self.signal_from = folder.as_ref().and_then(|_| self.recording_start());
                 self.signal_folder = folder;
+            }
+            Command::RecordLabel(label) => {
+                let allowed = |c: char| c.is_alphanumeric() || " -.".contains(c);
+                let label: String = label.chars().filter(|c| allowed(*c)).collect();
+                self.label = match label.trim() {
+                    "" => String::new(),
+                    label => format!("_{label}"),
+                };
             }
             Command::History(keep, lead) => {
                 self.lead = lead;
@@ -1180,7 +1198,7 @@ impl Worker {
             let (center, rate) = (self.settings.center, self.settings.sample_rate);
             let from = self.signal_from.take();
             let past = from.map(|t| self.history.since_on_this_band(t, center, rate));
-            let name = format!("{}_{center}Hz_IQ", started(past.as_ref()));
+            let name = format!("{}_{center}Hz_IQ{}", started(past.as_ref()), self.label);
             let past: Early = match past {
                 Some(past) => Box::new(past.signal()),
                 None => Box::new(std::iter::empty()),

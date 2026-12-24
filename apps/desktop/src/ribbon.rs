@@ -7,6 +7,7 @@ use gpui::{
 };
 
 use crate::orbit::SATELLITES;
+use crate::passes;
 use crate::propagation::PAGES;
 use crate::qo100;
 use crate::records::FileWish;
@@ -962,7 +963,15 @@ impl Station {
             "Recording" => vec![
                 self.pictures(
                     "Passes",
-                    vec![("Automatic", "cal", "Automatic", Switch("Automatic"))],
+                    vec![
+                        ("Every pass", "cal", passes::EVERY, Switch(passes::EVERY)),
+                        (
+                            "Record as",
+                            "rec",
+                            passes::RECORD_AS,
+                            List(passes::RECORD_AS),
+                        ),
+                    ],
                     cx,
                 ),
                 self.pictures("Now", vec![AUDIO, SPECTRUM, BROWSE], cx),

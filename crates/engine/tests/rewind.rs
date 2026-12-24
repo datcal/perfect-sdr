@@ -94,6 +94,7 @@ fn goes_back_and_records_from_there() {
     assert!((hear(&mut audio) - 600.0).abs() < 10.0);
 
     // Recordings begin a second before the button, without a gap.
+    engine.label_recordings("AO/7 x");
     engine.record_sound(Some((folder.clone(), Format::Wav)));
     engine.record_signal(Some(folder.clone()));
     wait(&engine, "recordings", |s| {
@@ -107,7 +108,10 @@ fn goes_back_and_records_from_there() {
     wait(&engine, "files", |s| {
         s.sound_file.is_none() && s.signal_file.is_none()
     });
-    let sound = read(&status.sound_file.unwrap().path);
+    let path = status.sound_file.unwrap().path;
+    let name = path.file_stem().unwrap().to_string_lossy();
+    assert!(name.ends_with("_AO7 x"), "{name}");
+    let sound = read(&path);
     assert!((pitch(&sound) - 600.0).abs() < 10.0, "{}", pitch(&sound));
     let steps = sound.windows(2).map(|w| (w[1] - w[0]).abs());
     let step = steps.fold(0.0, f32::max);

@@ -503,7 +503,7 @@ const TEXTS: &[(&str, &str)] = &[
     ),
     (
         "Remind me before a pass",
-        "Shows a reminder before the satellite rises.",
+        "Tells you before the satellite you follow rises, and before every pass that will be recorded. Shown in the app and as a notification of your desktop.",
     ),
     (
         "Folder",
@@ -515,7 +515,11 @@ const TEXTS: &[(&str, &str)] = &[
     ),
     (
         "Record every pass",
-        "Records the audio of every tracked pass by itself.",
+        "Records every pass that gets as high as Lowest pass says. The ticks in the list of passes then leave out single ones. Weather satellites are only recorded as spectrum, because their pictures are too wide for the sound.",
+    ),
+    (
+        "Record passes as",
+        "Sound is small. Spectrum is everything the radio receives, so you can tune to all signals of the satellite later, but takes about 10 MB per second. Weather satellites are always recorded as spectrum.",
     ),
     (
         "Longest transmission",
@@ -565,7 +569,7 @@ const TEXTS: &[(&str, &str)] = &[
     ("Pass", "Tools for the selected pass."),
     (
         "Record pass",
-        "Ticked passes are recorded by themselves, from rise to set.",
+        "Ticked passes are recorded by themselves, from rise to set, also after a restart of the app. The receiver of this screen is tuned to the satellite and goes back afterwards. If two satellites are up, the first one is recorded.",
     ),
     (
         "Satellites shown",
@@ -960,10 +964,6 @@ const TEXTS: &[(&str, &str)] = &[
     (
         "My details",
         "Your callsign and location, as printed on cards.",
-    ),
-    (
-        "Automatic",
-        "Records the ticked passes by itself, from rise to set.",
     ),
     ("Now", "Starts a recording right away."),
     ("Satellite lists", "Which groups of satellites are loaded."),

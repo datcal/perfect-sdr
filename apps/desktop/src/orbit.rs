@@ -29,7 +29,7 @@ pub struct Channel {
 pub struct Satellite {
     pub name: &'static str,
     /// Its number in the catalog.
-    number: u64,
+    pub number: u64,
     /// The switch for the list it belongs to.
     pub list: &'static str,
     pub channels: &'static [Channel],

@@ -31,6 +31,7 @@ use crate::keep::Defaults;
 use crate::mcp;
 use crate::measure::Measuring;
 use crate::orbit::{SATELLITES, Sky};
+use crate::passes::{self, Watch};
 use crate::playback::Player;
 use crate::propagation::Propagation;
 use crate::qo100::{self, Transponder};
@@ -598,12 +599,7 @@ pub const ON: [&str; 29] = [
 ];
 
 /// Switches that do nothing yet but look as if they did.
-const EMPTY: [&str; 4] = [
-    "Follow send",
-    "Automatic",
-    "List of CubeSats",
-    "List of new satellites",
-];
+const EMPTY: [&str; 3] = ["Follow send", "List of CubeSats", "List of new satellites"];
 
 /// What can be recorded: the sound and the raw signal.
 pub const RECORDINGS: [&str; 2] = ["Record audio", "Record spectrum"];
@@ -683,7 +679,7 @@ pub struct Station {
     pub open_recordings: bool,
     pub pictures: crate::sstv::Pictures,
     /// Device of the radio that is being recorded, for each of [`RECORDINGS`].
-    recording: [Option<usize>; 2],
+    pub recording: [Option<usize>; 2],
     /// What is plugged in, looked up while the list of radios is open.
     pub sticks: Vec<usb::Stick>,
     /// The preview of the transmit button. Nothing is ever sent.
@@ -728,7 +724,7 @@ pub struct Station {
     /// Number of the selected pass.
     pub pass: usize,
     /// Numbers of the passes with a tick for recording.
-    pub recorded: HashSet<usize>,
+    pub watch: Watch,
 
     /// Frequency being typed, in MHz.
     pub entry: String,
@@ -848,6 +844,7 @@ impl Station {
                 ("Callsign", String::new()),
                 ("Grid locator", String::new()),
                 ("Height, m", String::new()),
+                (passes::TICKS, String::new()),
                 (sound::SPEAKER, String::new()),
                 (sound::SPEAKER_NAME, String::new()),
                 (sound::MICROPHONE, String::new()),
@@ -915,7 +912,8 @@ impl Station {
                 ("Lowest pass", "0°"),
                 ("Propagation data", "By itself"),
                 ("Map band", "20 m"),
-                ("Remind me before a pass", "10 min"),
+                (passes::REMIND, "10 min"),
+                (passes::RECORD_AS, "Sound"),
                 ("Audio format", "FLAC"),
                 (rewind::KEEP, "1 min"),
                 (rewind::LEAD, "5 s"),
@@ -959,7 +957,7 @@ impl Station {
             tracked: 0,
             was_up: true,
             pass: 0,
-            recorded: HashSet::new(),
+            watch: Watch::default(),
             entry: String::new(),
             places: Rc::default(),
             measuring: Measuring::default(),
@@ -1133,6 +1131,9 @@ impl Station {
                 Err(e) => self.notice = Some((format!("{}: {e}", folder.display()), self.ticks)),
             }
         }
+        for news in std::mem::take(&mut self.watch.news) {
+            cx.show_system_notification(news);
+        }
         self.follow_recordings();
         self.follow_pictures(cx);
         self.arrange_windows(cx);
@@ -1194,6 +1195,9 @@ impl Station {
             self.was_up = up;
         }
         self.correct_doppler(now);
+        if self.ticks.is_multiple_of(40) {
+            self.follow_passes();
+        }
     }
 
     /// The location from the settings, if it makes sense.
@@ -1227,7 +1231,7 @@ impl Station {
     }
 
     /// Tunes to what the followed satellite sends, unless a receiver is there already.
-    fn tune_to_satellite(&mut self) {
+    pub fn tune_to_satellite(&mut self) {
         let satellite = &SATELLITES[self.tracked];
         if satellite.channel_at(self.listened_mhz()).is_none() {
             let channel = &satellite.channels[0];
@@ -1330,6 +1334,9 @@ impl Station {
             }
         }
         self.unsaved = true;
+        if name == passes::EVERY {
+            self.forget_ticks();
+        }
         if matches!(
             name,
             "Reduction" | "Blanker" | "Notch" | "Reconnect by itself"
@@ -1353,7 +1360,7 @@ impl Station {
     }
 
     /// Records the radio of the selected receiver, until it is stopped or that radio stops.
-    fn start_recording(&mut self, index: usize) {
+    pub fn start_recording(&mut self, index: usize) {
         // A radio that jumps around has nothing to record. On a signal it stays there.
         if let Some(device) = self.current().map(|r| r.device) {
             self.leave_scan_for(device, "because its radio is recorded");
@@ -1391,7 +1398,7 @@ impl Station {
         self.notice = Some((problem.into(), self.ticks));
     }
 
-    fn stop_recording(&mut self, index: usize) {
+    pub fn stop_recording(&mut self, index: usize) {
         let Some(device) = self.recording[index].take() else {
             return;
         };
@@ -1403,6 +1410,13 @@ impl Station {
         }
         let folder = self.recordings_folder();
         self.notice = Some((format!("Saved in {}", folder.display()), self.ticks));
+    }
+
+    /// What is written at the end of the names of new recordings of this radio.
+    pub fn label_recordings(&self, device: usize, label: &str) {
+        if let Some(Source::Live { engine, .. }) = self.radio(device).map(|r| &r.source) {
+            engine.label_recordings(label);
+        }
     }
 
     /// What of this radio is being recorded, in words.
@@ -1572,7 +1586,6 @@ impl Station {
             self.save();
         }
         match name {
-            "Remind me before a pass" => self.not_yet(name),
             "Speed" => {
                 let time = self.row_time();
                 self.radios
