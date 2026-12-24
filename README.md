@@ -205,6 +205,12 @@ Every part, for example a waterfall, the satellite map or the receivers, can be 
 small button in its head, or in the tab Windows. F11 or Full screen fills the monitor the window is on, Escape goes back.
 Put back, or closing the window, returns the part to its screen. Windows are opened again at the next start.
 
+### Layouts and pictures of the window
+
+**Save layout** in the tab Layout keeps how the window is arranged under a name: panels, sizes, the placing of the radios and
+the parts in windows of their own. Each saved layout then has a button there. **Screenshot** in the tab Home saves a picture of the
+window in `Perfect SDR` in your pictures folder; so far only on Linux.
+
 ### Logbook, memories and QSL cards
 
 Type a callsign in the Logbook screen and press Enter: date, time, frequency and mode are filled in, and the contact is on
@@ -216,6 +222,9 @@ A QSL card is saved as a PNG picture of 1680 by 1080 dots in `Perfect SDR` in yo
 go to `Perfect SDR` in your documents folder. Everything else is in the folder for settings of your system, on Linux
 `~/.config/perfect-sdr`. How contacts are written there, and why nothing is lost when the power fails, is in
 [docs/storage.md](docs/storage.md).
+
+**Print** in the tab QSL cards puts the cards of all contacts in the list that still need one into a PDF file, four in real size
+(14 by 9 cm) on an A4 page, and opens it with your PDF program.
 
 ### Sync between devices
 
@@ -371,7 +380,7 @@ do. `screen.rs` draws the window and puts the screens together from `ribbon.rs`,
 `propagation.rs`, `logbook.rs`, `scan.rs`, `sstv.rs`, `rewind.rs`, `panels.rs` and `dialogs.rs`, with the movable borders from `borders.rs`. `scope.rs` is the spectrum with its waterfall, `measure.rs` the box to measure in it, `draw.rs` holds the drawing tools
 and the world map, and `sample.rs` makes up signals. `update.rs` replaces the app with a newer version. `orbit.rs` knows the satellites and
 their passes, `qo100.rs` follows the beacon of QO-100 and knows its band plan (`assets/qo100-band-plan.txt`), `talk.rs` draws its screen, `passes.rs` records passes and reminds of them, and `orbit_data.rs` loads and keeps their orbits; `propagation_data.rs` does the same for shortwave conditions. `windows.rs` gives parts their own
-windows. `records.rs` keeps contacts and memories, `keep.rs` the controls, and `card.rs` draws QSL cards for files. `themes.rs` reads the themes in `themes`, and drawing code asks it for colors by what they are for. `mcp.rs` is the server for other programs and `commands.rs` what they can do; a test there checks that every
+windows. `records.rs` keeps contacts and memories, `keep.rs` the controls, and `card.rs` draws QSL cards for files and `print.rs` puts them on pages. `layouts.rs` keeps arrangements of the window by name. `themes.rs` reads the themes in `themes`, and drawing code asks it for colors by what they are for. `mcp.rs` is the server for other programs and `commands.rs` what they can do; a test there checks that every
 switch and option is known. `search.rs` is the search of Ctrl+K. It asks the ribbon, the settings and the lists in
 `commands.rs` what there is, so new buttons made with `pictures` or `choices` and new settings are found without further
 work. A button of the ribbon with its own click handler uses `does` instead of `act` for that.
@@ -416,9 +425,7 @@ python3 scripts/check_licenses.py
   listens for any two tones that take turns evenly, and that has to be checked with the real one.
 - Only the screen of QO-100 shows the frequencies of the satellite. The spectrum of the other screens shows those that arrive at the
   radio, around 740 MHz, and is not moved by the drift.
-- The audio spectrum is only drawn for sample radios.
 - The band plan is a rough one for Europe (IARU region 1). It does not say what you are allowed to use.
-- Cards cannot be printed yet.
 - Everything about transmitting is only kept for later.
 - On some networks a connection can be slow for as long as it lasts. The app notices within a second and connects again,
   up to five times in a row; if that does not help it says how much of the signal arrives.

@@ -204,9 +204,23 @@ pub const TOOLS: &[Tool] = &[
                 "string",
                 "Tab of the ribbon, for example Home or View",
             ),
-            ("window", "string", "radios, settings, recordings or none"),
+            (
+                "window",
+                "string",
+                "radios, settings, recordings, layouts or none",
+            ),
             ("page", "string", "Page of the settings"),
-            ("layout", "string", "stacked, side by side, one or grid"),
+            (
+                "layout",
+                "string",
+                "stacked, side by side, one or grid, or the name of a saved layout",
+            ),
+            (
+                "save_layout",
+                "string",
+                "Saves how the window is arranged now under this name",
+            ),
+            ("delete_layout", "string", "Name of a saved layout"),
             (
                 "maximize",
                 "string",
@@ -511,9 +525,13 @@ pub const TOOLS: &[Tool] = &[
         "Files of the whole logbook. import reads contacts from ADIF, as a file or as text, and leaves out those that \
          are there already. export and backup write all contacts into a new ADIF file in the documents folder. \
          save_cards draws the QSL cards of all contacts in the list on the screen that need one, at most \
-         500; set Search to choose them.",
+         500; set Search to choose them. print_cards puts them into a PDF file in the documents folder and opens it.",
         &[
-            ("action", "string", "import, export, backup or save_cards"),
+            (
+                "action",
+                "string",
+                "import, export, backup, save_cards or print_cards",
+            ),
             (
                 "file",
                 "string",
@@ -1339,7 +1357,12 @@ impl Station {
                 return Ok(json!({"done": done, "file": path}));
             }
             Some("save_cards") => self.save_cards(cx)?,
-            _ => return Err("action must be import, export, backup or save_cards".into()),
+            Some("print_cards") => self.print_cards(cx)?,
+            _ => {
+                return Err(
+                    "action must be import, export, backup, save_cards or print_cards".into(),
+                );
+            }
         };
         Ok(json!({"done": done, "in_logbook": self.contacts.len()}))
     }
@@ -1692,6 +1715,7 @@ impl Station {
                 ("radios", Some(Dialog::Radios)),
                 ("settings", Some(Dialog::Settings)),
                 ("recordings", Some(Dialog::Recordings)),
+                ("layouts", Some(Dialog::Layouts)),
                 ("none", None),
             ];
             self.dialog = find("window", &name, all, |w| w.0)?.1;
@@ -1699,8 +1723,15 @@ impl Station {
             self.popup = None;
         }
         if let Some(name) = given.text("layout")? {
-            let layout = find("layout", &name, LAYOUTS, |l| l.0)?.1;
-            self.arrange(layout);
+            if self.use_layout(&name).is_err() {
+                self.arrange(find("layout", &name, LAYOUTS, |l| l.0)?.1);
+            }
+        }
+        if let Some(name) = given.text("save_layout")? {
+            self.save_layout(&name)?;
+        }
+        if let Some(name) = given.text("delete_layout")? {
+            self.delete_layout(&name)?;
         }
         if let Some(wanted) = given.text("maximize")? {
             self.maximized = match wanted.as_str() {
@@ -1814,9 +1845,11 @@ impl Station {
                 Dialog::Radios => "radios",
                 Dialog::Settings => "settings",
                 Dialog::Recordings => "recordings",
+                Dialog::Layouts => "layouts",
                 Dialog::Question => "question",
             }),
             "layout": layout,
+            "saved_layouts": self.config.layouts.keys().collect::<Vec<_>>(),
             "maximized": self.maximized,
             "own_windows": self.config.windows.keys().collect::<Vec<_>>(),
             "question": self.question.as_ref().map(|_| self.question_text().0),

@@ -16,7 +16,7 @@ use crate::files::{self, Folder};
 use crate::panels::GROUPS;
 use crate::station::*;
 use crate::theme::theme;
-use crate::{card, config};
+use crate::{card, config, print};
 
 /// A contact as the screens show it.
 #[derive(Clone, Default)]
@@ -309,6 +309,7 @@ pub enum Ask {
     DeleteContact(String),
     DeleteMemory(String),
     SaveCards,
+    PrintCards,
 }
 
 /// Largest ADIF file that is read; a million contacts are less.
@@ -332,7 +333,7 @@ impl Station {
     }
 
     /// Says how something went, and whether it did.
-    fn tell(&mut self, result: Result<String, String>) -> bool {
+    pub fn tell(&mut self, result: Result<String, String>) -> bool {
         let fine = result.is_ok();
         // Long enough to read a path or a reason.
         self.notice = Some((result.unwrap_or_else(|e| e), self.ticks + 240));
@@ -535,6 +536,15 @@ impl Station {
                     "Save",
                 )
             }
+            Some(Ask::PrintCards) => {
+                let count = plural(self.waiting_cards().map_or(0, |w| w.len()), "card");
+                (
+                    format!(
+                        "Make a PDF of {count} to print? Four fit on an A4 page. Only contacts in the list that need one."
+                    ),
+                    "Make PDF",
+                )
+            }
             None => (String::new(), "Close"),
         }
     }
@@ -545,6 +555,7 @@ impl Station {
             Some(Ask::DeleteContact(id)) => self.delete_contact(&id),
             Some(Ask::DeleteMemory(id)) => self.delete_memory(&id),
             Some(Ask::SaveCards) => self.save_cards(cx),
+            Some(Ask::PrintCards) => self.print_cards(cx),
             None => return,
         };
         self.tell(result);
@@ -805,6 +816,14 @@ impl Station {
     }
 
     pub fn ask_save_cards(&mut self) {
+        self.ask_cards(Ask::SaveCards);
+    }
+
+    pub fn ask_print_cards(&mut self) {
+        self.ask_cards(Ask::PrintCards);
+    }
+
+    fn ask_cards(&mut self, ask: Ask) {
         if let Err(e) = self.card_job() {
             self.open_settings("Station");
             self.edit("Callsign");
@@ -812,7 +831,7 @@ impl Station {
         } else if let Err(e) = self.waiting_cards() {
             self.tell(Err(e));
         } else {
-            self.ask(Ask::SaveCards);
+            self.ask(ask);
         }
     }
 
@@ -836,6 +855,37 @@ impl Station {
         })
         .detach();
         Ok(format!("Saving {what}"))
+    }
+
+    /// Draws all waiting cards into one PDF file and opens it with the program for that, which can print.
+    pub fn print_cards(&mut self, cx: &mut Context<Self>) -> Result<String, String> {
+        let (_, design, own, font) = self.card_job()?;
+        let contacts = self.waiting_cards()?;
+        let name = format!("QSL cards {} {}", date(), clock_at(now()).replace(':', ""));
+        let path = files::folder(Folder::Documents)?.join(format!("{name}.pdf"));
+        let what = format!("{} in {}", plural(contacts.len(), "card"), path.display());
+        let file = path.clone();
+        let work = cx.background_executor().spawn(async move {
+            let cards = contacts
+                .iter()
+                .map(|c| card::png(design, &own, &font, c))
+                .collect::<Result<Vec<_>, _>>()?;
+            perfect_sdr_logbook::write_safely(&file, &print::pdf(&cards)?)
+                .map_err(|e| format!("Cannot write {}: {e}", file.display()))
+        });
+        let done = format!("Saved {what}");
+        cx.spawn(async move |this, cx| {
+            let result = work.await;
+            let _ = this.update(cx, |this, cx| {
+                if result.is_ok() {
+                    cx.open_with_system(&path);
+                }
+                this.tell(result.map(|()| done));
+                cx.notify();
+            });
+        })
+        .detach();
+        Ok(format!("Drawing {what}"))
     }
 
     // Memories

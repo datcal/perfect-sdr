@@ -723,7 +723,10 @@ const TEXTS: &[(&str, &str)] = &[
         "Center",
         "Keeps the spectrum where it is when you move along the band.",
     ),
-    ("Screenshot", "Saves a picture of the window."),
+    (
+        "Screenshot",
+        "Saves a picture of this window in the folder Perfect SDR in your pictures.",
+    ),
     ("Extras", "Small helpers."),
     ("Browse", "Opens the folder with your recordings."),
     (
@@ -806,7 +809,10 @@ const TEXTS: &[(&str, &str)] = &[
         "Two radios side by side with the receiver table.",
     ),
     ("My layouts", "Arrangements you saved yourself."),
-    ("Save layout", "Saves the current arrangement under a name."),
+    (
+        "Save layout",
+        "Saves the present arrangement under a name: panels, sizes, the placing of the radios and windows of their own. Also deletes saved ones.",
+    ),
     ("Manage", "Add and close receivers."),
     ("Copy", "Adds a receiver with the same frequency and mode."),
     ("Close", "Closes the selected receiver."),
@@ -985,7 +991,10 @@ const TEXTS: &[(&str, &str)] = &[
         "Save all",
         "Saves the cards of all contacts in the list that still need one, as pictures.",
     ),
-    ("Print", "Prints all waiting cards."),
+    (
+        "Print",
+        "Makes a PDF with the cards of all contacts in the list that still need one, four in real size on an A4 page, and opens it. Print it from there.",
+    ),
     ("ADIF file", "The common file format for logbooks."),
     (
         "Backup",

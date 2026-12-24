@@ -8,6 +8,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use crate::commands::{LAYOUTS, SLIDERS, switches};
+use crate::layouts;
 use crate::orbit::SATELLITES;
 use crate::panels::CHOICES;
 use crate::station::*;
@@ -47,6 +48,7 @@ fn is_kept(name: &str) -> bool {
         && !ADDRESSES.contains(&name)
         && name != sync::PASSWORD
         && name != transceiver::PASSWORD
+        && name != layouts::NAME
         && name != "Moment in the pass"
 }
 

@@ -288,7 +288,7 @@ fn wav(sound: &[[f32; 2]], rate: u32) -> Vec<u8> {
 
 /// A PNG file in the size of the window, so that positions in it can be clicked.
 #[cfg(target_os = "linux")]
-fn encode(picture: gpui_renderer_wgpu::Picture, size: (u32, u32)) -> Result<Vec<u8>, String> {
+pub fn encode(picture: gpui_renderer_wgpu::Picture, size: (u32, u32)) -> Result<Vec<u8>, String> {
     let mut image = image::RgbaImage::from_raw(picture.width, picture.height, picture.rgba)
         .ok_or("The picture is damaged")?;
     if image.dimensions() != size {

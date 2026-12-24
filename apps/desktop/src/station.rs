@@ -28,6 +28,7 @@ use crate::config::{self, Config, Heard};
 use crate::correct;
 use crate::files::{self, Folder};
 use crate::keep::Defaults;
+use crate::layouts;
 use crate::mcp;
 use crate::measure::Measuring;
 use crate::orbit::{SATELLITES, Sky};
@@ -529,6 +530,8 @@ pub enum Dialog {
     Settings,
     /// What can be played.
     Recordings,
+    /// Saved arrangements.
+    Layouts,
     /// Asks before something is deleted, see [`Station::question`].
     Question,
 }
@@ -677,6 +680,8 @@ pub struct Station {
     pub open_themes: bool,
     /// The folder with the recordings is to be opened, on the SSTV screen that with the pictures.
     pub open_recordings: bool,
+    /// A picture of the main window is to be saved.
+    pub photo: bool,
     pub pictures: crate::sstv::Pictures,
     /// Device of the radio that is being recorded, for each of [`RECORDINGS`].
     pub recording: [Option<usize>; 2],
@@ -845,6 +850,7 @@ impl Station {
                 ("Grid locator", String::new()),
                 ("Height, m", String::new()),
                 (passes::TICKS, String::new()),
+                (layouts::NAME, String::new()),
                 (sound::SPEAKER, String::new()),
                 (sound::SPEAKER_NAME, String::new()),
                 (sound::MICROPHONE, String::new()),
@@ -889,6 +895,7 @@ impl Station {
             sticks: usb::list(),
             open_themes: false,
             open_recordings: false,
+            photo: false,
             pictures: Default::default(),
             recording: [None; 2],
             transmitting: false,
@@ -1131,6 +1138,10 @@ impl Station {
                 Err(e) => self.notice = Some((format!("{}: {e}", folder.display()), self.ticks)),
             }
         }
+        #[cfg(target_os = "linux")]
+        if std::mem::take(&mut self.photo) {
+            self.save_screenshot(cx);
+        }
         for news in std::mem::take(&mut self.watch.news) {
             cx.show_system_notification(news);
         }
@@ -1166,6 +1177,36 @@ impl Station {
         {
             trigger.capture_next_frame();
         }
+    }
+
+    /// Saves what the main window shows next in the folder for pictures.
+    #[cfg(target_os = "linux")]
+    fn save_screenshot(&mut self, cx: &mut Context<Self>) {
+        let (trigger, picture) = gpui_renderer_wgpu::picture();
+        // What was said before does not belong on the picture.
+        self.notice = None;
+        self.picture = Some((None, trigger));
+        let work = cx.background_executor().spawn(async move {
+            let picture = picture
+                .recv_timeout(Duration::from_secs(4))
+                .map_err(|_| "The window draws nothing")??;
+            let folder = files::folder(files::Folder::Pictures)?;
+            let size = (picture.width, picture.height);
+            let file = crate::mcp::encode(picture, size)?;
+            let name = format!("Screenshot {} {}", date(), clock_at(now()).replace(':', ""));
+            let path = folder.join(format!("{name}.png"));
+            perfect_sdr_logbook::write_safely(&path, &file)
+                .map_err(|e| format!("Cannot write {}: {e}", path.display()))?;
+            Ok::<_, String>(path)
+        });
+        cx.spawn(async move |this, cx| {
+            let result = work.await;
+            let _ = this.update(cx, |this, cx| {
+                this.tell(result.map(|path| format!("Saved: {}", path.display())));
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     /// Keeps orbits, passes and the shift of the receivers up to date.
@@ -2754,6 +2795,7 @@ impl Station {
                     match field {
                         _ if FORM.contains(&field) => self.log_contact(),
                         "Memory name" => self.rename_memory(),
+                        layouts::NAME => self.save_typed_layout(),
                         _ if let Some(device) = ADDRESSES.iter().position(|a| *a == field) => {
                             self.connect(device)
                         }

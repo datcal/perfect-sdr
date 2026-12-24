@@ -316,6 +316,7 @@ impl Station {
                 Some(px(520.0)),
                 self.recording_list(cx).flex_1().min_h_0(),
             ),
+            Dialog::Layouts => ("Layouts", None, self.layout_list(cx).flex_none()),
             Dialog::Question => ("Please confirm", None, self.question_box(cx).flex_none()),
         };
         let window = column()

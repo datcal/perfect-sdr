@@ -177,7 +177,7 @@ pub struct Place {
 }
 
 impl Place {
-    fn parse(text: &str) -> Option<Self> {
+    pub fn parse(text: &str) -> Option<Self> {
         let words: Vec<&str> = text.split_whitespace().collect();
         let number = |i: usize, least: f32| {
             let n = words.get(i)?.parse::<f32>().ok()?;
@@ -227,6 +227,8 @@ pub struct Config {
     pub set: BTreeMap<String, String>,
     /// The parts that have a window of their own; `window.NAME` in the file.
     pub windows: BTreeMap<String, Place>,
+    /// Saved arrangements by name, see `layouts.rs`.
+    pub layouts: BTreeMap<String, String>,
     /// The main window; `main_window` in the file.
     pub main: Option<Place>,
 }
@@ -246,6 +248,7 @@ impl Default for Config {
             view: BTreeMap::new(),
             set: BTreeMap::new(),
             windows: BTreeMap::new(),
+            layouts: BTreeMap::new(),
             main: None,
         }
     }
@@ -407,6 +410,9 @@ fn format(c: &Config) -> String {
     for (name, p) in &c.windows {
         text += &format!("window.{name} = {p}\n");
     }
+    for (name, layout) in &c.layouts {
+        text += &format!("layout.{} = {}\n", line(name), line(layout));
+    }
     if let Some(p) = &c.main {
         text += &format!("main_window = {p}\n");
     }
@@ -494,6 +500,8 @@ fn parse(text: &str) -> Config {
                     c.view.insert(name.to_string(), value.to_string());
                 } else if let Some(name) = name.strip_prefix("set.") {
                     c.set.insert(name.to_string(), value.to_string());
+                } else if let Some(name) = name.strip_prefix("layout.") {
+                    c.layouts.insert(name.to_string(), value.to_string());
                 } else if let Some(name) = name.strip_prefix("window.") {
                     let place = Place::parse(value);
                     c.windows.extend(place.map(|p| (name.to_string(), p)));
@@ -589,6 +597,7 @@ mod tests {
                     monitor: "abc-1".into(),
                 },
             )]),
+            layouts: BTreeMap::from([("Two radios.".into(), "{\"a\":\"x = 1\"}".into())]),
             main: Place::parse("0 0 1600 1000 normal"),
         };
         assert_eq!(parse(&format(&config)), config);

@@ -71,8 +71,6 @@ const ANYWHERE: [&str; 13] = [
 #[derive(Clone, Copy, PartialEq)]
 pub enum Kind {
     Do,
-    /// Only drawn so far.
-    Preview,
     Switch(&'static str),
     Option(&'static str, &'static str),
     /// One of [`CHOICES`], by position.
@@ -362,7 +360,7 @@ impl Station {
         // The same switch can have another name in the settings; its button in the ribbon is enough.
         let mut kinds = Vec::new();
         all.retain(|f| {
-            let new = matches!(f.kind, Kind::Do | Kind::Preview) || !kinds.contains(&f.kind);
+            let new = f.kind == Kind::Do || !kinds.contains(&f.kind);
             kinds.push(f.kind);
             new
         });
@@ -619,7 +617,8 @@ impl Station {
             false => self.at(At::Main, |s| (function.run)(s)),
         }
         // These lie above every screen.
-        if let Some(Dialog::Radios | Dialog::Settings | Dialog::Recordings) = self.dialog
+        if let Some(Dialog::Radios | Dialog::Settings | Dialog::Recordings | Dialog::Layouts) =
+            self.dialog
             && self.screen != before
         {
             self.screen = before;
@@ -672,7 +671,6 @@ impl Station {
     fn function_state(&self, function: &Function) -> String {
         match function.kind {
             Kind::Do => String::new(),
-            Kind::Preview => "Preview".into(),
             Kind::Switch(key) if self.is_on(key) => "On".into(),
             Kind::Switch(_) => "Off".into(),
             Kind::Option(key, value) if self.option(key) == value => "Chosen".into(),

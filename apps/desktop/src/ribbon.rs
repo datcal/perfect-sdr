@@ -89,8 +89,6 @@ pub enum Action {
     Do(fn(&mut Station)),
     Switch(&'static str),
     List(&'static str),
-    /// Only drawn so far.
-    Nothing,
 }
 use Action::*;
 
@@ -162,6 +160,24 @@ impl Station {
         self.arrange(layout);
     }
 
+    fn my_layouts(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+        let names: Vec<String> = self.config.layouts.keys().cloned().collect();
+        let used = names.into_iter().map(|name| {
+            let top = icon("mine", 21.0, hue().text).into_any_element();
+            self.large(format!("layout {name}"), top, name.clone(), false)
+                .on_click(self.does(cx, name.clone(), "", Kind::Do, move |s| {
+                    let result = s.use_layout(&name);
+                    s.tell(result);
+                }))
+                .into_any_element()
+        });
+        let mut buttons: Vec<_> = used.collect();
+        let save: Entry = ("Save layout", "save", "Save layout", Do(Self::show_layouts));
+        buttons.push(self.picture(save, cx).into_any_element());
+        let buttons = row().items_stretch().gap(px(2.0)).children(buttons);
+        self.group("My layouts", buttons, cx)
+    }
+
     /// Names of elements must be unique inside the closest parent with an id, or they take each other's clicks.
     pub fn group(&self, name: &'static str, content: Div, cx: &mut Context<Self>) -> Stateful<Div> {
         self.found_group(name);
@@ -231,9 +247,6 @@ impl Station {
             Switch(key) => {
                 button
                     .on_click(self.does(cx, name, help, Kind::Switch(key), move |s| s.toggle(key)))
-            }
-            Nothing => {
-                button.on_click(self.does(cx, name, help, Kind::Preview, move |s| s.not_yet(name)))
             }
             List(key) => {
                 self.found_list(key, name, help);
@@ -703,11 +716,7 @@ impl Station {
                         ],
                         cx,
                     ),
-                    self.pictures(
-                        "My layouts",
-                        vec![("Save layout", "save", "Save layout", Nothing)],
-                        cx,
-                    ),
+                    self.my_layouts(cx),
                 ]
             }
             "Receivers" => {
@@ -857,7 +866,7 @@ impl Station {
                 } else {
                     ("Start all", "play", "Start all", Do(Self::toggle_all))
                 };
-                vec![
+                let mut groups = vec![
                     self.pictures(
                         "Radio",
                         vec![
@@ -908,12 +917,16 @@ impl Station {
                     self.pictures("Record", vec![AUDIO, SPECTRUM], cx),
                     self.rewind_group(cx),
                     self.signal_group(cx),
-                    self.pictures(
+                ];
+                // Pictures of the window can only be taken on Linux so far.
+                if cfg!(target_os = "linux") {
+                    groups.push(self.pictures(
                         "Extras",
-                        vec![("Screenshot", "shot", "Screenshot", Nothing)],
+                        vec![("Screenshot", "shot", "Screenshot", Do(|s| s.photo = true))],
                         cx,
-                    ),
-                ]
+                    ));
+                }
+                groups
             }
         }
     }
@@ -1207,7 +1220,7 @@ impl Station {
                     "Waiting cards",
                     vec![
                         ("Save all", "save", "Save all", Do(Self::ask_save_cards)),
-                        ("Print", "print", "Print", Nothing),
+                        ("Print", "print", "Print", Do(Self::ask_print_cards)),
                     ],
                     cx,
                 ),

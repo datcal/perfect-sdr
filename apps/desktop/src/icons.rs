@@ -74,6 +74,7 @@ const ICONS: &[(&str, &str)] = &[
     ("side", "M4 5h7v14H4zM13 5h7v14h-7z"),
     ("one", "M4 5h16v14H4z"),
     ("grid", "M4 5h7v6H4zM13 5h7v6h-7zM4 13h7v6H4zM13 13h7v6h-7z"),
+    ("mine", "M4 5h16v14H4zM9 5v14M9 12h11"),
     ("save", "M5 5h11l3 3v11H5zM8 5v5h7V5M8 19v-5h8v5"),
     ("copy", "M8 8h11v11H8zM5 16V5h11"),
     ("mute", "M4 10h3l4-4v12l-4-4H4zM15 10l5 5M20 10l-5 5"),
