@@ -1,0 +1,17 @@
+# For cargo-about: collects the license texts of all libraries in a download.
+# The licenses are the same as in scripts/check_licenses.py.
+accepted = [
+    "MIT",
+    "Apache-2.0",
+    "MPL-2.0",
+    "ISC",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "0BSD",
+    "BSL-1.0",
+    "CC0-1.0",
+    "Unicode-3.0",
+    "Unlicense",
+    "Zlib",
+]
+ignore-dev-dependencies = true

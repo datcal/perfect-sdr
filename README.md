@@ -22,7 +22,7 @@ Needs a current stable Rust, a C compiler and the development files of ALSA, fon
 sudo apt-get install build-essential pkg-config libasound2-dev libfontconfig-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev
 ```
 
-There are no ready-made downloads yet. From the source:
+From the source:
 
 ```bash
 cargo run --release -p perfect-sdr -- usb

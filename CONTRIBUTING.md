@@ -87,4 +87,9 @@ To correct messages that are already in your pull request, use `git rebase -i ma
 - Commits have to be [signed](https://docs.github.com/en/authentication/managing-commit-signature-verification/signing-commits).
 - CI has to be green. Only the maintainer merges.
 
+## Releases
+
+A bot keeps one pull request open with the next version number and the changelog. When the maintainer merges it, the
+version gets its tag, and GitHub builds the downloads and publishes the release. Nobody edits version numbers by hand.
+
 Please follow the [code of conduct](CODE_OF_CONDUCT.md), and report security problems as described in [SECURITY.md](SECURITY.md).
