@@ -8,6 +8,7 @@
 //! An interface sends commands through [`Engine`] and reads [`Status`] and the spectrum whenever it draws.
 
 mod audio;
+mod examine;
 mod file;
 mod history;
 mod pace;
@@ -25,10 +26,13 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant, SystemTime};
 
 pub use audio::{AudioOutput, AudioReceiver, Ear, Playback, Recording, Side};
+use examine::Examiner;
+pub use examine::{Examination, Examined, Progress};
 use file::{Early, Recorder};
 pub use file::{Format, Recorded};
 use history::{Block, History, Past, Replay, value};
 use pace::Pace;
+pub use perfect_sdr_dsp::identify::{Finding, Guess, Kind as SignalKind, LEAST_SNR};
 pub use perfect_sdr_dsp::sstv::{Mode as PictureMode, Picture};
 use perfect_sdr_dsp::{AUDIO_RATE, Complex32, Demodulator, OffsetFilter, Spectrum};
 pub use perfect_sdr_dsp::{Agc, Mode, Notch, Processing, Window};
@@ -214,6 +218,7 @@ enum Command {
     RecordSound(Option<(PathBuf, Format)>),
     RecordSignal(Option<PathBuf>),
     PictureMode(Option<PictureMode>),
+    Examine(Option<(f64, f64)>),
     History(Duration, Duration),
     Rewind(Option<Instant>),
     Shutdown,
@@ -225,6 +230,7 @@ struct Shared {
     spectra: Mutex<VecDeque<SpectrumFrame>>,
     record_error: Mutex<Option<String>>,
     pictures: Arc<pictures::Shared>,
+    examination: Arc<examine::Shared>,
 }
 
 /// Handle to a running engine. Dropping it closes the connection and stops the threads.
@@ -265,6 +271,7 @@ impl Engine {
             replay: None,
             television: Television::start(shared.pictures.clone()),
             picture_mode: None,
+            examiner: None,
         };
         let thread = std::thread::Builder::new()
             .name("sdr-dsp".into())
@@ -369,6 +376,18 @@ impl Engine {
     /// The pictures that were finished since the last call, oldest first.
     pub fn take_pictures(&self) -> Vec<ReceivedPicture> {
         self.shared.pictures.take_finished()
+    }
+
+    /// Finds out what kind of signal is between two frequencies in Hz. This takes a few seconds; the answer is in
+    /// [`Engine::examination`]. `None` forgets it.
+    pub fn examine(&self, part: Option<(f64, f64)>) {
+        // At once, so that nobody takes the last answer for the new one.
+        self.shared.examination.clear();
+        self.send(Command::Examine(part));
+    }
+
+    pub fn examination(&self) -> Option<Examination> {
+        self.shared.examination.get()
     }
 
     /// Why a recording could not be made or ended by itself, once.
@@ -560,6 +579,8 @@ struct Worker {
     replay: Option<Replay>,
     television: Television,
     picture_mode: Option<PictureMode>,
+    /// Looks at a signal somebody wants to know more about.
+    examiner: Option<Examiner>,
 }
 
 impl Worker {
@@ -614,6 +635,7 @@ impl Worker {
             }
             Command::Disconnect => {
                 self.television.give(Order::End);
+                self.examiner = None;
                 self.session = None;
                 self.replay = None;
                 self.set_connection(Connection::Disconnected);
@@ -698,6 +720,10 @@ impl Worker {
                     self.television.give(Order::Mode(mode));
                 }
             }
+            Command::Examine(part) => {
+                let (shared, settings) = (&self.shared.examination, &self.settings);
+                self.examiner = part.and_then(|p| Examiner::start(shared.clone(), settings, p));
+            }
             Command::Shutdown => {}
         }
         if self.settings.center != before.center && self.replay.take().is_some() {
@@ -769,6 +795,7 @@ impl Worker {
         }
         if rate_changed || center_changed {
             self.spectrum.reset();
+            self.examiner = None;
             self.settle_until = Instant::now() + SETTLE_TIME;
             let file = self.signal_file.take();
             self.finish(Kind::Signal, file);
@@ -850,6 +877,9 @@ impl Worker {
             };
             self.television
                 .give(Order::Sound(sound, self.settings.frequency));
+        }
+        if !settling && self.examiner.as_mut().is_some_and(|e| !e.give(samples)) {
+            self.examiner = None;
         }
         if !settling {
             let (center, sample_rate) = (self.settings.center, self.settings.sample_rate);
