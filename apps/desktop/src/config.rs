@@ -78,6 +78,38 @@ impl Heard {
     }
 }
 
+/// The receivers to write: those that are open, and the old ones of radios that are left out this time.
+///
+/// While the app quits this runs once more after the radios are gone, so the open receivers also tell which old ones
+/// are replaced.
+pub fn receivers_to_keep(
+    mut old: Vec<Heard>,
+    open: Vec<Heard>,
+    left_out: impl Fn(usize) -> bool,
+) -> Vec<Heard> {
+    old.retain(|h| left_out(h.radio) && open.iter().all(|o| o.radio != h.radio));
+    old.extend(open);
+    old
+}
+
+/// Leaves out receivers that are the same as an earlier one. Version 0.5.0 doubled them when it was closed.
+fn without_doubles(receivers: Vec<Heard>) -> Vec<Heard> {
+    let mut single: Vec<Heard> = Vec::new();
+    for receiver in receivers {
+        let same = |s: &&mut Heard| {
+            **s == Heard {
+                selected: s.selected,
+                ..receiver.clone()
+            }
+        };
+        match single.iter_mut().find(same) {
+            Some(first) => first.selected |= receiver.selected,
+            None => single.push(receiver),
+        }
+    }
+    single
+}
+
 impl std::fmt::Display for Heard {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
         write!(
@@ -417,6 +449,7 @@ fn parse(text: &str) -> Config {
             }
         }
     }
+    c.receivers = without_doubles(c.receivers);
     // Older versions did not say it. A radio somebody added is wanted.
     for (r, told) in c.radios.iter_mut().zip(told) {
         r.connected = !r.address.is_empty() && (r.connected || !told);
@@ -517,6 +550,32 @@ mod tests {
             ),
             Config::default()
         );
+    }
+
+    #[test]
+    fn saving_again_does_not_double_the_receivers() {
+        let read = |text: &str| parse(text).receivers;
+        let open =
+            read("receiver = 1 1e8 WFM 180 20 0 1 selected\nreceiver = 1 101e6 WFM 180 20 0 1");
+        let other = read("receiver = 2 145e6 NFM 15 50 0 0");
+        let old = [other.clone(), open.clone()].concat();
+        // While it runs only radio 2 is left out. When it quits all radios are gone, but not the receivers.
+        let once = receivers_to_keep(old.clone(), open.clone(), |radio| radio == 1);
+        let twice = receivers_to_keep(once.clone(), open.clone(), |_| true);
+        assert_eq!(once, old);
+        assert_eq!(twice, old);
+    }
+
+    #[test]
+    fn doubled_receivers_become_single_again() {
+        let left = "receiver = 1 1e8 WFM 180 20 0 1";
+        let other = "receiver = 1 101e6 WFM 180 20 0 1";
+        let c = parse(&format!("{left}\n{other}\n{left} selected\n{other}\n"));
+        assert_eq!(
+            c.receivers,
+            parse(&format!("{left} selected\n{other}")).receivers
+        );
+        assert_eq!(c.receivers.len(), 2);
     }
 
     #[test]
