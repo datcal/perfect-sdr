@@ -121,7 +121,7 @@ impl ServerHandler for Handler {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
             .with_server_info(Implementation::new(
                 "perfect-sdr",
-                env!("CARGO_PKG_VERSION"),
+                crate::VERSION,
             ))
             .with_instructions(
                 "Controls the running Perfect SDR app, a receiver for ham radio. Start with state. Frequencies are \

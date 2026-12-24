@@ -507,6 +507,23 @@ const TEXTS: &[(&str, &str)] = &[
         "Enter this in the assistant. In Claude Code: claude mcp add --transport http perfect-sdr and then the address.",
     ),
     (
+        "Version",
+        "Which version of the app this is. A plus sign and letters behind it mean that it was built from the source code between two releases.",
+    ),
+    ("System", "The system and the processor this build is for."),
+    (
+        "License",
+        "The app is free. Everybody may use, change and share it under this license.",
+    ),
+    (
+        "Source code",
+        "Opens the page of the project in the browser.",
+    ),
+    (
+        "Report a problem",
+        "Opens a form on GitHub in the browser. It asks for the version shown here.",
+    ),
+    (
         "Show info buttons",
         "Puts a small i next to every menu and setting. Press it to read what it does. Turn this off once you know your way around.",
     ),

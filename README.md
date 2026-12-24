@@ -213,6 +213,7 @@ There is no password: any program on this computer can connect while it is on, b
 | More | Right mouse button in the spectrum |
 | Next receiver, mute, stop, log a contact | Tab, M, Space, Ctrl+L |
 | Explain a control | Settings, Help, Show info buttons |
+| See the version | Beside the name at the top left, in Settings, About, or `perfect-sdr --version` |
 
 ## Structure
 
