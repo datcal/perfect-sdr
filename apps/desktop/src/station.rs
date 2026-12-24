@@ -18,11 +18,12 @@ use perfect_sdr_engine::{
     AudioOutput, Connection, Ear, Engine, Gain, Mode as Demodulation, Settings, Side, Status,
     Window as Shape, usb,
 };
+use perfect_sdr_orbit::Location;
 
 use crate::borders::{Border, Pull};
 use crate::config::{self, Config};
 use crate::mcp;
-use crate::orbit;
+use crate::orbit::{SATELLITES, Sky};
 use crate::sample;
 use crate::scope::{Mark, Palette, ROW_TIME, Scope};
 use crate::themes::{self, Signal, theme};
@@ -287,7 +288,10 @@ impl Radio {
 pub struct Receiver {
     /// Device of the radio it listens on.
     pub device: usize,
+    /// What was chosen; for a satellite that is followed, the frequency it sends on.
     pub frequency: f64,
+    /// Added to it because the satellite moves, in Hz.
+    pub shift: f64,
     pub mode: Mode,
     /// In kHz.
     pub width: f64,
@@ -306,6 +310,7 @@ impl Receiver {
         Self {
             device,
             frequency,
+            shift: 0.0,
             mode,
             width: mode.width(),
             volume,
@@ -315,6 +320,11 @@ impl Receiver {
             muted: false,
             peak: 0.0,
         }
+    }
+
+    /// Where the signal arrives.
+    pub fn received(&self) -> f64 {
+        self.frequency + self.shift
     }
 
     /// Edges of the channel relative to the frequency, in Hz.
@@ -425,7 +435,7 @@ pub struct Contact {
 }
 
 /// Switches that are on at the start.
-pub const ON: [&str; 26] = [
+pub const ON: [&str; 22] = [
     "Controls",
     "Receivers",
     "Reduction",
@@ -433,13 +443,11 @@ pub const ON: [&str; 26] = [
     "Level scale",
     "Navigator",
     "Doppler",
-    "Follow receive",
     "Footprint",
     "Sky plot",
     "Names",
     "Night",
     "Signal",
-    "Automatic",
     "Card",
     "Contact map",
     "Lower sound while sending",
@@ -448,20 +456,19 @@ pub const ON: [&str; 26] = [
     "Sync logbook",
     "Sync settings",
     "List of amateur satellites",
-    "List of CubeSats",
     "List of weather satellites",
     "List of space stations",
-    "List of new satellites",
 ];
 
 /// Switches that do nothing yet but look as if they did.
-const EMPTY: [&str; 6] = [
+const EMPTY: [&str; 7] = [
     "Record audio",
     "Record spectrum",
     "Repeat",
-    "Follow receive",
     "Follow send",
     "Automatic",
+    "List of CubeSats",
+    "List of new satellites",
 ];
 
 /// The choice that leaves something to the theme.
@@ -538,12 +545,13 @@ pub struct Station {
     /// Frequencies tuned before, the newest first.
     pub history: Vec<f64>,
 
-    /// The sample passes count from here.
-    pub started: SystemTime,
-    /// Position of the followed satellite and of the selected pass.
+    pub sky: Sky,
+    /// Position of the followed satellite in [`SATELLITES`], and whether it was in view a moment ago.
     pub tracked: usize,
+    pub was_up: bool,
+    /// Number of the selected pass.
     pub pass: usize,
-    /// Passes with a tick for recording.
+    /// Numbers of the passes with a tick for recording.
     pub recorded: HashSet<usize>,
 
     /// Frequency being typed, in MHz.
@@ -717,10 +725,11 @@ impl Station {
             memories: crate::panels::sample_memories(),
             slots: crate::panels::sample_slots(),
             history: Vec::new(),
-            started: SystemTime::now(),
+            sky: Sky::new(),
             tracked: 0,
+            was_up: true,
             pass: 0,
-            recorded: HashSet::from([3]),
+            recorded: HashSet::new(),
             entry: String::new(),
             places: Rc::default(),
             dragging: None,
@@ -822,7 +831,7 @@ impl Station {
         if self.notice.as_ref().is_some_and(|n| self.ticks > n.1 + 160) {
             self.notice = None;
         }
-        self.advance_passes();
+        self.follow_satellites();
         if self.ticks.is_multiple_of(20) {
             self.follow_themes();
         }
@@ -855,24 +864,100 @@ impl Station {
         }
     }
 
-    /// Leaves a pass that is over, and starts the sample passes again after the last one.
-    fn advance_passes(&mut self) {
-        let passes = orbit::passes();
-        let now = self.seconds();
-        if passes[self.pass].set < now {
-            match passes.iter().position(|p| p.set > now) {
-                Some(next) => self.pass = next,
-                None => {
-                    self.started = SystemTime::now();
-                    self.pass = 0;
-                }
+    /// Keeps orbits, passes and the shift of the receivers up to date.
+    fn follow_satellites(&mut self) {
+        let now = now();
+        if self.ticks.is_multiple_of(20) || self.ticks == 1 {
+            let every = match self.option("Orbit data") {
+                "Daily" => Some(86_400.0),
+                "Weekly" => Some(7.0 * 86_400.0),
+                _ => None,
+            };
+            let (home, wanted) = (self.location(), self.satellites_wanted());
+            match self.sky.follow(now, home, &wanted, every) {
+                Some(Ok(())) => self.notice = Some(("The orbit data is new".into(), self.ticks)),
+                Some(Err(e)) => self.notice = Some((format!("Orbit data: {e}"), self.ticks)),
+                None => {}
             }
+            // Leaves a pass that is over.
+            if self.sky.pass(self.pass).is_none_or(|p| p.set < now) {
+                let next = self.passes_shown().first().map(|p| p.number);
+                self.pass = next.unwrap_or(self.pass);
+            }
+            let up = self.sky.is_up(self.tracked, now);
+            if up && !self.was_up && self.is_on("Follow receive") {
+                self.tune_to_satellite();
+            }
+            self.was_up = up;
+        }
+        self.correct_doppler(now);
+    }
+
+    /// The location from the settings, if it makes sense.
+    fn location(&self) -> Option<Location> {
+        let height = self.text("Height, m").trim().replace(',', ".");
+        Some(Location {
+            height: height
+                .parse()
+                .ok()
+                .filter(|h: &f64| h.abs() < 9000.0)
+                .unwrap_or(0.0),
+            ..Location::from_grid(self.text("Grid locator"))?
+        })
+    }
+
+    /// Satellites whose list is switched on.
+    pub fn satellites_wanted(&self) -> Vec<usize> {
+        (0..SATELLITES.len())
+            .filter(|i| self.is_on(SATELLITES[*i].list))
+            .collect()
+    }
+
+    pub fn update_orbits(&mut self) {
+        let wanted = self.satellites_wanted();
+        let text = if self.sky.load(now(), &wanted) {
+            "Loading the orbit data"
+        } else {
+            "The orbit data is less than two hours old, there is nothing newer yet"
+        };
+        self.notice = Some((text.into(), self.ticks));
+    }
+
+    /// Tunes to what the followed satellite sends, unless a receiver is there already.
+    fn tune_to_satellite(&mut self) {
+        let satellite = &SATELLITES[self.tracked];
+        let there = |r: &Receiver| satellite.channel_at(r.frequency / 1e6).is_some();
+        if !self.receiver().is_some_and(there) {
+            let channel = &satellite.channels[0];
+            self.jump_with((channel.down * 1e6).round(), channel.receive_mode());
         }
     }
 
-    /// Time since the start of the sample passes.
-    pub fn seconds(&self) -> f64 {
-        self.started.elapsed().map_or(0.0, |d| d.as_secs_f64())
+    /// Moves the receivers that listen to the followed satellite along with its signal.
+    fn correct_doppler(&mut self, now: f64) {
+        let satellite = &SATELLITES[self.tracked];
+        // A little before it rises the frequency should already be right. Further below, somebody else may be there.
+        let view = self
+            .sky
+            .view(self.tracked, now)
+            .filter(|v| v.elevation > -5.0 && self.is_on("Doppler"));
+        let mut changed = false;
+        for rx in &mut self.receivers {
+            let shift = view
+                .filter(|_| satellite.channel_at(rx.frequency / 1e6).is_some())
+                .map_or(0.0, |v| v.doppler(rx.frequency).round());
+            changed |= rx.shift != shift;
+            rx.shift = shift;
+        }
+        if changed {
+            for radio in &self.radios {
+                if let (Source::Live { engine, .. }, Some(rx)) =
+                    (&radio.source, self.audible(radio.device))
+                {
+                    engine.set_frequency(rx.received());
+                }
+            }
+        }
     }
 
     /// Length of the level bar for a level above the noise.
@@ -1174,7 +1259,7 @@ impl Station {
                 "2.4 MHz" => engine.set_sample_rate(2_400_000, false),
                 _ => engine.set_sample_rate(2_400_000, true),
             }
-            engine.set_frequency(rx.frequency);
+            engine.set_frequency(rx.received());
             engine.set_analysis(
                 match self.option("Resolution") {
                     "Low" => 4096,
@@ -1530,7 +1615,7 @@ impl Station {
             .filter(|(_, r)| r.device == device);
         all.map(|(i, r)| Mark {
             number: i + 1,
-            frequency: r.frequency,
+            frequency: r.received(),
             edges: r.edges(),
             selected: i == self.selected,
         })
@@ -1544,7 +1629,7 @@ impl Station {
         radio
             .scope
             .borrow()
-            .level(rx.frequency + low, rx.frequency + high)
+            .level(rx.received() + low, rx.received() + high)
     }
 
     // Sliders
@@ -1629,7 +1714,7 @@ impl Station {
         let edges = rx.edges();
         [edges.0, edges.1]
             .iter()
-            .any(|e| *e != 0.0 && (rx.frequency + e - hz).abs() < reach)
+            .any(|e| *e != 0.0 && (rx.received() + e - hz).abs() < reach)
     }
 
     fn frequency_at(&self, device: usize, position: Point<Pixels>) -> Option<f64> {
@@ -1763,7 +1848,8 @@ impl Station {
                 });
                 if let (Some((hz, _)), Some(rx)) = (hz, self.receivers.get_mut(self.selected)) {
                     let one_sided = matches!(rx.mode, Mode::Usb | Mode::Lsb);
-                    let width = (hz - rx.frequency).abs() / 1e3 * if one_sided { 1.0 } else { 2.0 };
+                    let width =
+                        (hz - rx.received()).abs() / 1e3 * if one_sided { 1.0 } else { 2.0 };
                     rx.width = ((width * 2.0).round() / 2.0).clamp(0.5, rx.mode.widest());
                 }
             }
@@ -1980,7 +2066,7 @@ fn date() -> String {
     date_at(now())
 }
 
-fn date_at(time: f64) -> String {
+pub fn date_at(time: f64) -> String {
     // Years that start in March put the leap day at the end.
     let days = (time / 86_400.0) as i64 + 719_468;
     let (era, day) = (days / 146_097, days % 146_097);

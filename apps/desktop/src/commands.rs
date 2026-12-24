@@ -11,10 +11,11 @@ use gpui::{
     point, px,
 };
 use perfect_sdr_engine::{Recording, usb};
+use perfect_sdr_orbit::Location;
 use serde_json::{Map, Value, json};
 
 use crate::dialogs::PAGES;
-use crate::orbit::{self, SATELLITES};
+use crate::orbit::{Outlook, SATELLITES, Satellite};
 use crate::ribbon;
 use crate::station::*;
 use crate::themes;
@@ -72,8 +73,8 @@ pub const TOOLS: [Tool; 13] = [
         true,
         "Everything the app shows: radios, receivers with frequency, mode, volume, output and level, the open \
          screen, and with all=true also every switch, option (with its choices), slider, text field, memory, \
-         contact and satellite pass. Radios with sample=true make up their signals. Satellites, contacts and \
-         memories are sample data so far.",
+         contact, satellite (where it is, its channels) and satellite pass. Radios with sample=true make up their \
+         signals. Contacts and memories are sample data so far.",
         &[("all", "boolean", "Also list switches, options and so on")],
     ),
     tool(
@@ -240,11 +241,19 @@ pub const TOOLS: [Tool; 13] = [
     tool(
         "satellite",
         false,
-        "Follows a satellite, selects a pass or marks it for recording. The passes are made up so far.",
+        "Follows a satellite, selects a pass or marks it for recording (which does nothing yet), or loads new orbits. \
+         While a satellite is followed and the switch Doppler is on, receivers on one of its channels follow its \
+         signal. Passes need the place of the station: set the text \"Grid locator\". Satellites and passes are in \
+         state with all=true.",
         &[
             ("satellite", "string", "Name of the satellite"),
             ("pass", "integer", "Number of the pass from state"),
             ("record", "boolean", "Whether to record this pass"),
+            (
+                "update",
+                "boolean",
+                "Load the orbits from the internet if they are more than two hours old",
+            ),
         ],
     ),
     tool(
@@ -262,7 +271,7 @@ pub const TOOLS: [Tool; 13] = [
 ];
 
 /// The switches that are off at the start; [`ON`] has the others.
-const OFF: [&str; 20] = [
+const OFF: [&str; 24] = [
     "Peak hold",
     "Signal names",
     "Show info buttons",
@@ -276,7 +285,11 @@ const OFF: [&str; 20] = [
     "Record audio",
     "Record spectrum",
     "Repeat",
+    "Follow receive",
     "Follow send",
+    "Automatic",
+    "List of CubeSats",
+    "List of new satellites",
     "Blanker",
     "Notch",
     "Start with the program",
@@ -676,7 +689,7 @@ impl Station {
                     self.track(found.0);
                 }
                 if let Some(pass) = given.whole("pass")? {
-                    if pass >= orbit::passes().len() {
+                    if self.sky.pass(pass).is_none() {
                         return Err(format!("There is no pass {pass}"));
                     }
                     self.pass = pass;
@@ -685,6 +698,9 @@ impl Station {
                     Some(true) => _ = self.recorded.insert(self.pass),
                     Some(false) => _ = self.recorded.remove(&self.pass),
                     None => {}
+                }
+                if given.truth("update")? == Some(true) {
+                    self.update_orbits();
                 }
             }
             "log_contact" => {
@@ -911,6 +927,11 @@ impl Station {
             let text = value
                 .as_str()
                 .ok_or_else(|| format!("{field} must be text"))?;
+            if field == "Grid locator" && !text.is_empty() && Location::from_grid(text).is_none() {
+                return Err(format!(
+                    "{text} is no grid locator, which looks like JO40 or JO40ab"
+                ));
+            }
             self.texts.insert(field, text.to_string());
         } else {
             return Err(format!(
@@ -1017,6 +1038,7 @@ impl Station {
                     "selected": i == self.selected,
                     "radio": r.device,
                     "frequency_hz": r.frequency,
+                    "doppler_hz": r.shift,
                     "mode": r.mode.label(),
                     "width_khz": r.width,
                     "volume": r.volume,
@@ -1094,19 +1116,26 @@ impl Station {
                 })
             })
             .collect();
-        let now = self.seconds();
-        let passes: Vec<Value> = orbit::passes()
-            .iter()
-            .enumerate()
-            .filter(|(_, p)| p.set > now)
-            .map(|(i, p)| {
+        let now = now();
+        let passes: Vec<Value> = self
+            .sky
+            .passes(now)
+            .map(|p| {
                 json!({
-                    "pass": i, "satellite": p.satellite().name, "starts_in_s": (p.rise - now).round(),
+                    "pass": p.number, "satellite": p.satellite().name, "rises_utc": utc(p.rise), "starts_in_s": (p.rise - now).round(),
                     "ends_in_s": (p.set - now).round(), "highest_degrees": p.highest.round(),
-                    "record": self.recorded.contains(&i),
+                    "record": self.recorded.contains(&p.number),
                 })
             })
             .collect();
+        let satellites: Vec<Value> = SATELLITES
+            .iter()
+            .enumerate()
+            .map(|(i, s)| self.satellite_state(i, s, now))
+            .collect();
+        let location = self.sky.home().map(
+            |h| json!({"latitude": h.latitude, "longitude": h.longitude, "height_m": h.height}),
+        );
         let parts: Vec<Value> = self
             .modules()
             .into_iter()
@@ -1147,8 +1176,48 @@ impl Station {
             "history_hz": self.history,
             "memories_are_samples": memories,
             "contacts_are_samples": contacts,
-            "passes_are_samples": passes,
+            "passes": passes,
+            "satellites": satellites,
+            "location": location,
+            "loading_orbits": self.sky.is_loading(),
             "followed_satellite": SATELLITES[self.tracked].name,
+        })
+    }
+
+    fn satellite_state(&self, index: usize, satellite: &Satellite, now: f64) -> Value {
+        let at = self.sky.at(index, now);
+        let view = self.sky.view(index, now);
+        let outlook = match self.sky.outlook(index, now) {
+            Outlook::NoData => "no orbit data",
+            Outlook::NoLocation => "the location of the station is missing",
+            Outlook::Fixed(true) => "always in view",
+            Outlook::Fixed(false) => "never in view",
+            Outlook::Pass(p) if p.rise <= now => "in view",
+            Outlook::Pass(_) => "rises later, see passes",
+            Outlook::Never => "no pass within ten days",
+        };
+        let channels: Vec<Value> = satellite
+            .channels
+            .iter()
+            .map(|c| {
+                let hz = (c.down * 1e6).round();
+                json!({
+                    "name": c.name, "down_hz": hz, "up_mhz": c.up, "mode": c.mode,
+                    "doppler_hz": view.map(|v| v.doppler(hz).round()),
+                })
+            })
+            .collect();
+        json!({
+            "satellite": satellite.name,
+            "outlook": outlook,
+            "latitude": at.map(|p| p.latitude),
+            "longitude": at.map(|p| p.longitude),
+            "height_km": at.map(|p| p.height),
+            "azimuth": view.map(|v| v.azimuth),
+            "elevation": view.map(|v| v.elevation),
+            "distance_km": view.map(|v| v.distance),
+            "orbit_data_utc": self.sky.epoch(index, now).map(|e| utc(e.0)),
+            "channels": channels,
         })
     }
 
@@ -1177,6 +1246,10 @@ const LAYOUTS: [(&str, Layout); 4] = [
     ("one", Layout::One),
     ("grid", Layout::Grid),
 ];
+
+fn utc(time: f64) -> String {
+    format!("{}T{}Z", date_at(time), clock_at(time))
+}
 
 fn tenth(x: f32) -> f64 {
     (x as f64 * 10.0).round() / 10.0

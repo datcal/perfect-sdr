@@ -4,6 +4,8 @@
 
 use gpui::{Context, Div, SharedString, Stateful, div, prelude::*, px, rgb};
 
+use perfect_sdr_orbit::Location;
+
 use crate::borders::{Border, Part};
 use crate::draw::{bend, drawing, section};
 use crate::orbit;
@@ -55,24 +57,11 @@ pub fn sample_contacts() -> Vec<Contact> {
         .collect()
 }
 
-/// Latitude and longitude of the middle of a grid locator such as JO40.
-fn place(grid: &str) -> Option<(f64, f64)> {
-    let g = grid.as_bytes();
-    let letters = g.get(..2)?.iter().all(|c| (b'A'..=b'R').contains(c));
-    let numbers = g.get(2..4)?.iter().all(u8::is_ascii_digit);
-    let at = |i: usize, first: u8| f64::from(g[i] - first);
-    (letters && numbers).then(|| {
-        (
-            at(1, b'A') * 10.0 - 90.0 + at(3, b'0') + 0.5,
-            at(0, b'A') * 20.0 - 180.0 + at(2, b'0') * 2.0 + 1.0,
-        )
-    })
-}
-
 /// Distance from the station in km.
-fn distance(grid: &str) -> Option<f64> {
-    let (a, b) = (place(grid)?, orbit::HOME);
-    let (from, to, turn) = (a.0.to_radians(), b.0.to_radians(), (a.1 - b.1).to_radians());
+fn distance(grid: &str, home: Location) -> Option<f64> {
+    let a = Location::from_grid(grid)?;
+    let (from, to) = (a.latitude.to_radians(), home.latitude.to_radians());
+    let turn = (a.longitude - home.longitude).to_radians();
     Some(
         6371.0
             * (from.sin() * to.sin() + from.cos() * to.cos() * turn.cos())
@@ -295,7 +284,8 @@ impl Station {
             .iter()
             .map(|&i| {
                 let c = &self.contacts[i];
-                let km = distance(&c.grid).map_or(String::new(), |d| format!("{d:.0}"));
+                let far = self.sky.home().and_then(|home| distance(&c.grid, home));
+                let km = far.map_or(String::new(), |d| format!("{d:.0}"));
                 line([
                     text(&c.date[5..]).text_color(rgb(hue().text_soft)),
                     text(&c.time),
@@ -558,35 +548,42 @@ impl Station {
             .contacts
             .get(self.contact)
             .map_or("", |c| c.grid.as_str());
-        let far = distance(selected).map_or("No grid".to_string(), |km| {
-            format!("{selected}, {km:.0} km")
-        });
-        let spot =
-            |grid: &str| place(grid).map(|(latitude, longitude)| orbit::spot(latitude, longitude));
+        let home = self.sky.home();
+        let far = match home.map(|home| distance(selected, home)) {
+            Some(Some(km)) => format!("{selected}, {km:.0} km"),
+            None if !selected.is_empty() => selected.to_string(),
+            _ => "No grid".into(),
+        };
+        let spot = |place: Location| orbit::spot(place.latitude, place.longitude);
+        let grid = |grid: &str| Location::from_grid(grid).map(spot);
         let mut grids: Vec<&str> = self.contacts.iter().map(|c| c.grid.as_str()).collect();
         grids.sort_unstable();
         grids.dedup();
         let points: Vec<_> = grids
             .iter()
             .filter(|g| **g != selected)
-            .filter_map(|g| spot(g))
+            .filter_map(|g| grid(g))
             .collect();
-        let chosen = spot(selected);
-        let home = orbit::spot(orbit::HOME.0, orbit::HOME.1);
+        let chosen = grid(selected);
+        let home = home.map(spot);
         let map = section((163.0, 21.5, 60.0, 33.0), false, move |b| {
             b.land(theme().land, Some(hue().mark));
             let dot = |pixels: f32, b: &crate::draw::Brush| pixels / b.scale;
-            for p in &points {
-                b.shape(&[home, *p], Some(0.8), rgb(hue().mark));
+            for (home, p) in home.iter().flat_map(|h| points.iter().map(move |p| (h, p))) {
+                b.shape(&[*home, *p], Some(0.8), rgb(hue().mark));
             }
             for p in &points {
                 b.circle(*p, dot(2.8, b), None, rgb(hue().text_dim));
             }
             if let Some(p) = chosen {
-                b.shape(&[home, p], Some(2.0), rgb(hue().text_strong));
+                if let Some(home) = home {
+                    b.shape(&[home, p], Some(2.0), rgb(hue().text_strong));
+                }
                 b.circle(p, dot(5.0, b), None, rgb(hue().text_strong));
             }
-            b.circle(home, dot(3.7, b), None, rgb(hue().text_strong));
+            if let Some(home) = home {
+                b.circle(home, dot(3.7, b), None, rgb(hue().text_strong));
+            }
         });
         column()
             .bg(rgb(hue().panel))
@@ -619,20 +616,18 @@ mod tests {
 
     #[test]
     fn measures_the_way_to_a_grid() {
-        assert_eq!(place("JO40"), Some(orbit::HOME));
-        assert_eq!(distance("JO40").map(f64::round), Some(0.0));
-        assert_eq!(distance("JO31").map(f64::round), Some(179.0));
-        assert_eq!(distance("KN41").map(f64::round), Some(1832.0));
-        for wrong in ["", "JO", "J040", "ZZ99", "jo40", "Ö40"] {
-            assert_eq!(place(wrong), None, "{wrong}");
+        let home = Location::from_grid("JO40").unwrap();
+        for (grid, km) in [("JO40", 0.0), ("JO31", 179.0), ("KN41", 1832.0)] {
+            assert_eq!(distance(grid, home).map(f64::round), Some(km));
         }
+        assert_eq!(distance("", home), None);
     }
 
     #[test]
     fn every_sample_is_complete() {
         for c in sample_contacts() {
             assert!(
-                place(&c.grid).is_some() && !c.card.is_empty() && c.date.len() == 10,
+                Location::from_grid(&c.grid).is_some() && !c.card.is_empty() && c.date.len() == 10,
                 "{}",
                 c.call
             );

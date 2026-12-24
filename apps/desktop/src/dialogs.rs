@@ -362,6 +362,11 @@ impl Station {
             ("Sync", _) => {
                 "Keeps one encrypted file in your own Drive. Preview, nothing is copied yet."
             }
+            ("Station", _) => {
+                "The place is used for satellites and distances and never sent anywhere. It is not kept yet when the \
+                 app closes."
+            }
+            ("Satellites", _) => "The reminder is a preview. These settings are not kept yet.",
             _ => "Preview. These settings are not used or kept yet.",
         };
         row()

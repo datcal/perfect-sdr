@@ -1,241 +1,369 @@
 // SPDX-License-Identifier: MPL-2.0
 
-//! Made-up satellite passes that move like real ones: circular orbits, fitted so that the first pass is always now.
-//! They have nothing to do with where the satellites really are.
+//! The satellites the app knows, where they are and when they pass. The mathematics is in `perfect_sdr_orbit`, the
+//! orbital elements come from [`crate::orbit_data`].
 
-use std::f64::consts::{PI, TAU};
-use std::sync::OnceLock;
+use std::f64::consts::TAU;
+
+use perfect_sdr_orbit::{Location, Orbit, Position, View, passes};
+
+use crate::orbit_data::{self, Download};
+use crate::station::Mode;
 
 const EARTH: f64 = 6371.0;
-/// Latitude and longitude of the station, the middle of the locator JO40.
-pub const HOME: (f64, f64) = (50.5, 9.0);
+const HOUR: f64 = 3600.0;
+/// Orbits further from the date of their elements than this are doubtful.
+const OLD: f64 = 14.0 * 24.0 * HOUR;
 
 /// Something a satellite sends on.
 pub struct Channel {
     pub name: &'static str,
-    /// In MHz.
+    /// In MHz, the middle for a transponder.
     pub down: f64,
+    /// Width of a transponder in kHz, 0 for a single signal.
+    width: f64,
     pub up: &'static str,
     pub mode: &'static str,
 }
 
 pub struct Satellite {
     pub name: &'static str,
-    /// In degrees.
-    inclination: f64,
-    /// In km.
-    pub height: f64,
-    pub weather: bool,
+    /// Its number in the catalog.
+    number: u64,
+    /// The switch for the list it belongs to.
+    pub list: &'static str,
     pub channels: &'static [Channel],
 }
 
-const fn channel(name: &'static str, down: f64, up: &'static str, mode: &'static str) -> Channel {
+impl Channel {
+    pub fn receive_mode(&self) -> Mode {
+        match self.mode {
+            "USB" => Mode::Usb,
+            "CW" => Mode::Cw,
+            _ => Mode::Nfm,
+        }
+    }
+}
+
+impl Satellite {
+    pub fn weather(&self) -> bool {
+        self.list == WEATHER
+    }
+
+    /// The channel this frequency in MHz belongs to. A beacon beside or inside a transponder goes first.
+    pub fn channel_at(&self, mhz: f64) -> Option<usize> {
+        let near = |c: &Channel| (c.down - mhz).abs() * 1e3 <= (c.width / 2.0).max(3.0);
+        let all = self.channels.iter().enumerate().filter(|(_, c)| near(c));
+        all.min_by(|a, b| a.1.width.total_cmp(&b.1.width))
+            .map(|(i, _)| i)
+    }
+}
+
+const AMATEUR: &str = "List of amateur satellites";
+const WEATHER: &str = "List of weather satellites";
+const STATIONS: &str = "List of space stations";
+
+const fn channel(
+    name: &'static str,
+    down: f64,
+    width: f64,
+    up: &'static str,
+    mode: &'static str,
+) -> Channel {
     Channel {
         name,
         down,
+        width,
         up,
         mode,
     }
 }
 
-pub const SATELLITES: [Satellite; 6] = [
+/// Frequencies of the transponders: AMSAT, https://www.amsat.org/live-linear-satellites-2/, February 2026.
+pub const SATELLITES: [Satellite; 7] = [
     Satellite {
         name: "ISS",
-        inclination: 51.6,
-        height: 420.0,
-        weather: false,
+        number: 25544,
+        list: STATIONS,
         channels: &[
-            channel("Voice", 145.8, "None", "NFM"),
-            channel("APRS", 145.825, "145.825", "NFM"),
-            channel("Repeater", 437.8, "145.990", "NFM"),
-            channel("SSTV", 145.8, "None", "NFM"),
+            channel("Voice", 145.8, 0.0, "None", "NFM"),
+            channel("APRS", 145.825, 0.0, "145.825", "NFM"),
+            channel("Repeater", 437.8, 0.0, "145.990", "NFM"),
+            channel("SSTV", 145.8, 0.0, "None", "NFM"),
+        ],
+    },
+    Satellite {
+        name: "QO-100",
+        number: 43700,
+        list: AMATEUR,
+        channels: &[
+            channel("Transponder", 10489.75, 500.0, "2400.250", "USB"),
+            channel("Beacon", 10489.5, 0.0, "None", "CW"),
         ],
     },
     Satellite {
         name: "SO-50",
-        inclination: 64.6,
-        height: 650.0,
-        weather: false,
-        channels: &[channel("Repeater", 436.795, "145.850", "NFM")],
+        number: 27607,
+        list: AMATEUR,
+        channels: &[channel("Repeater", 436.795, 0.0, "145.850", "NFM")],
     },
     Satellite {
         name: "RS-44",
-        inclination: 82.5,
-        height: 1340.0,
-        weather: false,
+        number: 44909,
+        list: AMATEUR,
         channels: &[
-            channel("Transponder", 435.64, "145.965", "USB"),
-            channel("Beacon", 435.605, "None", "CW"),
+            channel("Transponder", 435.64, 60.0, "145.965", "USB"),
+            channel("Beacon", 435.605, 0.0, "None", "CW"),
         ],
     },
     Satellite {
         name: "AO-7",
-        inclination: 101.5,
-        height: 1450.0,
-        weather: false,
+        number: 7530,
+        list: AMATEUR,
         channels: &[
-            channel("Transponder", 145.95, "432.150", "USB"),
-            channel("Beacon", 145.9775, "None", "CW"),
+            channel("Transponder", 145.95, 50.0, "432.150", "USB"),
+            channel("Beacon", 145.9775, 0.0, "None", "CW"),
         ],
     },
     Satellite {
         name: "FO-29",
-        inclination: 98.5,
-        height: 1050.0,
-        weather: false,
+        number: 24278,
+        list: AMATEUR,
         channels: &[
-            channel("Transponder", 435.85, "145.950", "USB"),
-            channel("Beacon", 435.795, "None", "CW"),
+            channel("Transponder", 435.85, 100.0, "145.950", "USB"),
+            channel("Beacon", 435.795, 0.0, "None", "CW"),
         ],
     },
     Satellite {
         name: "Meteor-M2 4",
-        inclination: 98.8,
-        height: 820.0,
-        weather: true,
-        channels: &[channel("Weather picture", 137.9, "None", "LRPT")],
+        number: 59051,
+        list: WEATHER,
+        channels: &[channel("Weather picture", 137.9, 0.0, "None", "LRPT")],
     },
 ];
 
-/// Satellite, minute, latitude and longitude of the point closest to the station, and whether it flies north.
-const PASSES: [(usize, f64, f64, f64, bool); 15] = [
-    (0, 2.4, 48.5, 12.0, true),
-    (1, 24.0, 45.0, -1.0, true),
-    (2, 41.0, 53.0, 20.0, false),
-    (5, 63.0, 49.0, 8.0, true),
-    (0, 95.0, 47.0, -2.0, true),
-    (3, 118.0, 50.0, 5.0, false),
-    (1, 131.0, 51.0, 14.0, true),
-    (4, 149.0, 48.0, 26.0, false),
-    (2, 166.0, 48.0, 6.0, false),
-    (0, 188.0, 45.5, -8.0, false),
-    (5, 214.0, 46.0, 29.0, true),
-    (4, 243.0, 51.0, 2.0, true),
-    (1, 266.0, 43.0, 18.0, false),
-    (3, 301.0, 52.0, 12.0, true),
-    (0, 331.0, 44.0, 16.0, false),
-];
-
+/// One pass over the station. Times are in seconds since 1970.
 pub struct Pass {
-    index: usize,
+    /// Stays the same when the passes are calculated again.
+    pub number: usize,
+    /// Position in [`SATELLITES`].
     pub satellite: usize,
-    /// Seconds after the start of the program.
     pub rise: f64,
     pub set: f64,
     /// Highest elevation in degrees.
     pub highest: f64,
 }
 
-/// Where a satellite is, and how it is seen from the station. Degrees and km.
-pub struct Place {
-    pub latitude: f64,
-    pub longitude: f64,
-    pub elevation: f64,
-    pub azimuth: f64,
-    pub distance: f64,
-}
-
 impl Pass {
     pub fn satellite(&self) -> &'static Satellite {
         &SATELLITES[self.satellite]
     }
-
-    /// Seconds for one orbit.
-    pub fn period(&self) -> f64 {
-        TAU / motion(self.satellite())
-    }
-
-    pub fn at(&self, seconds: f64) -> Place {
-        place(self.index, seconds)
-    }
-
-    /// How fast the distance grows, in km/s.
-    pub fn speed(&self, seconds: f64) -> f64 {
-        (self.at(seconds + 1.0).distance - self.at(seconds - 1.0).distance) / 2.0
-    }
 }
 
-/// Angle per second.
-fn motion(satellite: &Satellite) -> f64 {
-    (398_600.0 / (EARTH + satellite.height).powi(3)).sqrt()
+/// What is known about a satellite's place in the sky for the next days.
+pub enum Outlook<'a> {
+    NoData,
+    NoLocation,
+    /// It stands still, in view or not.
+    Fixed(bool),
+    Pass(&'a Pass),
+    /// It does not come by within ten days.
+    Never,
 }
 
-fn place(index: usize, seconds: f64) -> Place {
-    let (satellite, minute, lat, lon, north) = PASSES[index];
-    let satellite = &SATELLITES[satellite];
-    let radius = EARTH + satellite.height;
-    let tilt = satellite.inclination.to_radians();
-    let rising = (lat.to_radians().sin() / tilt.sin())
-        .clamp(-1.0, 1.0)
-        .asin();
-    let middle = if north { rising } else { PI - rising };
-    let along = |u: f64| (tilt.cos() * u.sin()).atan2(u.cos());
-    let time = seconds - minute * 60.0;
-    let u = middle + motion(satellite) * time;
-    let latitude = (tilt.sin() * u.sin()).asin();
-    // The earth turns below the orbit.
-    let longitude = lon + (along(u) - along(middle)).to_degrees() - time * 0.004_178_1;
-    let longitude = (longitude + 180.0).rem_euclid(360.0) - 180.0;
+/// The orbits of all satellites, seen from the station.
+pub struct Sky {
+    /// In the order of [`SATELLITES`], with the time each was loaded.
+    orbits: Vec<Option<(Orbit, f64)>>,
+    home: Option<Location>,
+    /// In the order they rise.
+    passes: Vec<Pass>,
+    count: usize,
+    calculated: f64,
+    download: Option<Download>,
+    /// When a download was last tried.
+    tried: f64,
+}
 
-    let home = HOME.0.to_radians();
-    let turn = (longitude - HOME.1).to_radians();
-    let cos = home.sin() * latitude.sin() + home.cos() * latitude.cos() * turn.cos();
-    let angle = cos.clamp(-1.0, 1.0).acos();
-    Place {
-        latitude: latitude.to_degrees(),
-        longitude,
-        elevation: (cos - EARTH / radius).atan2(angle.sin()).to_degrees(),
-        azimuth: (turn.sin() * latitude.cos())
-            .atan2(home.cos() * latitude.sin() - home.sin() * latitude.cos() * turn.cos())
-            .to_degrees()
-            .rem_euclid(360.0),
-        distance: (EARTH * EARTH + radius * radius - 2.0 * EARTH * radius * cos).sqrt(),
+impl Sky {
+    /// Starts with what was kept from the last time.
+    pub fn new() -> Self {
+        Self::with(SATELLITES.iter().map(|s| orbit_data::kept(s.number)))
     }
-}
 
-pub fn passes() -> &'static [Pass] {
-    static READY: OnceLock<Vec<Pass>> = OnceLock::new();
-    READY.get_or_init(|| {
-        PASSES
+    fn with(orbits: impl Iterator<Item = Option<(Orbit, f64)>>) -> Self {
+        Self {
+            orbits: orbits.collect(),
+            home: None,
+            passes: Vec::new(),
+            count: 0,
+            calculated: 0.0,
+            download: None,
+            tried: 0.0,
+        }
+    }
+
+    /// Follows the location and the time. `every` is the age in seconds at which the orbits of the `wanted` satellites
+    /// are loaded again. Returns what went wrong with it.
+    pub fn follow(
+        &mut self,
+        now: f64,
+        home: Option<Location>,
+        wanted: &[usize],
+        every: Option<f64>,
+    ) -> Option<Result<(), String>> {
+        let news = self.download.as_ref().and_then(Download::finished);
+        if news.is_some() {
+            self.download = None;
+            for (kept, satellite) in self.orbits.iter_mut().zip(&SATELLITES) {
+                *kept = orbit_data::kept(satellite.number);
+            }
+        }
+        // After a failure the source is left alone for a while.
+        if let Some(every) = every
+            && !(0.0..2.0 * HOUR).contains(&(now - self.tried))
+            && wanted.iter().any(|s| self.age(*s, now) > every)
+        {
+            self.load(now, wanted);
+        }
+        let old = !(0.0..600.0).contains(&(now - self.calculated));
+        if news.is_some() || home != self.home || old {
+            self.home = home;
+            self.calculate(now);
+        }
+        news
+    }
+
+    /// Seconds since the orbit of a satellite was loaded.
+    fn age(&self, satellite: usize, now: f64) -> f64 {
+        let loaded = self.orbits[satellite].as_ref().map(|o| now - o.1);
+        // A file from the future says nothing about its age.
+        loaded.filter(|age| *age >= 0.0).unwrap_or(f64::INFINITY)
+    }
+
+    /// Loads the orbits that can be newer by now; there are new ones every two hours at most. Returns whether there
+    /// were any.
+    pub fn load(&mut self, now: f64, wanted: &[usize]) -> bool {
+        let due: Vec<u64> = wanted
             .iter()
-            .enumerate()
-            .map(|(index, p)| {
-                let around = (-300..=300).map(|i| p.1 * 60.0 + i as f64 * 5.0);
-                let seen: Vec<(f64, f64)> = around
-                    .map(|t| (t, place(index, t).elevation))
-                    .filter(|s| s.1 >= 0.0)
-                    .collect();
-                Pass {
-                    index,
-                    satellite: p.0,
-                    rise: seen.first().map_or(0.0, |s| s.0),
-                    set: seen.last().map_or(0.0, |s| s.0),
-                    highest: seen.iter().fold(0.0, |m, s| m.max(s.1)),
-                }
-            })
-            .collect()
-    })
+            .filter(|s| self.age(**s, now) > 2.0 * HOUR)
+            .map(|s| SATELLITES[*s].number)
+            .collect();
+        if due.is_empty() || self.download.is_some() {
+            return self.download.is_some();
+        }
+        self.tried = now;
+        self.download = Some(Download::start(due));
+        true
+    }
+
+    pub fn is_loading(&self) -> bool {
+        self.download.is_some()
+    }
+
+    pub fn home(&self) -> Option<Location> {
+        self.home
+    }
+
+    /// The date of a satellite's elements, and whether they are too old to trust.
+    pub fn epoch(&self, satellite: usize, now: f64) -> Option<(f64, bool)> {
+        let (orbit, _) = self.orbits[satellite].as_ref()?;
+        Some((orbit.epoch, (now - orbit.epoch).abs() > OLD))
+    }
+
+    fn calculate(&mut self, now: f64) {
+        self.calculated = now;
+        let old = std::mem::take(&mut self.passes);
+        let Some(home) = self.home else { return };
+        for (satellite, orbit) in self.orbits.iter().enumerate() {
+            let Some((orbit, _)) = orbit else { continue };
+            let mut found = passes(orbit, &home, now, now + 24.0 * HOUR);
+            if found.is_empty() {
+                found = passes(orbit, &home, now, now + 240.0 * HOUR);
+                found.truncate(1);
+            }
+            for pass in found {
+                let same =
+                    |p: &&Pass| p.satellite == satellite && p.rise < pass.set && pass.rise < p.set;
+                let number = old.iter().find(same).map_or(self.count, |p| p.number);
+                self.count = self.count.max(number + 1);
+                self.passes.push(Pass {
+                    number,
+                    satellite,
+                    rise: pass.rise,
+                    set: pass.set,
+                    highest: pass.highest,
+                });
+            }
+        }
+        self.passes.sort_by(|a, b| a.rise.total_cmp(&b.rise));
+    }
+
+    /// The passes that are running or come within a day, and at least one of each satellite if there is one.
+    pub fn passes(&self, now: f64) -> impl Iterator<Item = &Pass> {
+        self.passes.iter().filter(move |p| p.set > now)
+    }
+
+    pub fn pass(&self, number: usize) -> Option<&Pass> {
+        self.passes.iter().find(|p| p.number == number)
+    }
+
+    pub fn outlook(&self, satellite: usize, now: f64) -> Outlook<'_> {
+        let Some((orbit, _)) = &self.orbits[satellite] else {
+            return Outlook::NoData;
+        };
+        if self.home.is_none() {
+            return Outlook::NoLocation;
+        }
+        if orbit.stationary {
+            return Outlook::Fixed(self.is_up(satellite, now));
+        }
+        self.passes(now)
+            .find(|p| p.satellite == satellite)
+            .map_or(Outlook::Never, Outlook::Pass)
+    }
+
+    pub fn at(&self, satellite: usize, time: f64) -> Option<Position> {
+        self.orbits[satellite].as_ref()?.0.at(time)
+    }
+
+    /// How it is seen from the station.
+    pub fn view(&self, satellite: usize, time: f64) -> Option<View> {
+        Some(self.at(satellite, time)?.seen_from(self.home.as_ref()?))
+    }
+
+    pub fn is_up(&self, satellite: usize, time: f64) -> bool {
+        self.view(satellite, time)
+            .is_some_and(|v| v.elevation > 0.0)
+    }
+
+    pub fn elevation(&self, satellite: usize, time: f64) -> f64 {
+        self.view(satellite, time)
+            .map_or(0.0, |v| v.elevation.max(0.0))
+    }
+
+    /// The way over the ground, cut where it leaves the map.
+    pub fn ground(&self, satellite: usize, from: f64, to: f64) -> Vec<Vec<(f32, f32)>> {
+        let steps = ((to - from) / 40.0).max(0.0) as usize;
+        cut((0..=steps).filter_map(|i| {
+            let p = self.at(satellite, from + i as f64 * 40.0)?;
+            Some(spot(p.latitude, p.longitude))
+        }))
+    }
+
+    /// The parts of an orbit before and after now that the map shows. A satellite that stands still has none.
+    pub fn track(&self, satellite: usize, now: f64) -> [Vec<Vec<(f32, f32)>>; 2] {
+        match &self.orbits[satellite] {
+            Some((orbit, _)) if !orbit.stationary => [
+                self.ground(satellite, now - orbit.period * 0.45, now),
+                self.ground(satellite, now, now + orbit.period * 1.5),
+            ],
+            _ => Default::default(),
+        }
+    }
 }
 
-/// The pass of a satellite that is running or comes next.
-pub fn next(satellite: usize, now: f64) -> &'static Pass {
-    let all = passes();
-    let mut own = all.iter().filter(|p| p.satellite == satellite);
-    own.clone()
-        .find(|p| p.set > now)
-        .or_else(|| own.next())
-        .unwrap_or(&all[0])
-}
-
-/// The way over the ground, cut where it leaves the map. One unit is one degree, 180° west and the north pole at 0, 0.
-pub fn ground(pass: &Pass, from: f64, to: f64) -> Vec<Vec<(f32, f32)>> {
-    let steps = ((to - from) / 40.0).max(0.0) as usize;
-    cut((0..=steps).map(|i| {
-        let p = pass.at(from + i as f64 * 40.0);
-        spot(p.latitude, p.longitude)
-    }))
-}
-
+/// The map: one unit is one degree, 180° west and the north pole are at 0, 0.
 pub fn spot(latitude: f64, longitude: f64) -> (f32, f32) {
     ((longitude + 180.0) as f32, (90.0 - latitude) as f32)
 }
@@ -254,8 +382,8 @@ fn cut(points: impl Iterator<Item = (f32, f32)>) -> Vec<Vec<(f32, f32)>> {
 }
 
 /// The area from which the satellite can be heard.
-pub fn footprint(at: &Place, height: f64) -> Vec<Vec<(f32, f32)>> {
-    let radius = (EARTH / (EARTH + height)).acos();
+pub fn footprint(at: &Position) -> Vec<Vec<(f32, f32)>> {
+    let radius = (EARTH / (EARTH + at.height)).acos();
     let center = at.latitude.to_radians();
     cut((0..=72).map(|i| {
         let way = (i as f64 * 5.0).to_radians();
@@ -268,7 +396,7 @@ pub fn footprint(at: &Place, height: f64) -> Vec<Vec<(f32, f32)>> {
     }))
 }
 
-/// The dark half of the earth at a time in seconds since 1970. This one is real, to about a degree.
+/// The dark half of the earth at a time in seconds since 1970, to about a degree.
 pub fn night(time: f64) -> Vec<(f32, f32)> {
     let day = time / 86_400.0;
     // 1970 began ten days after the winter solstice.
@@ -294,7 +422,7 @@ pub fn night(time: f64) -> Vec<(f32, f32)> {
 }
 
 /// Position in a sky plot: the middle is straight up, the edge at `radius` is the horizon.
-pub fn sky(at: &Place, radius: f64, center: f64) -> (f32, f32) {
+pub fn sky(at: &View, radius: f64, center: f64) -> (f32, f32) {
     let r = radius * (90.0 - at.elevation.max(0.0)) / 90.0;
     let (sin, cos) = at.azimuth.to_radians().sin_cos();
     ((center + r * sin) as f32, (center - r * cos) as f32)
@@ -308,24 +436,74 @@ pub fn compass(azimuth: f64) -> &'static str {
 mod tests {
     use super::*;
 
-    #[test]
-    fn first_pass_runs_at_the_start_and_looks_like_the_design() {
-        let first = &passes()[0];
-        assert_eq!(first.satellite().name, "ISS");
-        assert!(first.rise < 0.0 && first.set > 0.0);
-        assert_eq!(first.highest.round(), 53.0);
-        assert_eq!(first.set - first.rise, 640.0);
-        assert!((first.period() / 60.0 - 92.8).abs() < 0.5);
-        let top = first.at((first.rise + first.set) / 2.0);
-        assert!((top.distance - 515.0).abs() < 3.0, "{}", top.distance);
-        assert!(passes().iter().all(|p| p.highest > 10.0 && p.set > p.rise));
+    /// 24 December 2026, 00:00 UTC.
+    const START: f64 = 1_798_070_400.0;
+
+    /// Orbits of the ISS and QO-100 from December 2026; nothing is known of the others.
+    fn sky() -> Sky {
+        let iss = Orbit::from_tle(
+            "ISS",
+            "1 25544U 98067A   26357.25255720  .00004839  00000-0  92815-4 0  9994",
+            "2 25544  51.6325  84.3206 0006709 158.3556 201.7718 15.49963127601068",
+        );
+        let qo_100 = Orbit::from_tle(
+            "QO-100",
+            "1 43700U 18090A   26357.28890353  .00000160  00000-0  00000+0 0  9999",
+            "2 43700   0.0156 324.9935 0002578 351.2843 265.3598  1.00270353 29573",
+        );
+        let known = [iss, qo_100].map(|o| Some((o.expect("a valid TLE"), START)));
+        let rest = (2..SATELLITES.len()).map(|_| None);
+        Sky::with(known.into_iter().chain(rest))
     }
 
     #[test]
-    fn finds_the_next_pass_and_survives_the_last() {
-        assert_eq!(next(0, 0.0).rise, passes()[0].rise);
-        assert_eq!(next(0, 1000.0).rise, passes()[4].rise);
-        assert_eq!(next(0, 1e9).rise, passes()[0].rise);
+    fn numbers_of_passes_stay_when_time_goes_on() {
+        let mut sky = sky();
+        let home = Location::from_grid("JO40");
+        assert!(matches!(sky.outlook(2, START), Outlook::NoData));
+        assert!(matches!(sky.outlook(0, START), Outlook::NoLocation));
+        assert!(sky.follow(START, home, &[], None).is_none());
+        let before: Vec<(usize, f64)> = sky.passes(START).map(|p| (p.number, p.set)).collect();
+        assert!(before.len() > 4, "{before:?}");
+
+        // In the middle of the second pass the first is over and the others have the same numbers.
+        let later = before[1].1 - 200.0;
+        sky.follow(later, home, &[], None);
+        assert!(sky.pass(before[0].0).is_none());
+        for (number, set) in &before[1..] {
+            assert!((sky.pass(*number).unwrap().set - set).abs() < 0.2);
+        }
+        let Outlook::Pass(next) = sky.outlook(0, later) else {
+            panic!("no pass");
+        };
+        assert_eq!(next.number, before[1].0);
+        assert!(next.rise < later && sky.is_up(0, later));
+    }
+
+    #[test]
+    fn a_satellite_that_stands_still_is_always_or_never_in_view() {
+        let mut sky = sky();
+        for (grid, seen) in [("JO40", true), ("DM04", false)] {
+            sky.follow(START, Location::from_grid(grid), &[], None);
+            assert!(matches!(sky.outlook(1, START), Outlook::Fixed(up) if up == seen));
+            assert!(sky.passes(START).all(|p| p.satellite == 0));
+        }
+        assert!(sky.track(1, START).iter().all(Vec::is_empty));
+        assert!(!sky.track(0, START)[0].is_empty());
+    }
+
+    #[test]
+    fn finds_the_channel_of_a_frequency() {
+        let named = |satellite: &str, mhz| {
+            let s = SATELLITES.iter().find(|s| s.name == satellite).unwrap();
+            s.channel_at(mhz).map(|i| s.channels[i].name)
+        };
+        assert_eq!(named("RS-44", 435.612), Some("Transponder"));
+        assert_eq!(named("RS-44", 435.605), Some("Beacon"));
+        assert_eq!(named("RS-44", 435.7), None);
+        assert_eq!(named("QO-100", 10489.9), Some("Transponder"));
+        assert_eq!(named("ISS", 145.802), Some("Voice"));
+        assert_eq!(named("ISS", 100.0), None);
     }
 
     #[test]
