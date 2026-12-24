@@ -136,6 +136,7 @@ impl Station {
                 }
             }
             Screen::Propagation => parts.push(self.propagation_screen(cx).into_any_element()),
+            Screen::Scan => parts.push(self.scan_screen(cx).into_any_element()),
             Screen::Sstv => {
                 parts.push(self.panes(cx).into_any_element());
                 if !self.is_out(Module::Picture) {
@@ -561,6 +562,7 @@ impl Station {
                 "High" => (0.2, 0.08),
                 _ => (0.5, 0.28),
             },
+            ages: None,
         };
         let pointer = radio.scope.borrow().pointer;
         let cursor = match pointer {

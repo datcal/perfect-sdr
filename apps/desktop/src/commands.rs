@@ -26,6 +26,7 @@ use crate::panels::{CHOICES, GROUPS};
 use crate::propagation;
 use crate::records::{Contact, Memory};
 use crate::ribbon;
+use crate::scan;
 use crate::station::*;
 use crate::sync;
 use crate::themes;
@@ -166,7 +167,7 @@ pub const TOOLS: &[Tool] = &[
             (
                 "screen",
                 "string",
-                "Receive, Satellites, Propagation, SSTV, Logbook or Transmit",
+                "Receive, Scan, Satellites, Propagation, SSTV, Logbook or Transmit",
             ),
             (
                 "tab",
@@ -318,6 +319,40 @@ pub const TOOLS: &[Tool] = &[
         "Lists the themes and what is wrong with their files, after reading changed files again. Themes are text files in \
          the folder it names. Choose one with set, for example {\"Theme\": \"Night station\", \"Signal display\": \"Glow\"}.",
         &[],
+    ),
+    tool(
+        "scan",
+        false,
+        "Goes through a band or the memories by itself and lists the signals that are on the air, with the radio of the \
+         selected receiver. Returns the state and the list. What it does with a signal is the option When something is \
+         heard, see set: Only list it goes on, Listen stays while it is there. More of it: the options Scan speed, Wait for \
+         an answer and Memories to scan, and the slider Threshold (0.4 dB per step). Tuning the radio ends the scan.",
+        &[
+            (
+                "action",
+                "string",
+                "state (default), start, stop, go_on (leaves the signal that is listened to) or clear (the list)",
+            ),
+            ("from_mhz", "number", "Beginning of the band"),
+            ("to_mhz", "number", "End of the band"),
+            (
+                "step_khz",
+                "number",
+                "Distance of the channels: 0.5, 1, 5, 6.25, 8.33, 9, 10, 12.5, 25, 50, 100 or 200",
+            ),
+            (
+                "mode",
+                "string",
+                "Of the signals in the band: AM, NFM, WFM, USB, LSB or CW",
+            ),
+            ("memories", "boolean", "Scan the memories instead of a band"),
+            (
+                "skip_hz",
+                "number",
+                "A frequency that is to be left out from now on",
+            ),
+            ("unskip_hz", "number", "A frequency to scan again"),
+        ],
     ),
     tool(
         "satellite",
@@ -540,7 +575,7 @@ const OFF: [&str; 25] = [
     "Lower sound while sending",
 ];
 
-pub const SLIDERS: [(&str, Slider); 8] = [
+pub const SLIDERS: [(&str, Slider); 9] = [
     ("Noise reduction", Slider::Reduction),
     ("Noise blanker", Slider::Blanker),
     ("Notch frequency", Slider::Notch),
@@ -549,6 +584,7 @@ pub const SLIDERS: [(&str, Slider); 8] = [
     ("Power", Slider::Power),
     ("Microphone level", Slider::Microphone),
     ("Moment in the pass", Slider::PassTime),
+    ("Threshold", Slider::Threshold),
 ];
 
 const OUTPUTS: [&str; 3] = ["both", "left", "right"];
@@ -969,6 +1005,7 @@ impl Station {
                     self.update_orbits();
                 }
             }
+            "scan" => return self.scan_command(given),
             "propagation" => {
                 if let Some(band) = given.text("listen")? {
                     let all = FREQUENCIES.iter().enumerate();
@@ -1032,6 +1069,47 @@ impl Station {
             _ => {}
         }
         Ok(Value::Null)
+    }
+
+    fn scan_command(&mut self, given: &Given) -> Result<Value, String> {
+        let (from, to) = (given.number("from_mhz")?, given.number("to_mhz")?);
+        let step = given.number("step_khz")?.map(|khz| format!("{khz} kHz"));
+        let mode = given.text("mode")?;
+        let band = from.is_some() || to.is_some() || step.is_some() || mode.is_some();
+        let memories = given.truth("memories")?;
+        if band && memories == Some(true) {
+            return Err("Either a band or the memories can be scanned".into());
+        }
+        let texts = [(scan::FROM, from), (scan::TO, to)];
+        for (name, mhz) in texts {
+            if let Some(mhz) = mhz {
+                self.set_by_name(name, &mhz.to_string().into())?;
+            }
+        }
+        let place = match memories {
+            Some(true) => Some("Memories".to_string()),
+            None if !band => None,
+            _ => Some("Band".into()),
+        };
+        for (name, value) in [("Scan step", step), ("Scan mode", mode), ("Scan", place)] {
+            if let Some(value) = value {
+                self.set_by_name(name, &value.into())?;
+            }
+        }
+        for (name, skipped) in [("skip_hz", true), ("unskip_hz", false)] {
+            if let Some(hz) = given.number(name)? {
+                self.skip(hz.round(), skipped);
+            }
+        }
+        match given.text("action")?.as_deref() {
+            None | Some("state") => {}
+            Some("start") => self.start_scan()?,
+            Some("stop") => self.stop_scan(),
+            Some("go_on") => self.scan_on(),
+            Some("clear") => self.scan.found.clear(),
+            Some(_) => return Err("action must be state, start, stop, go_on or clear".into()),
+        }
+        Ok(self.scan_state())
     }
 
     fn find_contacts(&self, given: &Given) -> Result<Value, String> {
@@ -1883,6 +1961,7 @@ mod tests {
             include_str!("dialogs.rs"),
             include_str!("controls.rs"),
             include_str!("panels.rs"),
+            include_str!("scan.rs"),
             include_str!("sstv.rs"),
         ]
         .concat();

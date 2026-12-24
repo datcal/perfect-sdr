@@ -25,7 +25,7 @@ const SCALE: f32 = 20.0;
 /// Usual part of the height the spectrum takes.
 pub const SPECTRUM: f32 = 0.42;
 /// Width of the bar that shows the color of each level.
-const LEVELS: f32 = 46.0;
+pub const LEVELS: f32 = 46.0;
 /// Room for the band plan at the bottom of the spectrum, in dB.
 const PLAN: f32 = 12.0;
 /// Usual time between two rows of the waterfall, which are one pixel high.
@@ -244,6 +244,8 @@ pub struct Look {
     pub relief: bool,
     /// Part of a change the curve follows at once: upwards and downwards.
     pub follow: (f32, f32),
+    /// Labels of the waterfall by their distance from its top, if its rows do not follow each other in a fixed time.
+    pub ages: Option<Vec<(f32, String)>>,
 }
 
 struct Row {
@@ -535,6 +537,17 @@ impl Scope {
         self.last_row = Instant::now();
         self.push(frame);
         self.finish_row();
+    }
+
+    /// Adds so many equal rows at once, or with 0 only changes the curve.
+    pub fn push_rows(&mut self, frame: SpectrumFrame, rows: usize) {
+        self.last_row = Instant::now();
+        self.push(frame.clone());
+        self.pending = None;
+        for _ in 0..rows {
+            self.pending = Some((frame.clone(), 1.0));
+            self.finish_row();
+        }
     }
 
     fn finish_row(&mut self) {
@@ -1015,11 +1028,17 @@ impl Scope {
         // One row is one pixel. Labels need some distance, whatever the speed.
         let second = 1.0 / self.row_time.as_secs_f32();
         let every = if second * 5.0 > 50.0 { 5 } else { 10 };
+        for (y, text) in look.ages.iter().flatten() {
+            if below + y < h - 6.0 {
+                let y = below + y + 4.0;
+                pen.text(text, GUTTER - 6.0, y, TextAlign::Right, rgb(hue().text_dim));
+            }
+        }
         // The rows between the present and the top one.
         let hidden = (self.count - head) as f32;
         for n in (hidden / second / every as f32) as i32 + 1.. {
             let y = below + second * (n * every) as f32 - hidden;
-            if y > h - 6.0 || look.relief {
+            if y > h - 6.0 || look.relief || look.ages.is_some() {
                 break;
             }
             pen.text(

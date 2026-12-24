@@ -12,6 +12,7 @@ mod file;
 mod history;
 mod pace;
 mod pictures;
+pub mod scan;
 
 use std::collections::VecDeque;
 use std::path::PathBuf;
