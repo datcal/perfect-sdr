@@ -1049,6 +1049,7 @@ impl Station {
             .child(div().text_color(rgb(hue().text)).child(state))
             .children(radios)
             .children(self.transceiver_line())
+            .children(self.playing_line())
             .children(self.audio_error.clone())
             .children(
                 self.notice

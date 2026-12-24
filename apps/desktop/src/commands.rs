@@ -204,7 +204,7 @@ pub const TOOLS: &[Tool] = &[
                 "string",
                 "Tab of the ribbon, for example Home or View",
             ),
-            ("window", "string", "radios, settings or none"),
+            ("window", "string", "radios, settings, recordings or none"),
             ("page", "string", "Page of the settings"),
             ("layout", "string", "stacked, side by side, one or grid"),
             (
@@ -265,6 +265,22 @@ pub const TOOLS: &[Tool] = &[
                 "Id of the radio. Default: the current one",
             ),
             ("seconds_ago", "number", "0 is the present"),
+        ],
+    ),
+    tool(
+        "recordings",
+        false,
+        "Lists the recordings of sound and of bands, and plays them. A recording of a band becomes a radio of its own with \
+         a receiver that can be tuned and used like any other, but not outside of the band. The other receivers are muted \
+         until it is closed. The switch Repeat starts it again at the end.",
+        &[
+            ("action", "string", "list (default), play, pause or close"),
+            (
+                "file",
+                "string",
+                "Opens this one and plays it: a name from the list, or the path of a WAV or FLAC file",
+            ),
+            ("seconds", "number", "Goes to this moment of the recording"),
         ],
     ),
     tool(
@@ -1023,6 +1039,11 @@ impl Station {
             }
             "measure" => return self.measure_command(given),
             "signals" => return self.signals(given),
+            "recordings" => {
+                let (action, file) = (given.text("action")?, given.text("file")?);
+                let seconds = given.number("seconds")?;
+                return self.playback_command(action.as_deref(), file.as_deref(), seconds);
+            }
             "rewind" => {
                 let device = self.connected(given.text("radio")?)?;
                 return match given.number("seconds_ago")? {
@@ -1394,9 +1415,10 @@ impl Station {
 
     /// Whether there is a radio with this id. Those with made-up signals are only there if they were asked for.
     fn offered(&self, device: usize) -> bool {
-        DEVICES
-            .get(device)
-            .is_some_and(|d| self.samples || d.sample.is_none())
+        device != PLAYED
+            && DEVICES
+                .get(device)
+                .is_some_and(|d| self.samples || d.sample.is_none())
     }
 
     fn radio_command(&mut self, given: &Given) -> Result<(), String> {
@@ -1437,8 +1459,12 @@ impl Station {
             given.number("correction_ppm")?,
             given.number("calibrate_hz")?,
         );
-        if correction != (None, None) && self.radio(device).is_some_and(Radio::is_sample) {
-            return Err("A sample radio needs no correction".into());
+        if correction != (None, None)
+            && self
+                .radio(device)
+                .is_some_and(|r| r.is_sample() || r.is_recording())
+        {
+            return Err("Only a real radio can be corrected".into());
         }
         if let Some(ppm) = correction.0 {
             if ppm.abs() > MAX_CORRECTION {
@@ -1667,6 +1693,7 @@ impl Station {
             let all = [
                 ("radios", Some(Dialog::Radios)),
                 ("settings", Some(Dialog::Settings)),
+                ("recordings", Some(Dialog::Recordings)),
                 ("none", None),
             ];
             self.dialog = find("window", &name, all, |w| w.0)?.1;
@@ -1780,6 +1807,7 @@ impl Station {
             "radios": radios,
             "receivers": receivers,
             "recordings": recordings,
+            "playing": self.playback_state(),
             "sstv": self.picture_state(),
             "transceiver": self.transceiver_state(),
             "screen": self.screen.label(),
@@ -1787,6 +1815,7 @@ impl Station {
             "window": self.dialog.map(|d| match d {
                 Dialog::Radios => "radios",
                 Dialog::Settings => "settings",
+                Dialog::Recordings => "recordings",
                 Dialog::Question => "question",
             }),
             "layout": layout,

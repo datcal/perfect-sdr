@@ -72,7 +72,7 @@ pub fn connect(address: &str) -> io::Result<Receiver> {
 /// `rtl_tcp://radio.local:1234` are both `radio.local:1234`. Other texts, such as sticks on USB, stay as they are.
 pub fn full_address(address: &str) -> String {
     let address = address.trim();
-    if crate::rtl_usb::is_address(address) {
+    if crate::rtl_usb::is_address(address) || crate::file::is_address(address) {
         return address.into();
     }
     match split_address(address) {

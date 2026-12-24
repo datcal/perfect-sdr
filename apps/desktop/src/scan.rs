@@ -494,6 +494,9 @@ impl Station {
         if !radio.running {
             return Err("The radio is stopped".into());
         }
+        if radio.is_recording() {
+            return Err("A recording cannot be scanned, only a radio".into());
+        }
         if self.is_on("Frequency lock") || self.is_on("Center lock") {
             return Err("The frequency is locked, see Lock in the tab Home of Receive".into());
         }

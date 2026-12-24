@@ -237,6 +237,9 @@ copy, and nothing is lost without a connection. What is copied and how: [docs/sy
 - **Recordings begin earlier**: a recording contains the 5 seconds before the button was pressed (Settings, Recording: 3 to 10 seconds, or
   off). If you listen to the past, it begins at what you hear instead. The raw signal goes back at most to where the radio moved
   to this part of the band.
+- **Play back**: Open in the tab Recording lists your recordings. Sound is just played. A recording of the spectrum becomes a radio
+  of its own, whose receiver you can tune inside the recorded band, with any mode and filter. Recordings of other programs work
+  too if their name has the frequency, such as `145800000Hz`, and their sample rate is a multiple of 240,000.
 - **Calibrate**: sticks are often a little off frequency. Tune to a signal whose frequency you know, type it in Settings, Radios
   and press Calibrate, or enter the correction in ppm. Each radio has its own.
 - **Sound**: Settings, Audio chooses the speaker, with a test sound, the level of both sides, a main volume, filters against hum

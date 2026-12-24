@@ -7,6 +7,7 @@
 use gpui::{Context, Div, div, prelude::*, px, rgb};
 use perfect_sdr_engine::{Connection, MAX_CORRECTION};
 
+use crate::dialogs::Deed;
 use crate::screen::mhz;
 use crate::station::*;
 use crate::theme::*;
@@ -21,6 +22,13 @@ fn corrected(before: f64, center: f64, seen: f64, known: f64) -> f64 {
     // The clock turns what the radio was told into the center that was really received.
     let received = known - (seen - center);
     ((1.0 + before / 1e6) * received / center - 1.0) * 1e6
+}
+
+impl Radio {
+    /// Whether it has a clock that can be wrong.
+    fn is_real(&self) -> bool {
+        !self.is_sample() && !self.is_recording()
+    }
 }
 
 impl Station {
@@ -48,6 +56,9 @@ impl Station {
         let Source::Live { status, .. } = &radio.source else {
             return Err("A sample radio needs no correction".into());
         };
+        if !radio.is_real() {
+            return Err("A recording cannot be corrected".into());
+        }
         if status.connection != Connection::Connected || radio.searching {
             return Err("The radio does not receive this frequency at the moment".into());
         }
@@ -89,21 +100,21 @@ impl Station {
 
     pub fn calibrate_words(&self) -> String {
         match (self.receiver(), self.current()) {
-            (Some(rx), Some(radio)) if !radio.is_sample() => {
+            (Some(rx), Some(radio)) if radio.is_real() => {
                 format!("{}, {} MHz", radio.name(), mhz(rx.received()))
             }
             _ => "Select a receiver of a real radio".into(),
         }
     }
 
-    pub fn calibrate_deed(&self) -> Option<(&'static str, fn(&mut Self))> {
-        let real = self.current().is_some_and(|r| !r.is_sample());
-        real.then_some((CALIBRATE, Self::calibrate_typed as fn(&mut Self)))
+    pub fn calibrate_deed(&self) -> Option<Deed> {
+        let real = self.current().is_some_and(Radio::is_real);
+        real.then_some((CALIBRATE, Self::calibrate_typed as _))
     }
 
     /// A line for each real radio.
     pub fn corrections(&self, cx: &mut Context<Self>) -> Div {
-        let real = self.radios.iter().filter(|r| !r.is_sample());
+        let real = self.radios.iter().filter(|r| r.is_real());
         let lines: Vec<_> = real
             .map(|radio| {
                 let device = radio.device;

@@ -13,6 +13,7 @@ mod file;
 mod history;
 mod pace;
 mod pictures;
+mod play;
 pub mod scan;
 mod transponder;
 
@@ -43,6 +44,7 @@ pub use perfect_sdr_dsp::qo100::{Lock as BeaconLock, Report as TransponderReport
 pub use perfect_sdr_dsp::sstv::{Mode as PictureMode, Picture};
 use perfect_sdr_dsp::{AUDIO_RATE, Complex32, Demodulator, OffsetFilter, Spectrum};
 pub use perfect_sdr_dsp::{Agc, Mode, Notch, Processing, Window};
+pub use perfect_sdr_source::file::{Tape, address as file_address};
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 pub use perfect_sdr_source::rtl_tcp::full_address;
 pub use perfect_sdr_source::rtl_usb as usb;
@@ -50,6 +52,7 @@ use perfect_sdr_source::{Control, SampleStream};
 pub use perfect_sdr_source::{DIRECT_BELOW, Gain, ReceiverInfo};
 pub use pictures::ReceivedPicture;
 use pictures::{Order, Television};
+pub use play::{Band, band_in, has_two_channels, play, seconds_of};
 use transponder::{Lookout, Reception};
 pub use transponder::{Refusal, SendGuard};
 
@@ -279,6 +282,7 @@ struct Shared {
     pictures: Arc<pictures::Shared>,
     transponder: Arc<Mutex<Option<TransponderReport>>>,
     examination: Arc<examine::Shared>,
+    tape: Mutex<Option<Tape>>,
 }
 
 /// Handle to a running engine. Dropping it closes the connection and stops the threads.
@@ -306,6 +310,7 @@ impl Engine {
             unheard: Vec::new(),
             session: None,
             reconnect: Arc::new(AtomicBool::new(true)),
+            fixed: None,
             settle_until: Instant::now(),
             delivery: Delivery::new(),
             fresh_starts: FRESH_STARTS,
@@ -341,7 +346,7 @@ impl Engine {
         )
     }
 
-    /// Connects to `usb`, `usb:SERIAL` or an `rtl_tcp` server and keeps trying until [`Engine::disconnect`].
+    /// Connects to `usb`, `usb:SERIAL`, an `rtl_tcp` server or the `file:PATH` of a recording and keeps trying until [`Engine::disconnect`].
     pub fn connect(&self, address: &str) {
         self.send(Command::Connect(address.to_string()));
     }
@@ -474,6 +479,11 @@ impl Engine {
     /// Why a recording could not be made or ended by itself, once.
     pub fn take_record_error(&self) -> Option<String> {
         lock(&self.shared.record_error).take()
+    }
+
+    /// The controls of the recording this engine plays, once it does.
+    pub fn tape(&self) -> Option<Tape> {
+        lock(&self.shared.tape).clone()
     }
 
     pub fn status(&self) -> Status {
@@ -650,6 +660,8 @@ struct Worker {
     session: Option<Session>,
     /// Whether a lost connection is tried again.
     reconnect: Arc<AtomicBool>,
+    /// Center and sample rate of a recording, which has no others.
+    fixed: Option<(f64, u32)>,
     settle_until: Instant,
     delivery: Delivery,
     /// How often a slow connection may still be replaced.
@@ -739,6 +751,7 @@ impl Worker {
                 self.examiner = None;
                 self.session = None;
                 self.replay = None;
+                *lock(&self.shared.tape) = None;
                 self.set_connection(Connection::Disconnected);
             }
             Command::Frequency(hz) => self.settings.tune(hz),
@@ -833,6 +846,7 @@ impl Worker {
             }
             Command::Shutdown => {}
         }
+        self.stay_in_the_recording();
         if self.settings.center != before.center && self.replay.take().is_some() {
             self.show_past();
         }
@@ -923,9 +937,21 @@ impl Worker {
         }
     }
 
+    /// A recording cannot be tuned, only the receiver inside of its band.
+    fn stay_in_the_recording(&mut self) {
+        if let Some((center, rate)) = self.fixed {
+            let settings = &mut self.settings;
+            (settings.center, settings.sample_rate) = (center, rate);
+            let reach = (rate as f64 * 0.46 - settings.mode.bandwidth() / 2.0).max(0.0);
+            settings.frequency = settings.frequency.clamp(center - reach, center + reach);
+        }
+    }
+
     fn open(&mut self, address: String) {
         // Close the old connection first: the server accepts only one.
         self.session = None;
+        self.fixed = None;
+        *lock(&self.shared.tape) = None;
         self.session = Some(Session::open(address, self.reconnect.clone()));
         self.set_connection(Connection::Connecting);
     }
@@ -1010,6 +1036,20 @@ impl Worker {
     fn event(&mut self, event: Event) {
         match event {
             Event::Connected(info, mut control) => {
+                if let Some((center, rate)) = info.fixed {
+                    if !play::is_possible(rate) {
+                        self.session = None;
+                        let reason = "this sample rate cannot be played".into();
+                        return self.set_connection(Connection::Lost(reason));
+                    }
+                    let before = self.settings.clone();
+                    self.fixed = Some((center, rate));
+                    self.stay_in_the_recording();
+                    self.apply(&before);
+                    self.look_out();
+                    *lock(&self.shared.tape) = control.tape();
+                    lock(&self.shared.status).settings = self.settings.clone();
+                }
                 let _ = control.set_sample_rate(self.settings.sample_rate);
                 let _ = control.set_frequency(self.settings.tuner());
                 let _ = control.set_gain(self.settings.gain);
@@ -1109,12 +1149,15 @@ impl Worker {
         let mut status = lock(&self.shared.status);
         status.level_db = state.level_db;
         status.squelch_open = state.open;
-        status.delivery = delivery.unwrap_or(status.delivery);
+        if self.fixed.is_none() {
+            status.delivery = delivery.unwrap_or(status.delivery);
+        }
         status.dropped = self.session.as_ref().map_or(0, |s| s.dropped.load(Relaxed));
         drop(status);
         self.show_past();
         self.show_files();
-        if let Some(delivery) = delivery {
+        // A recording that is paused is not a slow network.
+        if let Some(delivery) = delivery.filter(|_| self.fixed.is_none()) {
             self.check_delivery(delivery);
         }
     }

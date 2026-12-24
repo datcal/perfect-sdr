@@ -27,6 +27,7 @@ const ICONS: &[(&str, &str)] = &[
     ("rec", "M12 6a6 6 0 1 0 0 12 6 6 0 0 0 0-12z"),
     ("play", "M7 5l12 7-12 7z"),
     ("stop", "M6 6h12v12H6z"),
+    ("pause", "M7 5h3v14H7zM14 5h3v14h-3z"),
     (
         "listen",
         "M4 14v-2a8 8 0 0 1 16 0v2M4 14h3v6H4zM17 14h3v6h-3z",

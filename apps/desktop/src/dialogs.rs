@@ -309,6 +309,11 @@ impl Station {
                 Some(px(600.0)),
                 self.settings(cx).flex_1().min_h_0(),
             ),
+            Dialog::Recordings => (
+                "Recordings",
+                Some(px(520.0)),
+                self.recording_list(cx).flex_1().min_h_0(),
+            ),
             Dialog::Question => ("Please confirm", None, self.question_box(cx).flex_none()),
         };
         let window = column()
@@ -444,6 +449,8 @@ impl Station {
 
         let mut order: Vec<usize> = (0..DEVICES.len())
             .filter(|i| self.samples || DEVICES[*i].sample.is_none())
+            // Recordings have a window of their own.
+            .filter(|i| *i != PLAYED)
             // Of the network radios without an address, only the first is offered.
             .filter(|i| {
                 let empty = |d: usize| self.radio(d).is_none() && self.address(d).is_empty();

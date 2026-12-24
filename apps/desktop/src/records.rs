@@ -297,6 +297,8 @@ impl Records {
 pub enum FileWish {
     Import,
     Export,
+    /// To play it.
+    Recording,
     /// The folder that all devices share.
     SyncFolder,
 }
@@ -670,6 +672,30 @@ impl Station {
                             _ => return,
                         };
                         this.tell(result);
+                        cx.notify();
+                    });
+                })
+                .detach();
+            }
+            FileWish::Recording => {
+                let paths = cx.prompt_for_paths(PathPromptOptions {
+                    files: true,
+                    directories: false,
+                    multiple: false,
+                    prompt: Some("Play".into()),
+                });
+                cx.spawn(async move |this, cx| {
+                    let chosen = paths.await;
+                    let _ = this.update(cx, |this, cx| {
+                        match chosen {
+                            Ok(Ok(Some(paths))) => {
+                                if let Some(path) = paths.first() {
+                                    this.play_chosen(path);
+                                }
+                            }
+                            Ok(Err(e)) => this.say(format!("No window to choose a file: {e}")),
+                            _ => return,
+                        }
                         cx.notify();
                     });
                 })

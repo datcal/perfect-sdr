@@ -31,6 +31,7 @@ use crate::keep::Defaults;
 use crate::mcp;
 use crate::measure::Measuring;
 use crate::orbit::{SATELLITES, Sky};
+use crate::playback::Player;
 use crate::propagation::Propagation;
 use crate::qo100::{self, Transponder};
 use crate::records::{Ask, Contact, FileWish, Memory, Records};
@@ -161,7 +162,10 @@ pub const ADDRESSES: [&str; config::RADIOS] = ["Address", "Address 2", "Address 
 /// The first of the sample radios in [`DEVICES`].
 const SAMPLES: usize = ADDRESSES.len();
 
-pub const DEVICES: [Device; SAMPLES + 4] = [
+/// The recording of a band that is played, in [`DEVICES`].
+pub const PLAYED: usize = SAMPLES + 4;
+
+pub const DEVICES: [Device; PLAYED + 1] = [
     network("Network radio"),
     network("Network radio 2"),
     network("Network radio 3"),
@@ -193,6 +197,13 @@ pub const DEVICES: [Device; SAMPLES + 4] = [
         can: "Receive, transmit",
         sample: Some(436.795e6),
         span: 480e3,
+    },
+    Device {
+        name: "Recording",
+        range: "The recorded band",
+        can: "Receive",
+        sample: None,
+        span: 2.4e6,
     },
 ];
 
@@ -270,6 +281,11 @@ impl Radio {
         }
     }
 
+    /// Whether it is no radio but plays the recording of a band.
+    pub fn is_recording(&self) -> bool {
+        self.device == PLAYED
+    }
+
     pub fn is_sample(&self) -> bool {
         matches!(self.source, Source::Sample { .. })
     }
@@ -332,6 +348,9 @@ impl Radio {
             _ if self.searching => "Scanning, without sound".into(),
             Source::Sample { .. } => "2.4 MS/s, sample signals".into(),
             Source::Live { status, .. } => match &status.connection {
+                Connection::Connected if self.is_recording() => {
+                    self.tape_words().unwrap_or_default()
+                }
                 Connection::Connected if status.delivery < 0.9 => {
                     format!(
                         "Network too slow, {:.0} % of the signal arrives",
@@ -455,6 +474,8 @@ pub enum Slider {
     Threshold,
     /// Of everything that is played, on top of the volume of each receiver.
     Main,
+    /// In the recording that is played.
+    Position,
 }
 
 /// The tabs at the top. Each one is a whole screen for one job; the radios keep running when it changes.
@@ -505,6 +526,8 @@ pub enum Layout {
 pub enum Dialog {
     Radios,
     Settings,
+    /// What can be played.
+    Recordings,
     /// Asks before something is deleted, see [`Station::question`].
     Question,
 }
@@ -575,8 +598,7 @@ pub const ON: [&str; 29] = [
 ];
 
 /// Switches that do nothing yet but look as if they did.
-const EMPTY: [&str; 5] = [
-    "Repeat",
+const EMPTY: [&str; 4] = [
     "Follow send",
     "Automatic",
     "List of CubeSats",
@@ -631,6 +653,7 @@ pub struct Station {
     pub audio_error: Option<String>,
     /// What the output was asked for and how it stands, see `sound.rs`.
     pub output: Output,
+    pub player: Player,
     /// Sound switched off for the whole program by `--mute`.
     pub silent: bool,
 
@@ -850,6 +873,7 @@ impl Station {
             audio: None,
             audio_error: None,
             output: Output::default(),
+            player: Player::default(),
             silent: start.mute,
             screen: Screen::Receive,
             tabs: HashMap::new(),
@@ -1053,6 +1077,7 @@ impl Station {
         }
         self.follow_past();
         self.follow_sound();
+        self.follow_player();
         for index in 0..self.radios.len() {
             // Another receiver is heard now, or none.
             if self.left(self.radios[index].device).is_none() {
@@ -1678,7 +1703,8 @@ impl Station {
             volume: r.volume,
             squelch: r.squelch,
             output: r.output,
-            muted: r.muted,
+            // What a recording mutes comes back when it ends, also by closing the app.
+            muted: r.muted && !self.player.has_silenced(r.id),
             waiting: r.waiting,
             selected: i == self.selected_on(Screen::Receive),
             marks: self.marks_to_keep(r),
@@ -1751,9 +1777,12 @@ impl Station {
 
     /// Address of a real radio, empty for the others.
     pub fn address(&self, device: usize) -> &str {
-        ADDRESSES
-            .get(device)
-            .map_or("", |name| self.text(name).trim())
+        match device {
+            PLAYED => &self.player.address,
+            _ => ADDRESSES
+                .get(device)
+                .map_or("", |name| self.text(name).trim()),
+        }
     }
 
     pub fn radio(&self, device: usize) -> Option<&Radio> {
@@ -1883,7 +1912,7 @@ impl Station {
                     self.edit(ADDRESSES[device]);
                     return;
                 }
-                let c = &self.config.radios[device];
+                let c = self.config.radios.get(device).unwrap_or(&self.player.start);
                 let mode = Mode::from_engine(c.mode);
                 let settings = Settings {
                     sample_rate: 2_400_000,
@@ -1933,7 +1962,7 @@ impl Station {
             worked: false,
             gain: match DEVICES[device].sample {
                 Some(_) => 58.0,
-                None => self.config.radios[device].gain,
+                None => self.config.radios.get(device).map_or(0.0, |r| r.gain),
             },
             scope: Rc::new(RefCell::new(scope)),
         });
@@ -2295,6 +2324,7 @@ impl Station {
             Slider::RowVolume(index) => self.receivers.get(index).map_or(0.0, |r| r.volume),
             Slider::Squelch => self.receiver().map_or(0.0, |r| r.squelch),
             Slider::Gain => self.current().map_or(0.0, |r| r.gain),
+            Slider::Position => self.played_part(),
             _ => self.values.get(&slider).copied().unwrap_or(0.0),
         }
     }
@@ -2328,6 +2358,7 @@ impl Station {
                     radio.gain = value;
                 }
             }
+            Slider::Position => self.play_from_part(value),
             _ => {
                 self.values.insert(slider, value);
             }
@@ -2345,7 +2376,15 @@ impl Station {
         let place = self.places.borrow().get(&Place::Slider(slider)).copied();
         if let Some(place) = place.filter(|p| p.size.width > px(0.0)) {
             let part = ((position.x - place.origin.x) / place.size.width).clamp(0.0, 1.0);
-            self.set_value(slider, (part * 100.0).round());
+            let percent = part * 100.0;
+            self.set_value(
+                slider,
+                match slider {
+                    // A percent of an hour is too much.
+                    Slider::Position => percent,
+                    _ => percent.round(),
+                },
+            );
         }
     }
 
@@ -2490,6 +2529,11 @@ impl Station {
         };
         let center = center.max(radio.span / 2.0);
         radio.center = center;
+        if radio.is_recording() {
+            // It has no other band to show.
+            radio.fit();
+            return;
+        }
         let (rate, span) = (radio.rate(), radio.span);
         let Source::Live { engine, status, .. } = &radio.source else {
             return;

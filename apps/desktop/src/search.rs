@@ -619,7 +619,7 @@ impl Station {
             false => self.at(At::Main, |s| (function.run)(s)),
         }
         // These lie above every screen.
-        if let Some(Dialog::Radios | Dialog::Settings) = self.dialog
+        if let Some(Dialog::Radios | Dialog::Settings | Dialog::Recordings) = self.dialog
             && self.screen != before
         {
             self.screen = before;

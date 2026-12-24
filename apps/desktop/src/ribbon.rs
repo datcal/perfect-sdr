@@ -803,10 +803,18 @@ impl Station {
                 self.pictures(
                     "Play back",
                     vec![
-                        ("Open", "folder", "Open", Nothing),
-                        ("Back 10 s", "back", "Back 10 s", Nothing),
-                        ("Play", "play", "Play", Nothing),
-                        ("Forward 10 s", "fwd", "Forward 10 s", Nothing),
+                        ("Open", "folder", "Open", Do(Self::show_recordings)),
+                        ("Back 10 s", "back", "Back 10 s", Do(Self::play_back)),
+                        match self.is_playing() {
+                            true => ("Pause", "pause", "Play", Do(Self::toggle_playing)),
+                            false => ("Play", "play", "Play", Do(Self::toggle_playing)),
+                        },
+                        (
+                            "Forward 10 s",
+                            "fwd",
+                            "Forward 10 s",
+                            Do(Self::play_forward),
+                        ),
                         ("Repeat", "loop", "Repeat", Switch("Repeat")),
                     ],
                     cx,

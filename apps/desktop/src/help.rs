@@ -826,9 +826,16 @@ const TEXTS: &[(&str, &str)] = &[
         "Play back",
         "Plays recordings of the raw signal, as if they were live.",
     ),
-    ("Open", "Opens a recording."),
+    (
+        "Open",
+        "Lists your recordings and plays them. A recording of the spectrum becomes a radio, whose receiver you can tune inside the recorded band.",
+    ),
+    (
+        "Recordings",
+        "Plays what you recorded. Sound goes to the speakers. A recording of the spectrum becomes a radio, whose receiver you can tune inside the recorded band. Your other receivers are muted until you close it.",
+    ),
     ("Back 10 s", "Jumps back ten seconds."),
-    ("Play", "Starts playing the recording."),
+    ("Play", "Plays the open recording or pauses it."),
     ("Forward 10 s", "Jumps ahead ten seconds."),
     ("Repeat", "Starts the recording again when it ends."),
     ("By itself", "Recordings that start without you."),

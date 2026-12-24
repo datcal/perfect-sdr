@@ -794,6 +794,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "claxon"
+version = "0.4.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4bfbf56724aa9eca8afa4fcfadeb479e722935bb2a0900c2d37e0cc477af0688"
+
+[[package]]
 name = "cmov"
 version = "0.5.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4036,6 +4042,7 @@ dependencies = [
 name = "perfect-sdr-engine"
 version = "0.0.0"
 dependencies = [
+ "claxon",
  "cpal",
  "num-complex",
  "perfect-sdr-dsp",
