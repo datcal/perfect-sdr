@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.6.0](https://github.com/datcal/perfect-sdr/compare/v0.5.0...v0.6.0) (2026-12-24)
+
+
+### Features
+
+* keep the logbook, memories and settings in sync between devices ([332d5a3](https://github.com/datcal/perfect-sdr/commit/332d5a3a12052d17ef7865d4430fb0164e0ccd64))
+
+
+### Bug Fixes
+
+* build again after the release of 0.5.0 ([d53fe08](https://github.com/datcal/perfect-sdr/commit/d53fe08398aec5fcb87c0aefd66cff534985ae87))
+* build again after the release of 0.5.0 ([61546e8](https://github.com/datcal/perfect-sdr/commit/61546e82f6af6f4f2d8f5b5db1b2366f466fcc61))
+* **desktop:** move the radio when MCP asks for another part of the band ([9a22ca6](https://github.com/datcal/perfect-sdr/commit/9a22ca68b74d31212666abaa0ada3280b5670670))
+* **dsp:** limit loud signals with AGC off ([d305360](https://github.com/datcal/perfect-sdr/commit/d305360209a67886f07eb375c00e1d0e0b88f285))
+* **engine:** go back to a higher sample rate when the network recovers ([110b902](https://github.com/datcal/perfect-sdr/commit/110b9027141311a4d47de38367e5c8e69b09f8fe))
+* limit loud sound without AGC, raise the sample rate again, move the band through MCP ([a4663af](https://github.com/datcal/perfect-sdr/commit/a4663af845b8896ff3f128fb4fa03470bace9fb6))
+
 ## [0.5.0](https://github.com/datcal/perfect-sdr/compare/v0.4.0...v0.5.0) (2026-12-24)
 
 
