@@ -9,6 +9,7 @@
 
 mod audio;
 mod file;
+mod pace;
 mod pictures;
 
 use std::collections::VecDeque;
@@ -25,6 +26,7 @@ use std::time::{Duration, Instant, SystemTime};
 pub use audio::{AudioOutput, AudioReceiver, Ear, Playback, Recording, Side};
 use file::Recorder;
 pub use file::{Format, Recorded};
+use pace::Pace;
 pub use perfect_sdr_dsp::sstv::{Mode as PictureMode, Picture};
 use perfect_sdr_dsp::{AUDIO_RATE, Complex32, Demodulator, Spectrum};
 pub use perfect_sdr_dsp::{Agc, Mode, Notch, Processing, Window};
@@ -162,9 +164,6 @@ pub struct SpectrumFrame {
     pub levels: Vec<f32>,
 }
 
-/// Seconds with missing samples, more than good ones, after which a lower sample rate is tried.
-const SHORT_SECONDS: u32 = 3;
-
 /// Compares the samples that arrive with the sample rate.
 struct Delivery {
     since: Instant,
@@ -246,7 +245,7 @@ impl Engine {
             delivery: Delivery::new(),
             fresh_starts: FRESH_STARTS,
             wanted: (0, false),
-            short: 0,
+            pace: Pace::new(),
             sound_file: None,
             signal_file: None,
             signal_folder: None,
@@ -505,8 +504,7 @@ struct Worker {
     fresh_starts: u32,
     /// Chosen sample rate, and whether it may be lowered.
     wanted: (u32, bool),
-    /// Counts seconds in which samples were missing.
-    short: u32,
+    pace: Pace,
     sound_file: Option<Recorder>,
     signal_file: Option<Recorder>,
     /// Where the raw signal is recorded, also between two files.
@@ -556,6 +554,7 @@ impl Worker {
         match command {
             Command::Connect(address) => {
                 self.fresh_starts = FRESH_STARTS;
+                self.pace = Pace::new();
                 if self.wanted.0 != 0 {
                     self.settings.sample_rate = self.wanted.0;
                     self.settings.tune(self.settings.frequency);
@@ -581,7 +580,7 @@ impl Worker {
             Command::SampleRate(rate, adapt) => {
                 if SAMPLE_RATES.contains(&rate) && self.wanted != (rate, adapt) {
                     self.wanted = (rate, adapt);
-                    self.short = 0;
+                    self.pace = Pace::new();
                     self.settings.sample_rate = rate;
                     self.settings.tune(self.settings.frequency);
                 }
@@ -647,27 +646,24 @@ impl Worker {
     fn check_delivery(&mut self, delivery: f32) {
         if delivery >= SLOW {
             self.fresh_starts = FRESH_STARTS;
-        } else if self.fresh_starts > 0
+        } else if !self.pace.is_trying()
+            && self.fresh_starts > 0
             && let Some(address) = self.session.as_ref().map(|s| s.address.clone())
         {
             self.fresh_starts -= 1;
             self.open(address);
             return;
         }
-        // One bad second can be made up for in the next one.
-        self.short = if delivery < 0.93 {
-            self.short + 1
-        } else {
-            self.short.saturating_sub(1)
-        };
-        let lower = SAMPLE_RATES
-            .into_iter()
-            .rfind(|r| *r < self.settings.sample_rate);
-        if self.short >= SHORT_SECONDS
-            && self.wanted.1
-            && let Some(rate) = lower
-        {
-            self.short = 0;
+        let (highest, adapt) = self.wanted;
+        if !adapt {
+            return;
+        }
+        // A change of the rate leaves a gap, which would spoil a recording or a picture.
+        let hold = self.sound_file.is_some()
+            || self.signal_folder.is_some()
+            || self.shared.pictures.now().is_some();
+        let rate = self.settings.sample_rate;
+        if let Some(rate) = self.pace.second(delivery, rate, highest, hold) {
             self.fresh_starts = FRESH_STARTS;
             let before = self.settings.clone();
             self.settings.sample_rate = rate;
