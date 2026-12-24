@@ -201,7 +201,7 @@ const TEXTS: &[(&str, &str)] = &[
     ),
     (
         "AGC",
-        "How quickly weak signals get louder after a strong one, for AM, USB, LSB and CW. Fast suits Morse, slow suits voice. Off keeps a fixed gain. FM is always equally loud.",
+        "How quickly weak signals get louder after a strong one, for AM, USB, LSB and CW. Fast suits Morse, slow suits voice. Off keeps a fixed gain, except for signals that would be too loud. FM is always equally loud.",
     ),
     (
         "Reduction",

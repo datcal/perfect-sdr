@@ -9,7 +9,7 @@ use crate::AUDIO_RATE;
 /// How quickly the gain rises again after a strong signal. It always falls at once.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Agc {
-    /// A fixed gain of 40 dB.
+    /// A fixed gain of 40 dB, but strong signals do not get louder than with the others.
     Off,
     Fast,
     #[default]
@@ -66,6 +66,10 @@ impl GainControl {
         let rate = AUDIO_RATE as f32;
         let wait = (wait * rate) as u32;
         let fall = (-1.0 / (rise * rate)).exp();
+        let most = match self.speed {
+            Agc::Off => FIXED_GAIN,
+            _ => MOST_GAIN,
+        };
         self.gains.clear();
         for strength in strength {
             if strength > self.level {
@@ -76,10 +80,7 @@ impl GainControl {
             } else {
                 self.level *= fall;
             }
-            self.gains.push(match self.speed {
-                Agc::Off => FIXED_GAIN,
-                _ => (TARGET / self.level.max(TARGET / MOST_GAIN)).min(MOST_GAIN),
-            });
+            self.gains.push(TARGET / self.level.max(TARGET / most));
         }
     }
 

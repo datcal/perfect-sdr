@@ -149,7 +149,8 @@ copy, and nothing is lost without a connection. What is copied and how: [docs/sy
 - **Modes**: WFM, NFM, AM, USB, LSB and CW. For USB and LSB the frequency is that of the suppressed carrier. In CW a signal on the
   frequency is heard as a tone of 700 Hz. Steps of 0.1 and 1 kHz in the ribbon help to tune them.
 - **Filter**: drag the slider, or the edges of the channel in the spectrum.
-- **AGC**: makes weak and strong signals equally loud in AM, SSB and CW. Off is a fixed gain of 40 dB.
+- **AGC**: makes weak and strong signals equally loud in AM, SSB and CW. Off is a fixed gain of 40 dB, limited so that strong signals do
+  not get louder than with the others.
 - **Noise reduction** lowers steady hiss, the **noise blanker** cuts out clicks, and the **notch** removes whistles: up to four steady
   ones by itself, or the tone chosen with its slider. They apply to all radios.
 - **Recording**: Audio records the sound of the selected radio as FLAC or WAV, no matter how loud it is played. Spectrum records
@@ -227,7 +228,8 @@ There is no password: any program on this computer can connect while it is on, b
 | `apps/desktop` | The desktop app: the GPUI interface and the settings file |
 | `apps/ios` | The iPad and iPhone app, not started yet |
 
-The radio receives 2.4 MHz at once if the network carries it (about 5 MB/s), else 1.92 or 0.96 MHz. Bandwidth in the ribbon
+The radio receives 2.4 MHz at once if the network carries it (about 5 MB/s), else 1.92 or 0.96 MHz. When the connection was
+good for half a minute it tries more again, and less often each time that fails. Bandwidth in the ribbon
 sets a fixed width.
 
 One `Engine` is one radio. Several can run at the same time, each with its own receiver, and one `AudioOutput` plays them
