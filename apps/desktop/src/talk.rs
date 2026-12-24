@@ -5,8 +5,8 @@
 
 use gpui::{
     AnyElement, Context, CursorStyle, Div, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels,
-    Point, ScrollEvent, SharedString, Stateful, TextAlign, canvas, div, prelude::*, px, relative,
-    rgb,
+    Point, ScrollEvent, ScrollSource, SharedString, Stateful, TextAlign, canvas, div, prelude::*,
+    px, relative, rgb,
 };
 
 use crate::borders::{Border, Part};
@@ -207,6 +207,10 @@ impl Station {
                     }
                 })
                 .on_scroll(cx.listener(move |this, event: &ScrollEvent, _, cx| {
+                    // A finger taps to tune. Sliding over the picture must not change the frequency.
+                    if event.source == ScrollSource::Touch {
+                        return;
+                    }
                     let steps = this.scroll_steps(&event.delta);
                     if steps != 0.0 {
                         this.at(here, |s| s.nudge(steps));

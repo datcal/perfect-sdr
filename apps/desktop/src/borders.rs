@@ -228,7 +228,11 @@ impl Station {
                     }
                     cx.notify();
                 }),
-            );
+            )
+            .child(Self::finger(cx, move |s, position| {
+                s.take_border(border, position);
+                true
+            }));
         div()
             .id(SharedString::from(format!("border {border:?}")))
             .relative()

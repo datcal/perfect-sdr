@@ -9,7 +9,8 @@ A software-defined radio application for ham radio operators, written in Rust wi
 waterfall, plays FM, AM, SSB and Morse code (CW), and records the sound and the raw signal. It can go back a minute and play a signal you missed. It shows where satellites are and
 when they pass, and follows their Doppler shift. It receives SSTV pictures and saves them. It keeps a logbook with QSL cards,
 memories and your settings. The Transmit screen can be opened, but only shows a preview so far, and says so. Nothing is
-transmitted: there is no code for it. Developed on Linux; iPad and iPhone are next.
+transmitted: there is no code for it. Developed on Linux. It also runs on an iPad if you build it
+yourself; the iPhone is next.
 
 ![The Receive screen with two radios, each with its spectrum and waterfall](docs/receive.png)
 
@@ -62,6 +63,16 @@ For a radio in your network, macOS also asks whether the app may find devices on
 
 Unpack it and start `perfect-sdr.exe`. It was not tried with a radio yet. Windows warns about it, because it is not signed.
 A stick on USB needs the WinUSB driver, for example from [Zadig](https://zadig.akeo.ie).
+
+### iPad
+
+There is no download for the iPad yet. With a Mac, Xcode and [Rust](https://rustup.rs) you can build the app and install it on
+your own iPad with iPadOS 17 or newer. The first lines of [packaging/ipad.sh](packaging/ipad.sh) say how. With a free Apple
+account the app runs for 7 days, then it has to be installed again.
+
+Swipe over the waterfall to move along the band, zoom with two fingers, tap a signal to listen to it, and rest the finger for
+the menu. Recordings and pictures are in the Files app, under On My iPad, Perfect SDR. The radio has to be in the network: on
+USB is not possible, and neither are parts in windows of their own. It was tried on one iPad, an iPad Pro 12.9 of 2020.
 
 ### Updates
 
@@ -347,8 +358,7 @@ There is no password: any program on this computer can connect while it is on, b
 | `crates/rig` | Frequency and mode of a transceiver, through rigctld or the network port of an Icom. Cannot transmit |
 | `crates/logbook` | Contacts, how they are kept on the disk, and ADIF files |
 | `crates/sync` | Copies those files between devices: a shared folder, WebDAV, Google Drive |
-| `apps/desktop` | The desktop app: the GPUI interface and the settings file |
-| `apps/ios` | The iPad and iPhone app, not started yet |
+| `apps/desktop` | The app for computers and the iPad: the GPUI interface and the settings file |
 
 The radio receives 2.4 MHz at once if the network carries it (about 5 MB/s), else 1.92 or 0.96 MHz. When the connection was
 good for half a minute it tries more again, and less often each time that fails. Bandwidth in the ribbon

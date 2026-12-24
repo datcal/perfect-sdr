@@ -11,6 +11,7 @@ use gpui::{
 
 use crate::borders::{Border, Part};
 use crate::choice::At;
+use crate::files;
 use crate::sample;
 use crate::scope::Look;
 use crate::station::*;
@@ -20,9 +21,10 @@ use crate::windows::{Module, screen_key};
 
 fn khz(hz: f64) -> String {
     if hz >= 1e6 {
-        format!("{} MHz", hz / 1e6)
+        // Three digits at most, and none that says nothing.
+        format!("{} MHz", (hz / 1e3).round() / 1e3)
     } else {
-        format!("{} kHz", hz / 1e3)
+        format!("{} kHz", (hz / 1e3).round())
     }
 }
 
@@ -39,12 +41,22 @@ impl Render for Station {
 impl Station {
     fn main_window(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Stateful<Div> {
         let size = window.viewport_size();
+        let mut insets = window.insets().safe_area;
+        // The mark at the bottom of an iPad would cover the messages in the status bar.
+        let mark = insets.bottom.min(px(12.0));
+        let keyboard = window.insets().ime.bottom;
+        // Behind what covers the screen nothing has to move.
+        let covered = self.dialog.is_some() || self.search.is_open();
+        insets.bottom = if covered { mark } else { keyboard.max(mark) };
         let wood = if theme().frame == Frame::Wood {
             RAIL * 2.0
         } else {
             0.0
         };
-        self.window = (f32::from(size.width) - wood, f32::from(size.height));
+        self.window = (
+            f32::from(size.width) - wood,
+            f32::from(size.height - insets.top - insets.bottom),
+        );
         self.take_picture(None);
         self.note_main_window(window, cx);
         let menus = self.front.is_none();
@@ -81,6 +93,10 @@ impl Station {
             .text_size(px(theme().size))
             .line_height(px(18.0))
             .children(grain())
+            .child(self.touches(cx))
+            // The clock and the battery of an iPad lie over the window, and so does its keyboard.
+            .pt(insets.top)
+            .pb(insets.bottom)
             .child(self.top_bar(cx))
             .child(self.ribbon_tabs(cx))
             .child(self.ribbon(cx))
@@ -100,7 +116,10 @@ impl Station {
                     .filter(|_| menus)
                     .map(|menu| self.context_menu(menu, window, cx)),
             )
-            .children(self.dialog.map(|dialog| self.dialog_window(dialog, cx)))
+            .children(
+                self.dialog
+                    .map(|dialog| self.dialog_window(dialog, cx).pb(keyboard)),
+            )
             .children(
                 self.hint
                     .filter(|_| menus)
@@ -260,6 +279,10 @@ impl Station {
                     cx.notify();
                 }),
             )
+            .child(Self::finger(cx, move |s, position| {
+                s.grab(slider, position);
+                true
+            }))
     }
 
     /// One line of controls: name, slider, value.
@@ -590,7 +613,17 @@ impl Station {
                     window.refresh();
                 }
             })
+            .child(Self::finger(cx, move |s, position| {
+                s.touch_scope(device, position)
+            }))
+            .child(Self::long_press(cx, move |s, position| {
+                s.open_menu(device, position)
+            }))
             .on_scroll(cx.listener(move |this, event: &ScrollEvent, _, cx| {
+                if this.swipe(device, event) {
+                    cx.notify();
+                    return;
+                }
                 let steps = this.scroll_steps(&event.delta);
                 if this.wheel_rewinds(device, event.position, event.modifiers.shift) {
                     if steps != 0.0 {
@@ -882,6 +915,10 @@ impl Station {
                     cx.notify();
                 }),
             )
+            .child(Self::finger(cx, move |s, position| {
+                s.grab_navigator(device, position);
+                true
+            }))
     }
 
     // Table of receivers
@@ -1054,7 +1091,7 @@ impl Station {
             .children(
                 self.notice
                     .as_ref()
-                    .map(|n| div().text_color(rgb(hue().text)).child(n.0.clone())),
+                    .map(|n| div().text_color(rgb(hue().text)).child(files::short(&n.0))),
             )
             .child(div().flex_1())
             .child(format!(

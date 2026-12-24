@@ -45,7 +45,6 @@ pub use perfect_sdr_dsp::sstv::{Mode as PictureMode, Picture};
 use perfect_sdr_dsp::{AUDIO_RATE, Complex32, Demodulator, OffsetFilter, Spectrum};
 pub use perfect_sdr_dsp::{Agc, Mode, Notch, Processing, Window};
 pub use perfect_sdr_source::file::{Tape, address as file_address};
-#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 pub use perfect_sdr_source::rtl_tcp::full_address;
 pub use perfect_sdr_source::rtl_usb as usb;
 use perfect_sdr_source::{Control, SampleStream};

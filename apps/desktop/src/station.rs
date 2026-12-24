@@ -709,6 +709,9 @@ pub struct Station {
     pub question: Option<Ask>,
     /// A window to choose a file is to be opened.
     pub file_wish: Option<FileWish>,
+    /// What the open window for files is for, and what to say when it worked.
+    #[cfg(target_os = "ios")]
+    pub choosing: Option<(FileWish, String)>,
     /// The controls as they were before the settings were read.
     pub defaults: Defaults,
     /// Frequencies tuned before, the newest first.
@@ -731,6 +734,12 @@ pub struct Station {
     /// Where things are on the screen, noted while drawing.
     pub places: Rc<RefCell<HashMap<Place, Bounds<Pixels>>>>,
     dragging: Option<Drag>,
+    /// The radio whose band a finger moves, and the center it has reached.
+    pub swiped: Option<(usize, f64)>,
+    /// Two fingers zoom, so that the first of them does not also move the band.
+    pub pinched: bool,
+    /// A text was just chosen, so the keyboard on the screen has to come.
+    pub wants_keyboard: bool,
     pub measuring: Measuring,
     /// Size of the window, of the main one unless another is being drawn.
     pub window: (f32, f32),
@@ -948,6 +957,8 @@ impl Station {
             memory: None,
             question: None,
             file_wish: None,
+            #[cfg(target_os = "ios")]
+            choosing: None,
             defaults: Defaults::default(),
             history: Vec::new(),
             sky: Sky::new(),
@@ -962,6 +973,9 @@ impl Station {
             places: Rc::default(),
             measuring: Measuring::default(),
             dragging: None,
+            swiped: None,
+            pinched: false,
+            wants_keyboard: false,
             window: (1440.0, 900.0),
             windows: HashMap::new(),
             again: HashSet::new(),
@@ -1041,9 +1055,29 @@ impl Station {
         station
     }
 
+    /// Zooming with two fingers and chosen files.
+    #[cfg(target_os = "ios")]
+    fn follow_ipad(&mut self, cx: &mut Context<Self>) {
+        if self.ticks == 1
+            && !self.text("Sync folder").is_empty()
+            && let Some(folder) = crate::ios::chosen_folder()
+        {
+            self.use_sync_folder(&folder);
+        }
+        for event in crate::ios::events() {
+            match event {
+                crate::ios::Event::Pinch(place, factor) => self.pinch(place, factor),
+                crate::ios::Event::Chosen(path) => self.chosen(path),
+            }
+            cx.notify();
+        }
+    }
+
     /// Fetches what is new; runs about 40 times a second.
     fn refresh(&mut self, cx: &mut Context<Self>) {
         self.ticks += 1;
+        #[cfg(target_os = "ios")]
+        self.follow_ipad(cx);
         for radio in &mut self.radios {
             radio.follow();
             let mut scope = radio.scope.borrow_mut();
@@ -1107,7 +1141,7 @@ impl Station {
         }
         if std::mem::take(&mut self.open_themes) {
             match themes::prepare_folder() {
-                Ok(folder) => cx.open_with_system(&folder),
+                Ok(folder) => files::show(&folder, cx),
                 Err(e) => self.notice = Some((e, self.ticks)),
             }
         }
@@ -1127,7 +1161,7 @@ impl Station {
                 _ => self.recordings_folder(),
             };
             match std::fs::create_dir_all(&folder) {
-                Ok(()) => cx.open_with_system(&folder),
+                Ok(()) => files::show(&folder, cx),
                 Err(e) => self.notice = Some((format!("{}: {e}", folder.display()), self.ticks)),
             }
         }
@@ -1746,6 +1780,10 @@ impl Station {
 
     pub fn text(&self, name: &str) -> &str {
         self.texts.get(name).map_or("", String::as_str)
+    }
+
+    pub fn is_dragging(&self) -> bool {
+        self.dragging.is_some()
     }
 
     /// Whether something is being typed or dragged.
@@ -2405,6 +2443,11 @@ impl Station {
 
     /// Whether the position is on an edge of the selected channel.
     pub fn on_edge(&self, device: usize, position: Point<Pixels>) -> bool {
+        self.is_near_edge(device, position, 5.0)
+    }
+
+    /// The same with another distance, in pixels.
+    pub fn is_near_edge(&self, device: usize, position: Point<Pixels>, reach: f64) -> bool {
         let (Some(rx), Some(radio)) = (
             self.receiver().filter(|r| r.device == device),
             self.radio(device),
@@ -2415,7 +2458,7 @@ impl Station {
         let Some((hz, true)) = scope.frequency_at(position, radio.center, radio.span) else {
             return false;
         };
-        let reach = radio.span / f32::from(scope.bounds.size.width).max(1.0) as f64 * 5.0;
+        let reach = radio.span / f32::from(scope.bounds.size.width).max(1.0) as f64 * reach;
         let edges = rx.edges();
         [edges.0, edges.1]
             .iter()
@@ -2653,39 +2696,46 @@ impl Station {
     }
 
     pub fn moved(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>) {
-        let Some(drag) = self.dragging else { return };
+        if self.dragging.is_none() {
+            return;
+        }
         if event.pressed_button != Some(MouseButton::Left) {
             self.released();
             return;
         }
+        self.drag_to(event.position);
+        cx.notify();
+    }
+
+    /// What is held follows the mouse or the finger.
+    pub fn drag_to(&mut self, position: Point<Pixels>) {
+        let Some(drag) = self.dragging else { return };
         match drag {
-            Drag::Slider(slider) => self.slide(slider, event.position),
-            Drag::Box => self.pull_box(event.position),
+            Drag::Slider(slider) => self.slide(slider, position),
+            Drag::Box => self.pull_box(position),
             Drag::Level(_, from, floor) => {
-                let moved = f32::from(event.position.y - from);
+                let moved = f32::from(position.y - from);
                 self.set_value(
                     Slider::Floor,
                     (floor + moved * 0.55).round().clamp(0.0, 100.0),
                 );
             }
-            Drag::Navigator(device, beside) => self.move_center(device, event.position, beside),
-            Drag::Time(device, from, time) => self.drag_time(device, time, event.position.y - from),
-            Drag::Border(pull) => self.move_border(pull, event.position),
+            Drag::Navigator(device, beside) => self.move_center(device, position, beside),
+            Drag::Time(device, from, time) => self.drag_time(device, time, position.y - from),
+            Drag::Border(pull) => self.move_border(pull, position),
             Drag::Axis(device) => {
                 let bounds = self.radio(device).map(|r| r.scope.borrow().bounds);
                 if let Some(bounds) = bounds.filter(|b| b.size.height > px(0.0)) {
-                    let part = (event.position.y - bounds.origin.y) / bounds.size.height;
+                    let part = (position.y - bounds.origin.y) / bounds.size.height;
                     self.config
                         .sizes
                         .insert("spectrum".into(), part.clamp(0.12, 0.85));
                 }
             }
             Drag::Edge(device) => {
-                let hz = self.radio(device).and_then(|r| {
-                    r.scope
-                        .borrow()
-                        .frequency_at(event.position, r.center, r.span)
-                });
+                let hz = self
+                    .radio(device)
+                    .and_then(|r| r.scope.borrow().frequency_at(position, r.center, r.span));
                 if let (Some((hz, _)), Some(rx)) = (hz, self.receiver_mut()) {
                     let one_sided = matches!(rx.mode, Mode::Usb | Mode::Lsb);
                     let width =
@@ -2698,7 +2748,6 @@ impl Station {
                 self.sync();
             }
         }
-        cx.notify();
     }
 
     pub fn released(&mut self) {
@@ -2736,6 +2785,7 @@ impl Station {
 
     pub fn edit(&mut self, field: &'static str) {
         self.editing = Some(field);
+        self.wants_keyboard = true;
     }
 
     fn edit_key(&mut self, field: &'static str, event: &KeyDownEvent, cx: &mut Context<Self>) {

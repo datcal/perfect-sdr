@@ -10,7 +10,7 @@ on a Mac and `%APPDATA%\perfect-sdr` on Windows.
 | `memories/DEVICE.jsonl` | Memories that were written on this device |
 | `settings/DEVICE.jsonl` | Settings for all devices that were changed on this device, only with sync |
 | `accounts.json` | Passwords for sync and the transceiver, and access for sync. Never copied |
-| `themes/` | Your own themes |
+| `themes/` | Your own themes. On an iPad they are in the Files app, under On My iPad, Perfect SDR, Perfect SDR, Themes |
 
 `DEVICE` is a random name that a computer gets at its first start. It is the line `device` in `desktop.conf`.
 

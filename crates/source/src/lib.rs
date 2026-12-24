@@ -9,6 +9,9 @@ pub mod file;
 pub mod rtl_tcp;
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 pub mod rtl_usb;
+#[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
+#[path = "no_usb.rs"]
+pub mod rtl_usb;
 
 use std::io;
 
@@ -19,7 +22,6 @@ pub fn connect(address: &str) -> io::Result<Receiver> {
     if file::is_address(address) {
         return file::connect(address);
     }
-    #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
     if rtl_usb::is_address(address) {
         return rtl_usb::connect(address);
     }

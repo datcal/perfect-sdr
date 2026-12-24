@@ -13,8 +13,8 @@ use std::time::{Duration, Instant};
 
 use gpui::{
     Bounds, Context, CursorStyle, Div, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
-    Pixels, Point, ScrollEvent, SharedString, Stateful, canvas, div, fill, point, prelude::*, px,
-    rgb, size,
+    Pixels, Point, ScrollEvent, ScrollSource, SharedString, Stateful, TouchPhase, canvas, div,
+    fill, point, prelude::*, px, rgb, size,
 };
 use perfect_sdr_engine::scan::{Hit, Order, Plan, Rules, Scanner, Stop};
 use perfect_sdr_engine::{Connection, SpectrumFrame};
@@ -353,6 +353,15 @@ impl Scan {
     }
 
     /// Makes the part around a frequency wider or narrower.
+    /// Two fingers on the panorama. What is between them stays there.
+    pub fn pinch(&mut self, place: Point<Pixels>, factor: f64) {
+        let (center, span) = self.view;
+        let at = self.scope.borrow().frequency_at(place, center, span);
+        if let Some((hz, _)) = at {
+            self.zoom(1.0 / factor, Some(hz));
+        }
+    }
+
     fn zoom(&mut self, factor: f64, around: Option<f64>) {
         let (center, span) = self.view;
         let around = around.unwrap_or(center);
@@ -1135,6 +1144,19 @@ impl Station {
                 }
             })
             .on_scroll(cx.listener(move |this, event: &ScrollEvent, _, cx| {
+                if event.source == ScrollSource::Touch {
+                    this.pinched &= event.touch_phase != TouchPhase::Started;
+                    if this.pinched {
+                        return;
+                    }
+                    let (center, span) = this.scan.view;
+                    let hz_per_pixel = this.scan.scope.borrow().hz_per_pixel(span);
+                    let moved = f32::from(event.delta.pixel_delta(px(18.0)).x);
+                    this.scan
+                        .look_at(center - f64::from(moved) * hz_per_pixel, span);
+                    cx.notify();
+                    return;
+                }
                 let steps = this.scroll_steps(&event.delta);
                 if steps != 0.0 {
                     let around = at(this, event.position);

@@ -475,6 +475,17 @@ impl Station {
 
     /// Opens and closes windows until they are those in the settings.
     pub fn arrange_windows(&mut self, cx: &mut Context<Self>) {
+        // A second window would cover the whole screen of an iPad, without a way back.
+        if cfg!(target_os = "ios") {
+            if !self.config.windows.is_empty() {
+                self.config.windows.clear();
+                self.again.clear();
+                self.touched(None);
+                self.save();
+                self.notice = Some(("An iPad has room for one window only".into(), self.ticks));
+            }
+            return;
+        }
         let wanted: Vec<Module> = self
             .config
             .windows

@@ -4,6 +4,8 @@
 
 use std::path::{Path, PathBuf};
 
+use gpui::App;
+
 #[derive(Clone, Copy)]
 pub enum Folder {
     Documents,
@@ -16,6 +18,27 @@ pub fn folder(folder: Folder) -> Result<PathBuf, String> {
     Ok(desktop(folder)?.join("Perfect SDR"))
 }
 
+/// Opens a folder in the file manager.
+pub fn show(folder: &Path, cx: &App) {
+    if cfg!(target_os = "ios") {
+        let place = folder.to_string_lossy().replace(' ', "%20");
+        cx.open_url(&format!("shareddocuments://{place}"));
+    } else {
+        cx.open_with_system(folder);
+    }
+}
+
+/// A message without the long path of the app's folder on an iPad, which nobody can use. Says where the Files app has it.
+pub fn short(message: &str) -> String {
+    let own = desktop(Folder::Documents)
+        .ok()
+        .filter(|_| cfg!(target_os = "ios"));
+    match own {
+        Some(own) => message.replace(&*own.to_string_lossy(), "Files, Perfect SDR"),
+        None => message.into(),
+    }
+}
+
 /// A folder of the desktop, whatever it is called in the person's language.
 pub fn desktop(folder: Folder) -> Result<PathBuf, String> {
     let (key, name) = match folder {
@@ -24,6 +47,10 @@ pub fn desktop(folder: Folder) -> Result<PathBuf, String> {
         Folder::Pictures => ("XDG_PICTURES_DIR", "Pictures"),
     };
     let home = std::env::home_dir().ok_or("There is no home folder")?;
+    if cfg!(target_os = "ios") {
+        // The only place an app on an iPad may write to that the Files app shows.
+        return Ok(home.join("Documents"));
+    }
     let settings = std::env::var_os("XDG_CONFIG_HOME")
         .map_or_else(|| home.join(".config"), PathBuf::from)
         .join("user-dirs.dirs");
