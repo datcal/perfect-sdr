@@ -8,6 +8,8 @@
 use std::path::{Path, PathBuf};
 
 use gpui::{Context, PathPromptOptions};
+use std::collections::BTreeMap;
+
 use perfect_sdr_logbook::{Card, Contact as Entry, Fields, Store, adif, new_id};
 
 use crate::files::{self, Folder};
@@ -192,6 +194,8 @@ pub struct Records {
     device: String,
     contacts: Kept,
     memories: Kept,
+    /// Settings that are the same on all devices, each with its name as id.
+    settings: Kept,
 }
 
 impl Records {
@@ -206,6 +210,7 @@ impl Records {
         Self {
             device: device.into(),
             contacts: open("logbook", device),
+            settings: open("settings", device),
             memories,
         }
     }
@@ -222,12 +227,54 @@ impl Records {
         }
     }
 
+    /// Whether any device has ever shared settings.
+    pub fn knows_settings(&self) -> bool {
+        self.settings.as_ref().is_ok_and(|s| !s.is_new())
+    }
+
+    /// Whether this setting was ever shared, also if it is back in its first state now.
+    pub fn knows_setting(&self, name: &str) -> bool {
+        self.settings.as_ref().is_ok_and(|s| s.knows(name))
+    }
+
+    pub fn settings(&self) -> BTreeMap<String, String> {
+        let value = |(id, fields): (&str, &Fields)| {
+            // Without a value the text was cleared.
+            let value = fields.get("VALUE").cloned().unwrap_or_default();
+            (id.to_string(), value)
+        };
+        self.settings
+            .iter()
+            .flat_map(|s| s.all().map(value))
+            .collect()
+    }
+
+    /// Shares these settings; those without a value are back in their first state.
+    pub fn save_settings(&mut self, changes: &[(String, Option<String>)]) -> Result<(), String> {
+        let mut new = Vec::new();
+        let mut gone = Vec::new();
+        for (name, value) in changes {
+            match value {
+                Some(value) => new.push((
+                    name.clone(),
+                    Fields::from([("VALUE".into(), value.clone())]),
+                )),
+                None => gone.push(name.clone()),
+            }
+        }
+        change(&mut self.settings, |s| {
+            s.put(new)?;
+            s.delete(&gone)
+        })
+    }
+
     /// Reads what other programs changed, and tries again what could not be read.
     fn refresh(&mut self) -> bool {
         let mut changed = false;
         for (name, kept) in [
             ("logbook", &mut self.contacts),
             ("memories", &mut self.memories),
+            ("settings", &mut self.settings),
         ] {
             match kept {
                 Ok(store) => match store.refresh() {
@@ -250,6 +297,8 @@ impl Records {
 pub enum FileWish {
     Import,
     Export,
+    /// The folder that all devices share.
+    SyncFolder,
 }
 
 /// What a question in the middle of the window is about.
@@ -617,6 +666,34 @@ impl Station {
                             _ => return,
                         };
                         this.tell(result);
+                        cx.notify();
+                    });
+                })
+                .detach();
+            }
+            FileWish::SyncFolder => {
+                let paths = cx.prompt_for_paths(PathPromptOptions {
+                    files: false,
+                    directories: true,
+                    multiple: false,
+                    prompt: Some("Use this folder".into()),
+                });
+                cx.spawn(async move |this, cx| {
+                    let chosen = paths.await;
+                    let _ = this.update(cx, |this, cx| {
+                        match chosen {
+                            Ok(Ok(Some(paths))) => {
+                                if let Some(path) = paths.first() {
+                                    let path = path.to_string_lossy().into_owned();
+                                    this.texts.insert("Sync folder", path);
+                                    this.unsaved = true;
+                                }
+                            }
+                            Ok(Err(e)) => this.say(format!(
+                                "No window to choose a folder: {e}. Type its path instead"
+                            )),
+                            _ => return,
+                        }
                         cx.notify();
                     });
                 })

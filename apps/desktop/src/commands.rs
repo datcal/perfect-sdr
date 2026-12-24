@@ -27,6 +27,7 @@ use crate::propagation;
 use crate::records::{Contact, Memory};
 use crate::ribbon;
 use crate::station::*;
+use crate::sync;
 use crate::themes;
 use crate::windows::{Module, Opened, monitors};
 
@@ -370,6 +371,18 @@ pub const TOOLS: &[Tool] = &[
             ),
             ("adif", "string", "For import: the text of an ADIF file"),
         ],
+    ),
+    tool(
+        "sync",
+        false,
+        "Copies the logbook, the memories and the settings between the devices of the person, and says how that goes. \
+         Choose the way with set: Keep data in, and depending on it Sync folder, or Server address, Server user and \
+         Server password (WebDAV). For Google Drive, sign_in opens the browser, where the person has to agree.",
+        &[(
+            "action",
+            "string",
+            "state (default), now, sign_in or sign_out",
+        )],
     ),
     tool(
         "memory",
@@ -901,6 +914,18 @@ impl Station {
             "contact" => return self.contact_command(given),
             "logbook" => return self.logbook_command(given, cx),
             "memory" => return self.memory_command(given),
+            "sync" => {
+                match given.text("action")?.as_deref() {
+                    None | Some("state") => {}
+                    Some("now") => self.sync_now()?,
+                    Some("sign_in") => _ = self.sign_in()?,
+                    Some("sign_out") => self.sign_out(),
+                    Some(_) => return Err("action must be state, now, sign_in or sign_out".into()),
+                }
+                // What was set a moment ago may not have been noticed yet.
+                self.follow_sync();
+                return Ok(self.sync_state());
+            }
             _ => {}
         }
         Ok(Value::Null)
@@ -1440,6 +1465,10 @@ impl Station {
             .into_iter()
             .map(|(name, slider)| (name.into(), self.value(slider).into()))
             .collect();
+        let mut texts = self.texts.clone();
+        if texts.remove(sync::PASSWORD).is_some_and(|t| !t.is_empty()) {
+            texts.insert(sync::PASSWORD, "(set)".into());
+        }
         let known: Vec<Value> = DEVICES
             .iter()
             .enumerate()
@@ -1504,7 +1533,7 @@ impl Station {
             "options": options,
             "sliders": sliders,
             "step_khz": self.step / 1e3,
-            "texts": self.texts,
+            "texts": texts,
             "known_radios": known,
             "plugged_in": sticks,
             "tabs": ribbon::tabs(self.screen),

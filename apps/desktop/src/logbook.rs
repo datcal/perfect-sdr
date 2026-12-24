@@ -14,6 +14,7 @@ use crate::orbit;
 use crate::records::Contact;
 use crate::screen::mhz;
 use crate::station::*;
+use crate::sync;
 use crate::theme::*;
 use crate::windows::Module;
 
@@ -62,7 +63,10 @@ impl Station {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let editing = self.editing == Some(name);
-        let text = self.text(name).to_string();
+        let text = match name {
+            sync::PASSWORD => "•".repeat(self.text(name).chars().count()),
+            _ => self.text(name).to_string(),
+        };
         let blank = text.is_empty() && !editing;
         // The caret blinks twice in a bit more than two seconds.
         let caret = editing && (self.ticks / 22).is_multiple_of(2);

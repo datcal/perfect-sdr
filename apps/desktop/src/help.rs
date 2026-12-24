@@ -406,13 +406,34 @@ const TEXTS: &[(&str, &str)] = &[
     ),
     (
         "Keep data in",
-        "This device keeps everything here. My server uses a server you run. Google Drive uses your own Drive.",
+        "This device keeps everything here. The others bring your devices together through a folder they share, a server you run, or your own Google Drive. Every device keeps a full copy and works without internet.",
     ),
-    ("Server address", "The address of your own sync server."),
+    (
+        "Sync folder",
+        "A folder that a program such as Dropbox or Syncthing copies to your devices. The app makes a folder Perfect SDR in it.",
+    ),
+    ("Find the folder", "Opens a window to choose the folder."),
+    (
+        "Server address",
+        "The WebDAV address of a folder on your server. In Nextcloud it is in the settings of Files. The app makes a folder perfect-sdr in it.",
+    ),
+    ("Server user", "Your name on the server."),
+    (
+        "Server password",
+        "Kept on this computer in a file that only you can read. For Nextcloud make an app password in its security settings.",
+    ),
+    (
+        "Google account",
+        "Signs in with your browser. The app never sees your Google password, and it can only see its own files.",
+    ),
+    (
+        "Sync state",
+        "Whether everything has been copied. It happens by itself about once a minute.",
+    ),
     ("Sync logbook", "Shares your contacts between your devices."),
     (
         "Sync settings",
-        "Shares receivers, memories and settings between your devices.",
+        "Shares memories, network radios, your station and the look of the app. What belongs to one computer, such as its speaker, and everything about transmitting stays here.",
     ),
     ("Shortcuts", "Keys that work anywhere in the main window."),
     (

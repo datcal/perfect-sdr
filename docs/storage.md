@@ -8,6 +8,8 @@ on a Mac and `%APPDATA%\perfect-sdr` on Windows.
 | `desktop.conf` | Settings of this computer, one `name = value` per line |
 | `logbook/DEVICE.jsonl` | Contacts that were written on this device |
 | `memories/DEVICE.jsonl` | Memories that were written on this device |
+| `settings/DEVICE.jsonl` | Settings for all devices that were changed on this device, only with sync |
+| `accounts.json` | Password and access for sync. Never copied |
 | `themes/` | Your own themes |
 
 `DEVICE` is a random name that a computer gets at its first start. It is the line `device` in `desktop.conf`.
@@ -25,7 +27,8 @@ A file is only ever added to. Each line is a JSON object, and is one version of 
 - `time` says when this version was written, in milliseconds since 1970. It is always later than that of the version before,
   also if that one came from a device whose clock is ahead.
 - `fields` are the texts of the record. Those of a contact have the names of [ADIF](https://adif.org), and unknown ones are kept.
-  Those of a memory are `NAME`, `FREQUENCY_HZ`, `MODE`, `GROUP` and `ORDER`.
+  Those of a memory are `NAME`, `FREQUENCY_HZ`, `MODE`, `GROUP` and `ORDER`. A shared setting has its name in `desktop.conf` as
+  `id` and its value in `VALUE`; a radio on the network has the `id` `radio HOST:PORT`.
 
 To read a logbook, take all lines of all `.jsonl` files. For each `id` the line with the latest `time` counts; at the same
 time, the one from the device whose name comes later in the alphabet. If that line says `deleted`, the record is gone.
@@ -36,8 +39,8 @@ This form was chosen for two reasons:
 - **Safety.** An old line is never touched, so a crash can only spoil the line that is being written. The app says that a
   contact is saved only after the system has confirmed that it is on the disk.
 - **Several devices.** Each device writes only its own file. Copying the files to each other, with any service, brings all
-  devices to the same state. There are no conflicts, and the order in which files arrive does not matter. The app does
-  not copy anything yet, but it notices new and changed files while it runs.
+  devices to the same state. There are no conflicts, and the order in which files arrive does not matter. The app can do
+  that itself, see [sync.md](sync.md), and it notices new and changed files while it runs.
 
 Never edit a file of a device while the app runs there. To change many contacts with another program, use Export and Import.
 

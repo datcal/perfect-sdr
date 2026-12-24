@@ -177,6 +177,11 @@ impl Store {
         self.files.is_empty()
     }
 
+    /// Whether this record was ever there, also if it is deleted now.
+    pub fn knows(&self, id: &str) -> bool {
+        self.records.contains_key(id)
+    }
+
     pub fn get(&self, id: &str) -> Option<&Fields> {
         self.records.get(id)?.fields.as_ref()
     }

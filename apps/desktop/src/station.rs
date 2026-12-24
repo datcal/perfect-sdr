@@ -31,6 +31,7 @@ use crate::propagation::Propagation;
 use crate::records::{Ask, Contact, FileWish, Memory, Records};
 use crate::sample;
 use crate::scope::{Mark, Palette, ROW_TIME, Scope};
+use crate::sync::{self, Sync};
 use crate::themes::{self, Signal, theme};
 use crate::windows::{Inside, Module, Opened};
 
@@ -580,6 +581,8 @@ pub struct Station {
     pub choices: HashMap<&'static str, usize>,
     /// What is on the disk; the lists below are made from it, see `records.rs`.
     pub records: Records,
+    /// Sync with the other devices, see `sync.rs`.
+    pub shared: Sync,
     pub contacts: Vec<Contact>,
     /// Position of the selected contact.
     pub contact: usize,
@@ -695,6 +698,7 @@ impl Station {
         cx.on_release(|this, _| this.save()).detach();
         // Quitting does not release the views.
         cx.on_app_quit(|this, _| {
+            (this.editing, this.dragging) = (None, None);
             this.save();
             // Completes the files. Quitting does not drop the engines.
             (0..RECORDINGS.len()).for_each(|i| this.stop_recording(i));
@@ -721,6 +725,9 @@ impl Station {
                 ("Correction, ppm", "0".into()),
                 ("Folder", "Perfect SDR".into()),
                 ("Server address", "https://".into()),
+                ("Server user", String::new()),
+                (sync::PASSWORD, String::new()),
+                ("Sync folder", String::new()),
             ]),
             config: start.config,
             written: None,
@@ -772,7 +779,7 @@ impl Station {
                 ("Remind me before a pass", "10 min"),
                 ("Audio format", "FLAC"),
                 ("Longest transmission", "3 min"),
-                ("Keep data in", "This device"),
+                (sync::PLACE, sync::HERE),
                 ("AGC", "Medium"),
                 ("Bandwidth", "Automatic"),
                 ("Smoothing", "Medium"),
@@ -790,6 +797,7 @@ impl Station {
             ]),
             choices: HashMap::new(),
             records,
+            shared: Sync::default(),
             contacts: Vec::new(),
             contact: 0,
             changing: None,
@@ -828,6 +836,7 @@ impl Station {
         };
         station.defaults = station.defaults();
         station.restore();
+        station.load_accounts();
         station.list_records();
         if start.mcp.is_some() || station.config.mcp {
             station.serve(true);
@@ -934,6 +943,10 @@ impl Station {
         }
         if self.ticks.is_multiple_of(80) {
             self.follow_records();
+            self.follow_sync();
+        }
+        if let Some(page) = self.shared.open.take() {
+            cx.open_url(&page);
         }
         if std::mem::take(&mut self.open_recordings) {
             let folder = match self.screen {
@@ -956,6 +969,7 @@ impl Station {
             self.unsaved = false;
             self.note_radios();
             self.note_controls();
+            self.exchange_settings();
             if self.written.as_ref() != Some(&self.config) {
                 self.write();
             }
@@ -1345,7 +1359,6 @@ impl Station {
         }
         match name {
             "Remind me before a pass" => self.not_yet(name),
-            "Keep data in" if value != "This device" => self.not_yet(value),
             "Speed" => {
                 let time = self.row_time();
                 self.radios
@@ -1409,6 +1422,7 @@ impl Station {
     pub fn save(&mut self) {
         self.note_radios();
         self.note_controls();
+        self.exchange_settings();
         self.write();
     }
 
@@ -1499,6 +1513,24 @@ impl Station {
 
     pub fn text(&self, name: &str) -> &str {
         self.texts.get(name).map_or("", String::as_str)
+    }
+
+    /// Whether something is being typed or dragged.
+    pub fn is_busy(&self) -> bool {
+        self.editing.is_some() || self.dragging.is_some()
+    }
+
+    /// Shows a radio on the network in the list of radios without connecting it, if there is a place for it.
+    pub fn offer_radio(&mut self, address: &str) {
+        let known = (0..SAMPLES).any(|d| self.address(d) == address);
+        let free = |d: &usize| self.radio(*d).is_none() && self.address(*d).is_empty();
+        if let Some(device) = (0..SAMPLES).find(free).filter(|_| !known) {
+            self.config.radios[device] = config::Remembered {
+                address: address.into(),
+                ..Default::default()
+            };
+            self.texts.insert(ADDRESSES[device], address.into());
+        }
     }
 
     /// Looks which sticks are plugged in.

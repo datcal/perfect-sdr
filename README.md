@@ -126,6 +126,13 @@ go to `Perfect SDR` in your documents folder. Everything else is in the folder f
 `~/.config/perfect-sdr`. How contacts are written there, and why nothing is lost when the power fails, is in
 [docs/storage.md](docs/storage.md).
 
+### Sync between devices
+
+Settings > Sync brings the logbook, the memories, your station and the look of the app to the same state on all your devices:
+through a folder they share (iCloud Drive on macOS and Windows, Dropbox, Syncthing and others), through a server of your own
+with WebDAV, or through Google Drive in builds that are registered at Google. It is off at first, every device keeps a full
+copy, and nothing is lost without a connection. What is copied and how: [docs/sync.md](docs/sync.md).
+
 ### Sound and recordings
 
 - **Modes**: WFM, NFM, AM, USB, LSB and CW. For USB and LSB the frequency is that of the suppressed carrier. In CW a signal on the
@@ -205,6 +212,7 @@ There is no password: any program on this computer can connect while it is on, b
 | `crates/source` | Receivers, behind the traits `SampleStream` and `Control`. `rtl_usb` for sticks on USB, `rtl_tcp` for the network |
 | `crates/engine` | Connection, tuning, audio output, recordings and the threads. Everything an interface needs |
 | `crates/logbook` | Contacts, how they are kept on the disk, and ADIF files |
+| `crates/sync` | Copies those files between devices: a shared folder, WebDAV, Google Drive |
 | `apps/desktop` | The desktop app: the GPUI interface and the settings file |
 | `apps/ios` | The iPad and iPhone app, not started yet |
 

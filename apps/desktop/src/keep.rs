@@ -11,6 +11,7 @@ use crate::commands::{LAYOUTS, SLIDERS, switches};
 use crate::orbit::SATELLITES;
 use crate::panels::CHOICES;
 use crate::station::*;
+use crate::sync;
 
 /// Switches that start the same way every time. Whoever wants to transmit has to allow it by hand after every start.
 const NEVER: [&str; 5] = [
@@ -30,15 +31,8 @@ const ELSEWHERE: [&str; 5] = [
     "Theme",
 ];
 
-/// Filters of the logbook, which would hide contacts after a start, and what only looks as if it did something.
-const PASSING: [&str; 6] = [
-    "Search",
-    "Band",
-    "Contact mode",
-    "Card state",
-    "Group",
-    "Keep data in",
-];
+/// Filters of the logbook, which would hide contacts after a start.
+const PASSING: [&str; 5] = ["Search", "Band", "Contact mode", "Card state", "Group"];
 
 const STEP: &str = "Step, kHz";
 const LAYOUT: &str = "Layout";
@@ -50,6 +44,7 @@ fn is_kept(name: &str) -> bool {
     !others.any(|o| *o == name)
         && !FORM.contains(&name)
         && !ADDRESSES.contains(&name)
+        && name != sync::PASSWORD
         && name != "Moment in the pass"
 }
 
@@ -61,6 +56,12 @@ pub struct Defaults {
     texts: HashMap<&'static str, String>,
     sliders: Vec<f32>,
     step: f64,
+}
+
+impl Defaults {
+    pub fn option(&self, name: &str) -> Option<&'static str> {
+        self.options.get(name).copied()
+    }
 }
 
 /// The switches a settings file changes. A file that says anything else, also about transmitting, is not obeyed.
@@ -123,6 +124,33 @@ impl Station {
         let followed = |name: &String| SATELLITES.iter().position(|s| s.name == name);
         if let Some(satellite) = set.get(FOLLOWED).and_then(followed) {
             self.tracked = satellite;
+        }
+    }
+
+    /// Sets one of them while the app runs, because it was changed on another device; `None` is the first state.
+    pub fn set_control(&mut self, name: &str, value: Option<&str>) {
+        if !is_kept(name) {
+            return;
+        }
+        if let Some(switch) = switches().find(|s| *s == name) {
+            let usual = self.defaults.on.contains(switch);
+            if value.and_then(|v| v.parse().ok()).unwrap_or(usual) {
+                self.on.insert(switch);
+            } else {
+                self.on.remove(switch);
+            }
+        } else if let Some(usual) = self.defaults.option(name) {
+            let option = self.options.keys().copied().find(|o| *o == name);
+            let entry = Self::entries(name).into_iter().find(|e| Some(*e) == value);
+            if let Some(option) = option {
+                self.options.insert(option, entry.unwrap_or(usual));
+            }
+        } else if let Some((&text, first)) = self.defaults.texts.get_key_value(name) {
+            let value = value.unwrap_or(first).to_string();
+            self.texts.insert(text, value);
+        } else if let Some((name, labels)) = CHOICES.iter().find(|c| c.0 == name) {
+            let chosen = labels.iter().position(|l| Some(*l) == value);
+            self.choices.insert(name, chosen.unwrap_or(0));
         }
     }
 
