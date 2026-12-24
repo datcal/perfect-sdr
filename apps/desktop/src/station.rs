@@ -1294,7 +1294,7 @@ impl Station {
     fn start_recording(&mut self, index: usize) {
         // A radio that jumps around has nothing to record. On a signal it stays there.
         if let Some(device) = self.current().map(|r| r.device) {
-            self.leave_scan(device);
+            self.leave_scan_for(device, "because its radio is recorded");
         }
         let folder = self.recordings_folder();
         let format = match self.option("Audio format") {

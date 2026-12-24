@@ -87,7 +87,7 @@ impl Station {
     pub fn rewind(&mut self, device: usize, time: Option<Instant>) {
         let shown = self.scroll_to(device, time);
         if shown.is_some() {
-            self.leave_scan(device);
+            self.leave_scan_for(device, "because its radio plays the past");
         }
         let Some(Source::Live { engine, .. }) = self.radio(device).map(|r| &r.source) else {
             return;

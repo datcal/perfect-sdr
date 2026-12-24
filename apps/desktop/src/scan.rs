@@ -554,6 +554,14 @@ impl Station {
         }
     }
 
+    /// The same for something that only works while the radio stays on a frequency, which nobody would expect to end it.
+    pub fn leave_scan_for(&mut self, device: usize, reason: &str) {
+        if self.scans_with(device) {
+            self.stop_scan();
+            self.notice = Some((format!("The scan has ended, {reason}"), self.ticks));
+        }
+    }
+
     /// Notes that a radio jumps around, or that it stays on a frequency again.
     fn search(&mut self, device: usize, searching: bool) {
         let frequency = self.audible(device).map(|r| r.frequency);
