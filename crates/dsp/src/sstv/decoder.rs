@@ -756,6 +756,16 @@ mod tests {
     use super::super::test_signal::{noise, picture, sound};
     use super::*;
 
+    /// Tries all of them at the same time, because decoding whole pictures takes long.
+    fn for_each<T: Send>(all: impl IntoIterator<Item = T>, test: impl Fn(T) + Sync) {
+        std::thread::scope(|scope| {
+            for one in all {
+                let test = &test;
+                scope.spawn(move || test(one));
+            }
+        });
+    }
+
     /// Decodes in blocks as they come from a radio.
     fn receive(decoder: &mut Decoder, sound: &[f32]) -> Vec<Picture> {
         let mut all = Vec::new();
@@ -794,7 +804,7 @@ mod tests {
 
     #[test]
     fn recognizes_and_reads_every_mode() {
-        for mode in Mode::ALL {
+        for_each(Mode::ALL, |mode| {
             let sent = picture(mode);
             let sound = surrounded(sound(mode, &sent, 0.0, 0.0));
             let mut decoder = Decoder::new();
@@ -808,7 +818,7 @@ mod tests {
             assert!(difference < 3.5, "{mode:?}: {difference}");
             assert!(got.slant.abs() < 20.0, "{mode:?}: {}", got.slant);
             assert!(!decoder.is_receiving());
-        }
+        });
     }
 
     #[test]
@@ -854,7 +864,7 @@ mod tests {
 
     #[test]
     fn finds_a_picture_without_its_beginning() {
-        for mode in Mode::ALL {
+        for_each(Mode::ALL, |mode| {
             let sent = picture(mode);
             let whole = sound(mode, &sent, 1e-4, 60.0);
             // The header takes 0.91 s. A few lines are missing too.
@@ -886,7 +896,7 @@ mod tests {
                 .sum();
             let difference = sum as f32 / count as f32;
             assert!(difference < 20.0, "{mode:?}: {difference}");
-        }
+        });
     }
 
     #[test]
@@ -965,7 +975,7 @@ mod tests {
     fn sees_no_pictures_where_there_are_none() {
         let seconds = 180;
         let time = |i: usize| i as f64 / AUDIO_RATE as f64;
-        let sounds: [(&str, Box<dyn Fn(usize) -> f64>); 4] = [
+        let sounds: [(&str, Box<dyn Fn(usize) -> f64 + Send>); 4] = [
             ("noise", Box::new(|_| 0.0)),
             ("tone", Box::new(|i| (TAU * 1200.0 * time(i)).sin())),
             (
@@ -992,7 +1002,7 @@ mod tests {
                 }),
             ),
         ];
-        for (name, make) in sounds {
+        for_each(sounds, |(name, make)| {
             let mut sound: Vec<f32> = (0..48_000 * seconds)
                 .map(|i| 0.3 * make(i) as f32)
                 .collect();
@@ -1000,6 +1010,6 @@ mod tests {
             let mut decoder = Decoder::new();
             let all = receive(&mut decoder, &sound);
             assert!(all.is_empty() && !decoder.is_receiving(), "{name}");
-        }
+        });
     }
 }
