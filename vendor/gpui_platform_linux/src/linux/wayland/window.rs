@@ -17,7 +17,7 @@ use wayland_backend::client::ObjectId;
 use wayland_client::WEnum;
 use wayland_client::{
     Proxy,
-    protocol::{wl_callback, wl_output, wl_seat, wl_surface},
+    protocol::{wl_callback, wl_output, wl_seat, wl_shm, wl_surface},
 };
 use wayland_protocols::ext::background_effect::v1::client::ext_background_effect_surface_v1;
 use wayland_protocols::wp::viewporter::client::wp_viewport;
@@ -156,6 +156,49 @@ pub enum WaylandSurfaceState {
     Xdg(WaylandXdgSurfaceState),
     LayerShell(WaylandLayerSurfaceState),
     Popup(WaylandPopupSurfaceState),
+}
+
+/// Gives a window its icon.
+fn set_icon(
+    globals: &Globals,
+    toplevel: &xdg_toplevel::XdgToplevel,
+    (width, height): (u32, u32),
+    pixels: impl Iterator<Item = [u8; 4]>,
+) -> std::io::Result<()> {
+    use std::io::{Error, Write};
+    use std::os::fd::{AsFd, FromRawFd};
+
+    let Some(manager) = globals.icon_manager.as_ref() else {
+        return Ok(());
+    };
+    // Little endian ARGB with the colors multiplied by the opacity.
+    let data: Vec<u8> = pixels
+        .flat_map(|[r, g, b, a]| {
+            let times = |c: u8| (c as u16 * a as u16 / 255) as u8;
+            [times(b), times(g), times(r), a]
+        })
+        .collect();
+    let file = unsafe { libc::memfd_create(c"icon".as_ptr(), libc::MFD_CLOEXEC) };
+    if file < 0 {
+        return Err(Error::last_os_error());
+    }
+    let mut file = unsafe { std::fs::File::from_raw_fd(file) };
+    file.write_all(&data)?;
+
+    let (width, height) = (width as i32, height as i32);
+    let pool = globals
+        .shm
+        .create_pool(file.as_fd(), data.len() as i32, &globals.qh, ());
+    let format = wl_shm::Format::Argb8888;
+    let buffer = pool.create_buffer(0, width, height, width * 4, format, &globals.qh, ());
+    pool.destroy();
+    let icon = manager.create_icon(&globals.qh, ());
+    icon.add_buffer(&buffer, 1);
+    manager.set_icon(toplevel, Some(&icon));
+    // The buffer has to outlive the icon.
+    icon.destroy();
+    buffer.destroy();
+    Ok(())
 }
 
 impl WaylandSurfaceState {
@@ -607,6 +650,16 @@ impl WaylandWindowState {
 
             if let Some(app_id) = options.app_id.as_ref() {
                 xdg_state.toplevel.set_app_id(app_id.clone());
+            }
+
+            if let Some(image) = options.icon.as_ref() {
+                let (width, height) = image.dimensions();
+                let pixels = image.pixels().map(|pixel| pixel.0);
+                if let Err(error) =
+                    set_icon(&globals, &xdg_state.toplevel, (width, height), pixels)
+                {
+                    log::warn!("cannot set the window icon: {error}");
+                }
             }
 
             // Set max window size based on the GPU's maximum texture dimension.

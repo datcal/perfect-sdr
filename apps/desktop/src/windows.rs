@@ -6,6 +6,7 @@
 //! kept in the settings. All windows draw the same [`Station`]; a [`PartWindow`] only knows which part it shows.
 
 use std::cell::Cell;
+use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
 
 use gpui::{
@@ -19,6 +20,16 @@ use crate::borders::Part;
 use crate::config::Place;
 use crate::station::*;
 use crate::theme::*;
+
+/// The app icon. Linux asks for it with every window; the others take it from the program file.
+pub fn app_icon() -> Option<Arc<image::RgbaImage>> {
+    static ICON: LazyLock<Option<Arc<image::RgbaImage>>> = LazyLock::new(|| {
+        let png = include_bytes!("../assets/icon/linux/128.png");
+        let picture = image::load_from_memory(png).ok()?;
+        Some(Arc::new(picture.into_rgba8()))
+    });
+    ICON.clone()
+}
 
 /// Height of the bar at the top of the window.
 const BAR: f32 = 32.0;
@@ -366,6 +377,7 @@ impl Station {
                 ..Default::default()
             }),
             app_id: Some("perfect-sdr".into()),
+            icon: app_icon(),
             ..Default::default()
         };
         let station = cx.entity();

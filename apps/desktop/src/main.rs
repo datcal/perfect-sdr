@@ -101,6 +101,7 @@ fn main() {
                     ..Default::default()
                 }),
                 app_id: Some("perfect-sdr".into()),
+                icon: windows::app_icon(),
                 ..Default::default()
             };
             let opened = cx.open_window(options, move |window, cx| {

@@ -21,6 +21,9 @@ serde_json.workspace = true
 tokio.workspace = true
 toml.workspace = true
 
+[target.'cfg(windows)'.build-dependencies]
+embed-resource = "3"
+
 [target.'cfg(target_os = "linux")'.dependencies]
 gpui_platform = { workspace = true, features = ["wayland", "x11"] }
 gpui_renderer_wgpu.workspace = true
