@@ -194,6 +194,27 @@ const TEXTS: &[(&str, &str)] = &[
         "Settings for the line graph above the waterfall.",
     ),
     (
+        "Rewind",
+        "Listen once more to what the radio has just received. The whole band is kept, so you can also tune to a signal you missed. The waterfall moves along; drag the seconds beside it to go further back.",
+    ),
+    (
+        "Rewind 10 s",
+        "Goes back ten seconds, as the left arrow key does.",
+    ),
+    (
+        "Ahead 10 s",
+        "Goes ten seconds closer to the present, as the right arrow key does.",
+    ),
+    ("Live", "Back to what is received right now."),
+    (
+        "Begin recordings earlier",
+        "Recordings contain what was received so long before you pressed the button. While you listen to the past, they begin at what you hear instead.",
+    ),
+    (
+        "Keep for rewinding",
+        "How much of the past stays in memory, for each radio. A minute of the widest band takes about 290 MB.",
+    ),
+    (
         "Record spectrum",
         "Records the raw signal of the radio, as a WAV file with I and Q, so you can tune and decode it later. This takes about 10 MB per second at 2.4 MHz.",
     ),
@@ -852,6 +873,7 @@ pub fn title(key: &str) -> &str {
     match key {
         "Record spectrum" => "Spectrum",
         "Record audio" => "Audio",
+        "Rewind 10 s" => "Back 10 s",
         _ => key.strip_suffix(" tab").unwrap_or(key),
     }
 }

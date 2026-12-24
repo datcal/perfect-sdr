@@ -21,6 +21,7 @@ mod panels;
 mod propagation;
 mod propagation_data;
 mod records;
+mod rewind;
 mod ribbon;
 mod sample;
 mod satellites;
