@@ -14,7 +14,7 @@ arch=$(uname -m)
 version=$(cargo pkgid -p perfect-sdr)
 version=${version##*[#@]}
 summary="Software-defined radio for ham radio operators"
-site=https://github.com/datcal/perfect-sdr
+site=https://github.com/perfect-sdr/perfect-sdr
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 

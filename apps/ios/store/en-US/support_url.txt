@@ -1,1 +1,1 @@
-https://github.com/datcal/perfect-sdr/issues
+https://github.com/perfect-sdr/perfect-sdr/issues

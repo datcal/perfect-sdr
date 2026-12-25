@@ -1,6 +1,6 @@
 # Perfect SDR
 
-[![CI](https://github.com/datcal/perfect-sdr/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/datcal/perfect-sdr/actions/workflows/ci.yml)
+[![CI](https://github.com/perfect-sdr/perfect-sdr/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/perfect-sdr/perfect-sdr/actions/workflows/ci.yml)
 [![License: MPL-2.0](https://img.shields.io/badge/license-MPL--2.0-blue)](LICENSE)
 
 A software-defined radio application for ham radio operators, written in Rust with [GPUI](https://gpui.rs).
@@ -50,7 +50,7 @@ thumb.
 
 ## Download
 
-Every [release](https://github.com/datcal/perfect-sdr/releases) has these downloads. Which one is for you:
+Every [release](https://github.com/perfect-sdr/perfect-sdr/releases) has these downloads. Which one is for you:
 
 | System | File ending |
 |---|---|

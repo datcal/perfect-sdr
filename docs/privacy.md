@@ -56,6 +56,6 @@ The app collects no data that says who somebody is, and so none about children.
 
 ## Questions and changes
 
-Ask through the [issues of the project](https://github.com/datcal/perfect-sdr/issues). They are public, so do not write anything
+Ask through the [issues of the project](https://github.com/perfect-sdr/perfect-sdr/issues). They are public, so do not write anything
 private there. Changes to this policy are on this page, and its
-[history](https://github.com/datcal/perfect-sdr/commits/main/docs/privacy.md) shows every earlier version.
+[history](https://github.com/perfect-sdr/perfect-sdr/commits/main/docs/privacy.md) shows every earlier version.

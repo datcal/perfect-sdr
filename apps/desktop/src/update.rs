@@ -20,13 +20,13 @@ use crate::VERSION;
 use crate::orbit_data::agent;
 use crate::station::Station;
 
-const LATEST: &str = "https://api.github.com/repos/datcal/perfect-sdr/releases/latest";
-/// Where downloads may come from: here, and the organization that the project moves to.
+const LATEST: &str = "https://api.github.com/repos/perfect-sdr/perfect-sdr/releases/latest";
+/// Where downloads may come from: the organization, and the place of the project before 0.20.
 const DOWNLOADS: [&str; 2] = [
-    "https://github.com/datcal/perfect-sdr/releases/download/",
     "https://github.com/perfect-sdr/perfect-sdr/releases/download/",
+    "https://github.com/datcal/perfect-sdr/releases/download/",
 ];
-const PAGE: &str = "https://github.com/datcal/perfect-sdr/releases/latest";
+const PAGE: &str = "https://github.com/perfect-sdr/perfect-sdr/releases/latest";
 
 /// Whether GitHub is asked for new versions. An app from the App Store gets them from there.
 pub const ASKS: bool = !cfg!(target_os = "ios");

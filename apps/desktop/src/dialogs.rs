@@ -495,7 +495,7 @@ impl Station {
 
     /// Opens a page of the project in the browser.
     pub fn open_site(&mut self, page: &str) {
-        self.shared.open = Some(format!("https://github.com/datcal/perfect-sdr{page}"));
+        self.shared.open = Some(format!("https://github.com/perfect-sdr/perfect-sdr{page}"));
     }
 
     /// Covers the screen; a click beside the window on top closes it.

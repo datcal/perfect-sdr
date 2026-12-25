@@ -1,7 +1,7 @@
 # Security
 
 Please report security problems privately: open the
-[Security tab](https://github.com/datcal/perfect-sdr/security) and choose "Report a vulnerability". Do not open a public issue.
+[Security tab](https://github.com/perfect-sdr/perfect-sdr/security) and choose "Report a vulnerability". Do not open a public issue.
 
 Say what an attacker can do, how to reproduce it, and which commit you used. This is a spare-time project, so there is no
 promised response time. Fixes come with the next release; older ones get none.

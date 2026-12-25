@@ -11,4 +11,4 @@ Everyone is welcome here, licensed or not, beginner or expert.
 This applies in issues, pull requests and everywhere else the project is discussed.
 
 The maintainer may edit or remove posts and block people who do not follow this. To report something privately, use
-"Report a vulnerability" in the [Security tab](https://github.com/datcal/perfect-sdr/security) and write "Conduct" in the title.
+"Report a vulnerability" in the [Security tab](https://github.com/perfect-sdr/perfect-sdr/security) and write "Conduct" in the title.

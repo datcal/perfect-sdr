@@ -13,4 +13,4 @@ The app cannot transmit. The test transmitter and the QO-100 screen only write a
 
 Error reports are off. They can be switched on in Settings, Error log, where every word of them can be read.
 
-There is no account and nothing to buy. The source code is at https://github.com/datcal/perfect-sdr
+There is no account and nothing to buy. The source code is at https://github.com/perfect-sdr/perfect-sdr
