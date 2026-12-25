@@ -15,6 +15,3 @@ ureq.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 zbus.workspace = true
-
-[target.'cfg(target_os = "ios")'.dependencies]
-rustix.workspace = true

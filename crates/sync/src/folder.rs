@@ -2,6 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::UNIX_EPOCH;
 
 use perfect_sdr_logbook::write_safely;
@@ -122,7 +123,7 @@ impl Remote for Folder {
             if files.contains_key(&name) {
                 continue;
             }
-            let path = self.folder.join(&name);
+            let path = reachable(self.folder.join(&name));
             if cfg!(target_os = "ios") && !self.known.contains(&name) {
                 look_again(&path);
             }
@@ -150,8 +151,9 @@ impl Remote for Folder {
 
     fn write(&mut self, name: &str, content: &[u8]) -> Result<(), String> {
         let path = self.folder.join(name);
+        let there = reachable(path.clone()).exists();
         // A file that was not listed may have more in it than this device knows. The next round reads it first.
-        if self.known.contains(name) || !path.exists() {
+        if self.known.contains(name) || !there {
             write_safely(&path, content).map_err(|e| format!("{}: {e}", path.display()))?;
         }
         self.known.insert(name.into());
@@ -180,70 +182,76 @@ impl Remote for Folder {
     }
 }
 
-/// Reads a file to its end. If another device made a file on a network drive longer, iPadOS knows the new length and yet
-/// ends at the old one, until the length is set. Then the new part is zeros for ever, until the old pages are dropped.
+/// Reads a file to its end. If another device changed a file on a network drive, iPadOS goes on with what it knows of the
+/// old one: it ends too early, or the new part is zeros. Under a name that it has not seen yet it reads the new one.
+/// Nothing may be written for that, not even the length: it would cut a file that has just grown.
 fn read_whole(path: &Path) -> std::io::Result<Vec<u8>> {
-    #[cfg(target_os = "ios")]
-    return until_whole(
-        || {
-            use std::io::Read;
-            let mut file = std::fs::File::open(path)?;
-            rustix::fs::fcntl_nocache(&file, true)?;
-            let mut content = Vec::new();
-            file.read_to_end(&mut content)?;
-            Ok((content, std::fs::metadata(path)?.len()))
-        },
-        |length| renew(path, length),
-    );
-    #[cfg(not(target_os = "ios"))]
-    std::fs::read(path)
-}
-
-/// Sets the length that the file has, and makes the system read it from the drive again. Should the file grow right now,
-/// its device sends the lost lines again.
-#[cfg(target_os = "ios")]
-fn renew(path: &Path, length: u64) -> std::io::Result<()> {
-    use rustix::mm;
-    let file = std::fs::OpenOptions::new()
-        .read(true)
-        .write(true)
-        .open(path)?;
-    file.set_len(length)?;
-    let length = (length as usize).max(1);
-    // SAFETY: the system chooses a free place, nobody reads from it, and it is given back below.
-    unsafe {
-        let place = mm::mmap(
-            std::ptr::null_mut(),
-            length,
-            mm::ProtFlags::READ,
-            mm::MapFlags::SHARED,
-            &file,
-            0,
-        )?;
-        let dropped = mm::msync(place, length, mm::MsyncFlags::INVALIDATE);
-        mm::munmap(place, length)?;
-        Ok(dropped?)
+    if !cfg!(target_os = "ios") {
+        return std::fs::read(path);
     }
+    until_whole(|again| {
+        let path = if again {
+            respelled(path)
+        } else {
+            reachable(path.into())
+        };
+        let content = std::fs::read(&path)?;
+        Ok((content, std::fs::metadata(&path)?.len()))
+    })
 }
 
-/// Reads until everything is there. `read` returns the content and the length that the file should have.
-#[cfg(any(test, target_os = "ios"))]
+/// Reads until everything is there. `read` gets whether this is another try, and returns the content and the length that
+/// the file should have.
 pub(crate) fn until_whole(
-    mut read: impl FnMut() -> std::io::Result<(Vec<u8>, u64)>,
-    mut renew: impl FnMut(u64) -> std::io::Result<()>,
+    mut read: impl FnMut(bool) -> std::io::Result<(Vec<u8>, u64)>,
 ) -> std::io::Result<Vec<u8>> {
     for turn in 0..8 {
-        let (content, length) = read()?;
+        if turn > 1 {
+            std::thread::sleep(std::time::Duration::from_millis(250));
+        }
+        let (content, length) = read(turn > 0)?;
         // What has not arrived yet reads as zeros, which these files never contain.
         if content.len() as u64 >= length && !content.contains(&0) {
             return Ok(content);
         }
-        if turn > 0 {
-            std::thread::sleep(std::time::Duration::from_millis(250));
-        }
-        renew(length)?;
     }
     Err(std::io::Error::other("only a part of the file can be read"))
+}
+
+/// If an iPad opens a file on a network drive in the moment in which another device replaces it, the name leads to the
+/// deleted file until the app is closed.
+fn reachable(path: PathBuf) -> PathBuf {
+    let stuck = |path: &PathBuf| {
+        std::fs::metadata(path)
+            .is_err_and(|e| e.kind() == std::io::ErrorKind::StaleNetworkFileHandle)
+    };
+    if !cfg!(target_os = "ios") || !stuck(&path) {
+        return path;
+    }
+    let mut others = (0..64).map(|_| respelled(&path));
+    others.find(|p| !stuck(p)).unwrap_or(path)
+}
+
+/// The same file under a name that was not used for a long time. Network drives do not tell large letters from small
+/// ones, but iPadOS does.
+fn respelled(path: &Path) -> PathBuf {
+    static NUMBER: AtomicU32 = AtomicU32::new(1);
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    path.with_file_name(spelled(&name, NUMBER.fetch_add(1, Ordering::Relaxed)))
+}
+
+/// The name with other letters large: every number gives another spelling.
+pub(crate) fn spelled(name: &str, number: u32) -> String {
+    let mut left = number;
+    let change = |c: char| {
+        if !c.is_ascii_alphabetic() {
+            return c;
+        }
+        let large = left & 1 == 1;
+        left >>= 1;
+        if large { c.to_ascii_uppercase() } else { c }
+    };
+    name.chars().map(change).collect()
 }
 
 /// iPadOS keeps in mind that a file on a network drive was not there, until something changes in the folder.

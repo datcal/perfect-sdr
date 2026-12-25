@@ -4106,7 +4106,6 @@ dependencies = [
  "perfect-sdr-logbook",
  "ring",
  "roxmltree",
- "rustix",
  "serde_json",
  "ureq",
  "zbus 5.19.0",
