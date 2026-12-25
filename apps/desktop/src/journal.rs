@@ -113,7 +113,9 @@ impl Log for Writer {
         }
         let text = record.args().to_string();
         if record.level() <= Level::Warn {
-            eprintln!("{}: {text}", record.target());
+            // Not eprintln!, which ends the app when nobody can read the output any more, such as
+            // on an iPad that was started from a Mac and then unplugged.
+            let _ = writeln!(std::io::stderr(), "{}: {text}", record.target());
         }
         with(|j| j.note(record.level(), record.target(), &text));
     }
