@@ -10,6 +10,7 @@ folder has what only these two need to build and install it:
 | [`project.yml`](project.yml) | The Xcode project that signs the app |
 | [`Assets.xcassets`](Assets.xcassets) | The app icon, for the normal, dark and tinted home screen |
 | [`Info.plist`](Info.plist) | What iPadOS and iOS have to know about the app, such as its name and the permissions it asks for |
+| [`store`](store) | Makes the pictures for the App Store |
 
 What the app asks the system for, such as sound, files and touches, is in [`apps/desktop/src/ios.rs`](../desktop/src/ios.rs).
 The layout for the iPhone is in [`apps/desktop/src/phone.rs`](../desktop/src/phone.rs). It shows one screen at a time, and is

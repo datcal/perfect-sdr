@@ -1,0 +1,26 @@
+{
+  "back": "#d9d9d9", "text": "#121212", "soft": "#4a4a4a",
+  "iphone": {
+    "sizes": [["iphone-large", 1320, 2868], ["iphone-medium", 1206, 2622]],
+    "width": 77, "bezel": 1.7, "radius": 8.5, "bottom": 7, "title": 8.6, "sub": 4.1, "gap": 2.4,
+    "shots": [
+      {"file": "listen.png", "title": "Hear what is\non the air", "sub": "FM, AM, SSB and CW from a network RTL-SDR"},
+      {"file": "listen-setting.png", "title": "Every setting\none tap away", "sub": "The signal stays in view"},
+      {"file": "satellites.png", "title": "Know when the\nISS comes over", "sub": "Passes and Doppler shift for your place"},
+      {"file": "sstv.png", "title": "Receive pictures\nby radio", "sub": "SSTV pictures are kept as they arrive"},
+      {"file": "logbook.png", "title": "Every contact\nin your log", "sub": "With ADIF files and QSL cards"},
+      {"file": "tools.png", "title": "More than\na receiver", "sub": "Scan, propagation, rewind and recordings"}
+    ]
+  },
+  "ipad": {
+    "sizes": [["ipad-13", 2752, 2064]],
+    "width": 80, "bezel": 1.1, "radius": 1.6, "bottom": 2.6, "title": 4, "sub": 1.75, "gap": 0.7,
+    "shots": [
+      {"file": "listen.png", "title": "Two radios, one screen", "sub": "FM, AM, SSB and Morse code from RTL-SDR receivers in your network"},
+      {"file": "satellites.png", "title": "Know when the ISS comes over", "sub": "Passes and Doppler shift for your place"},
+      {"file": "sstv.png", "title": "Receive pictures by radio", "sub": "SSTV pictures are kept as they arrive"},
+      {"file": "logbook.png", "title": "Every contact in your log", "sub": "With ADIF files and QSL cards"},
+      {"file": "tools.png", "title": "See which bands are open", "sub": "Propagation worldwide, for your place"}
+    ]
+  }
+}
