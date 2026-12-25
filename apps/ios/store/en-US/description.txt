@@ -1,0 +1,33 @@
+Perfect SDR turns an RTL-SDR receiver in your network into a complete radio on your iPhone or iPad. It is made for ham radio operators and everybody who likes to listen.
+
+YOU NEED A RECEIVER
+The app connects to an RTL-SDR stick through the network: plug the stick into a computer, for example a Raspberry Pi, and start the free program rtl_tcp there. Sticks cannot be plugged into the iPhone or iPad itself. No receiver yet? Press "Try sample signals" and look around with signals that the app makes itself.
+
+LISTEN
+- Live spectrum and waterfall: swipe along the band, zoom with two fingers, tap a signal to hear it
+- WFM, NFM, AM, USB, LSB and CW, with adjustable filters
+- Squelch, noise reduction, noise blanker and notch
+- Up to four radios at once, with several receivers
+- Rewind: hear again what was just received
+- Scan a band, and save frequencies as memories
+
+SATELLITES
+- Passes over your place, a map and a sky view
+- Tuning that follows the Doppler shift by itself
+- Recordings that start and stop with a pass
+
+MORE TOOLS
+- Decode SSTV pictures as they arrive
+- Propagation: which shortwave bands are open now
+- Record sound or a whole band, at once or at a time you choose
+- Test transmitter for your voice and Morse code. It only makes a recording, nothing goes on the air
+
+LOGBOOK
+- Log contacts, import and export ADIF
+- QSL cards as pictures
+- Sync with your other devices through your own server or a folder, if you want it
+
+FREE AND PRIVATE
+No account, no advertising, no tracking. Your data stays on your devices. The source code is open under the Mozilla Public License 2.0, and there are versions for Mac, Windows and Linux.
+
+Please follow the laws of your country on what you may receive.

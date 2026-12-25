@@ -25,6 +25,8 @@ const DOWNLOADS: &str = "https://github.com/datcal/perfect-sdr/releases/download
 const PAGE: &str = "https://github.com/datcal/perfect-sdr/releases/latest";
 
 /// The switch for looking without being asked.
+/// Whether GitHub is asked for new versions. An app from the App Store gets them from there.
+pub const ASKS: bool = !cfg!(target_os = "ios");
 pub const BY_ITSELF: &str = "Look for new versions";
 /// First look after the start, and time between two.
 const SOON: Duration = Duration::from_secs(5);
@@ -91,11 +93,13 @@ fn locate(
     appimage: Option<PathBuf>,
     own_build: bool,
 ) -> Result<Installed, &'static str> {
+    if cfg!(target_os = "ios") {
+        return Err(
+            "New versions come from the App Store, or from the computer that has built this one.",
+        );
+    }
     if own_build {
         return Err("This app was built from the source code. Build it again to update it.");
-    }
-    if cfg!(target_os = "ios") {
-        return Err("Install the new version from the computer this one came from.");
     }
     let folder = program.parent().unwrap_or(Path::new(""));
     if cfg!(target_os = "macos") {
@@ -425,6 +429,7 @@ impl Updates {
     /// Label of the button for the next step, if there is one now.
     pub fn step(&self) -> Option<&'static str> {
         match (&self.job, &self.found) {
+            _ if !ASKS => None,
             (Some(_), _) => None,
             (None, None) => Some("Look now"),
             (None, Some(_)) if self.ready => Some("Restart"),
@@ -466,6 +471,9 @@ impl Station {
     }
 
     pub fn look_for_update(&mut self) -> Result<(), String> {
+        if !ASKS {
+            return Err(self.updates.by_hand().into());
+        }
         if self.updates.job.is_some() || self.updates.ready {
             return Err(format!("Not now: {}", self.updates.words()));
         }
@@ -517,7 +525,7 @@ impl Station {
             cx.restart();
             return;
         }
-        let by_itself = self.is_on(BY_ITSELF) && !VERSION.contains('+');
+        let by_itself = ASKS && self.is_on(BY_ITSELF) && !VERSION.contains('+');
         let updates = &mut self.updates;
         let mut news = None;
         match &updates.job {

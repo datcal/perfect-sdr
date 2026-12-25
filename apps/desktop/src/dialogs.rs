@@ -81,6 +81,13 @@ fn system() -> String {
 
 /// `way` is the choice that decides what else there is to set, on the pages that have one.
 pub fn items(page: &str, way: &str) -> Vec<(&'static str, Item)> {
+    let mut all = all_items(page, way);
+    let updates = ["Update", crate::update::BY_ITSELF];
+    all.retain(|(name, _)| crate::update::ASKS || !updates.contains(name));
+    all
+}
+
+fn all_items(page: &str, way: &str) -> Vec<(&'static str, Item)> {
     use Item::*;
     match page {
         "Station" => vec![
@@ -362,9 +369,16 @@ pub fn items(page: &str, way: &str) -> Vec<(&'static str, Item)> {
                     |s| Some((s.updates.step()?, Station::update_step)),
                 ),
             ),
-            ("Look for new versions", Check),
+            (crate::update::BY_ITSELF, Check),
             ("System", State(|_| system(), |_| None)),
             ("License", Info("Mozilla Public License 2.0")),
+            (
+                "Privacy policy",
+                State(
+                    |_| "No data is collected".into(),
+                    |_| Some(("Open", |s| s.open_site("/blob/main/docs/privacy.md"))),
+                ),
+            ),
             (
                 "Source code",
                 State(

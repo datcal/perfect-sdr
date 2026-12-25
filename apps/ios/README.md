@@ -6,11 +6,13 @@ folder has what only these two need to build and install it:
 
 | File | What it does |
 |---|---|
-| [`build.sh`](build.sh) | Builds the app, for the simulator or for your iPad or iPhone, and installs it there |
+| [`build.sh`](build.sh) | Builds the app, for the simulator, for your iPad or iPhone, or for the App Store |
 | [`project.yml`](project.yml) | The Xcode project that signs the app |
 | [`Assets.xcassets`](Assets.xcassets) | The app icon, for the normal, dark and tinted home screen |
 | [`Info.plist`](Info.plist) | What iPadOS and iOS have to know about the app, such as its name and the permissions it asks for |
 | [`store`](store) | Makes the pictures for the App Store |
+| [`PrivacyInfo.xcprivacy`](PrivacyInfo.xcprivacy) | What Apple wants to know about data and some functions of the system |
+| [`store/en-US`](store/en-US) | The texts of the App Store, one file per field, and the notes for the review |
 
 What the app asks the system for, such as sound, files and touches, is in [`apps/desktop/src/ios.rs`](../desktop/src/ios.rs).
 The layout for the iPhone is in [`apps/desktop/src/phone.rs`](../desktop/src/phone.rs). It shows one screen at a time, and is
@@ -27,10 +29,24 @@ apps/ios/build.sh TEAM DEVICE    # for your own iPad or iPhone
 
 What works and what an iPad cannot do is in the [README](../../README.md#ipad-and-iphone).
 
-## Not there yet
+## For the App Store
 
-- A test on a real iPhone.
-- A download. Until then everyone has to build the app.
+This needs a paid membership in the Apple Developer Program, the app record in App Store Connect, and a key for its API.
+The key stays outside of the repository.
+
+```sh
+apps/ios/build.sh store TEAM     # makes the file, to look at it
+export ASC_KEY=~/path/to/AuthKey_ID.p8 ASC_KEY_ID=ID ASC_ISSUER=ISSUER
+apps/ios/build.sh upload TEAM    # makes it and uploads it
+```
+
+Build from the commit with the tag of a release, or the app shows the commit behind its version. The number of the build
+is the time in UTC.
+
+**Encryption.** The app brings its own library for encrypted connections, rustls. Apple
+[wants no documents](https://developer.apple.com/help/app-store-connect/reference/app-information/export-compliance-documentation-for-encryption)
+for that outside of France, so `Info.plist` says that none are needed, and France must not be among the countries in App Store
+Connect. To add France, upload the French declaration first and change `ITSAppUsesNonExemptEncryption`.
 
 ## Rules
 

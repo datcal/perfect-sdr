@@ -292,6 +292,8 @@ log. Passwords, your callsign, your place and the names of your computers are le
 Sentry, it can send errors there too. That is off by default, and the app knows no server of its own. More in
 [docs/errors.md](docs/errors.md).
 
+The app collects no data about you. What it stores and what it loads: [docs/privacy.md](docs/privacy.md).
+
 ### Sound and recordings
 
 - **Modes**: WFM, NFM, AM, USB, LSB and CW. For USB and LSB the frequency is that of the suppressed carrier. In CW a signal on the
@@ -312,6 +314,7 @@ Sentry, it can send errors there too. That is off by default, and the app knows 
 - **Play back**: Open in the tab Recording lists your recordings. Sound is just played. A recording of the spectrum becomes a radio
   of its own, whose receiver you can tune inside the recorded band, with any mode and filter. Recordings of other programs work
   too if their name has the frequency, such as `145800000Hz`, and their sample rate is a multiple of 240,000.
+- **Without a radio**: Try sample signals on the start page plays four signals that the app makes itself.
 - **Calibrate**: sticks are often a little off frequency. Tune to a signal whose frequency you know, type it in Settings, Radios
   and press Calibrate, or enter the correction in ppm. Each radio has its own.
 - **Sound**: Settings, Audio chooses the speaker, with a test sound, the level of both sides, a main volume, filters against hum

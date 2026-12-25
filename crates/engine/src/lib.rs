@@ -14,6 +14,7 @@ mod history;
 mod pace;
 mod pictures;
 mod play;
+mod sample;
 pub mod scan;
 mod transmit;
 mod transponder;
@@ -53,6 +54,7 @@ pub use perfect_sdr_source::{DIRECT_BELOW, Gain, ReceiverInfo};
 pub use pictures::ReceivedPicture;
 use pictures::{Order, Television};
 pub use play::{Band, band_in, has_two_channels, play, seconds_of};
+pub use sample::{SAMPLE_FREQUENCY, SAMPLE_NAME, sample_recording};
 pub use transmit::{Message, TestPlan, TestState, TestTransmission};
 use transponder::{Lookout, Reception};
 

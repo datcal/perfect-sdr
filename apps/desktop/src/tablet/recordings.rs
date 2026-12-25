@@ -44,6 +44,9 @@ impl Station {
             .head(Some("Recordings"))
             .child(div().flex_1())
             .child(
+                pill("sample", "Sample signals", false).on_click(Self::act(cx, Self::play_sample)),
+            )
+            .child(
                 pill("other file", "Other file", false)
                     .on_click(Self::act(cx, |s| s.file_wish = Some(FileWish::Recording))),
             )

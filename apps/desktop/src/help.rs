@@ -632,6 +632,10 @@ const TEXTS: &[(&str, &str)] = &[
         "The app is free. Everybody may use, change and share it under this license.",
     ),
     (
+        "Privacy policy",
+        "Opens the page in the browser that says what the app stores, what it loads from the internet and what never leaves this device.",
+    ),
+    (
         "Source code",
         "Opens the page of the project in the browser.",
     ),
@@ -813,6 +817,10 @@ const TEXTS: &[(&str, &str)] = &[
     (
         "Recordings",
         "Plays what you recorded. Sound goes to the speakers. A recording of the spectrum becomes a radio, whose receiver you can tune inside the recorded band. Your other receivers are muted until you close it.",
+    ),
+    (
+        "Sample signals",
+        "Plays signals that the app makes itself, to try it without a radio: Morse code, SSB, narrow FM and AM around 145.5 MHz. The file of 19 MB is kept with your recordings, where you can delete it.",
     ),
     ("Back 10 s", "Jumps back ten seconds."),
     ("Play", "Plays the open recording or pauses it."),

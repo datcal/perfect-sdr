@@ -296,7 +296,12 @@ const TOOLS: &[Tool] = &[
          a receiver that can be tuned and used like any other, but not outside of the band. The other receivers are muted \
          until it is closed. The switch Repeat starts it again at the end.",
         &[
-            ("action", "string", "list (default), play, pause or close"),
+            (
+                "action",
+                "string",
+                "list (default), play, pause, close, or sample, which plays signals the app makes itself, to try it \
+                 without a radio; it begins a moment later",
+            ),
             (
                 "file",
                 "string",

@@ -1,0 +1,1 @@
+rtl-sdr,rtl_tcp,waterfall,spectrum,satellite,sstv,shortwave,airband,logbook,qso,amateur,iss,wspr

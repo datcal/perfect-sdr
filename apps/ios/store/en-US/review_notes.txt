@@ -1,0 +1,14 @@
+Perfect SDR is a radio receiver app. It normally needs an RTL-SDR stick on a computer in the same network, so it has a built-in sample for trying everything without one:
+
+1. Start the app. The Listen screen says "No radio is connected".
+2. Press "Try sample signals". After a moment the waterfall shows four signals, and you hear a melody.
+3. Tap another signal in the waterfall to tune to it. The leftmost one is Morse code: choose CW as the mode.
+
+What the app asks for:
+- Local network: to reach the receiver, or a network drive for sync. Not needed for the sample.
+- Microphone: only when you press "Speak a test" on the test transmitter (Tools on the iPhone, Transmit on the iPad). The voice goes into a recording on the device.
+- Sound in the background: people listen to the radio while they use other apps or the screen is off.
+
+The app cannot transmit. The test transmitter and the QO-100 screen only write a recording to the device, to check one's own signal. No radio receives anything from them.
+
+There is no account and nothing to buy. The source code is at https://github.com/datcal/perfect-sdr

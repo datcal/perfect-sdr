@@ -18,7 +18,7 @@
 	<key>CFBundleShortVersionString</key>
 	<string>@VERSION@</string>
 	<key>CFBundleVersion</key>
-	<string>@VERSION@</string>
+	<string>@BUILD@</string>
 	<key>CFBundleSupportedPlatforms</key>
 	<array>
 		<string>@PLATFORM@</string>
@@ -27,6 +27,10 @@
 	<string>17.0</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<!-- The app encrypts only connections, with standard methods from the library rustls. Apple wants no documents for that
+	     as long as the app is not offered in France. For France this has to change, see README.md here. -->
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 	<!-- 1 is the iPhone, 2 the iPad. -->
 	<key>UIDeviceFamily</key>
 	<array>

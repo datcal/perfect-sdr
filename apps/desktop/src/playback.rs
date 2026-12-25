@@ -7,11 +7,13 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::SystemTime;
 
 use gpui::{Context, Div, div, prelude::*, px, rgb};
 use perfect_sdr_engine::{
-    AudioReceiver, Tape, band_in, file_address, has_two_channels, play, seconds_of,
+    AudioReceiver, SAMPLE_FREQUENCY, SAMPLE_NAME, Tape, band_in, file_address, has_two_channels,
+    play, sample_recording, seconds_of,
 };
 use serde_json::{Value, json};
 
@@ -57,6 +59,8 @@ pub struct Player {
     /// Its sound if there is no output. Without somebody who has it, the player would end.
     unheard: Option<AudioReceiver>,
     pub found: Vec<Found>,
+    /// The sample recording, while it is being made.
+    sample: Option<Receiver<Result<PathBuf, String>>>,
 }
 
 impl Player {
@@ -113,6 +117,9 @@ pub fn named(name: &str) -> Option<Named> {
 
 /// The same as `2026-12-24 04:05 UTC, 145.8000 MHz NFM`. Other names stay as they are.
 pub fn title(name: &str) -> String {
+    if name == SAMPLE_NAME {
+        return "Sample signals, made by the app".into();
+    }
     named(name).map_or_else(
         || name.to_string(),
         |n| {
@@ -279,8 +286,9 @@ impl Station {
     /// Runs with every refresh.
     pub fn follow_player(&mut self) {
         if let Some(tape) = self.tape() {
-            tape.set_repeat(self.is_on(REPEAT));
+            tape.set_repeat(self.is_on(REPEAT) || self.plays_sample());
         }
+        self.follow_sample();
         // Its radio was closed like any other.
         if self.player.path.is_some() && self.player.sound.is_none() && self.radio(PLAYED).is_none()
         {
@@ -291,6 +299,43 @@ impl Station {
         {
             self.list_recordings();
         }
+    }
+
+    fn plays_sample(&self) -> bool {
+        let path = self.player.path.as_deref();
+        path.is_some_and(|p| stem(p) == SAMPLE_NAME)
+    }
+
+    /// Plays signals that the app makes itself, so that everything can be tried without a radio.
+    pub fn play_sample(&mut self) {
+        if self.player.sample.is_some() || self.plays_sample() {
+            return;
+        }
+        let folder = self.recordings_folder();
+        let (sender, result) = channel();
+        std::thread::spawn(move || _ = sender.send(sample_recording(&folder)));
+        self.player.sample = Some(result);
+    }
+
+    fn follow_sample(&mut self) {
+        let Some(result) = &self.player.sample else {
+            return;
+        };
+        let made = match result.try_recv() {
+            Err(TryRecvError::Empty) => return,
+            made => made.unwrap_or_else(|_| Err("The sample recording cannot be made".into())),
+        };
+        self.player.sample = None;
+        if let Err(problem) = made.and_then(|path| self.open_recording(&path)) {
+            return self.say(problem);
+        }
+        self.show(Screen::Receive);
+        if let Some(index) = self.receivers.iter().position(|r| r.device == PLAYED) {
+            self.select(index);
+            self.tune(SAMPLE_FREQUENCY);
+            self.set_mode(Mode::Nfm);
+        }
+        self.list_recordings();
     }
 
     fn shows_recordings(&self) -> bool {
@@ -473,6 +518,10 @@ impl Station {
                         })),
                     )
                     .child(
+                        button("sample", "Sample signals", false)
+                            .on_click(Self::act(cx, Self::play_sample)),
+                    )
+                    .child(
                         button("open folder", "Open folder", false)
                             .on_click(Self::act(cx, |s| s.open_recordings = true)),
                     ),
@@ -534,7 +583,7 @@ impl Station {
             "paused": tape.is_paused(),
             "position_seconds": whole(tape.position()),
             "length_seconds": whole(tape.length()),
-            "repeat": self.is_on(REPEAT),
+            "repeat": self.is_on(REPEAT) || self.plays_sample(),
         })
     }
 
@@ -564,7 +613,8 @@ impl Station {
                 .ok_or("No recording is open")?
                 .set_paused(way == "pause"),
             Some("close") => self.close_recording(),
-            Some(_) => return Err("action must be list, play, pause or close".into()),
+            Some("sample") => self.play_sample(),
+            Some(_) => return Err("action must be list, play, pause, close or sample".into()),
         }
         self.list_recordings();
         let files: Vec<Value> = self
@@ -602,6 +652,7 @@ mod tests {
             title("20261224_040506Z_145000000Hz_IQ_2"),
             "2026-12-24 04:05 UTC, 145.0000 MHz band"
         );
+        assert_eq!(title(SAMPLE_NAME), "Sample signals, made by the app");
         for other in ["my contact", "2026_x_y_z", "20261224_ä40506_1Hz_AM", ""] {
             assert_eq!(title(other), other);
         }
