@@ -43,7 +43,8 @@ const ROWS: usize = 11;
 
 /// Hits that are shown at once. On a phone the keyboard takes half of the height.
 fn shown_rows() -> usize {
-    either(7, ROWS)
+    // The keyboard of an iPad takes a good part of the screen.
+    if tablet() { 6 } else { either(7, ROWS) }
 }
 
 /// Sliders that belong to the selected receiver or its radio, which [`SLIDERS`] leaves out.
@@ -123,6 +124,9 @@ impl Function {
     /// Where a hand would find it.
     fn place(&self) -> String {
         match self.home {
+            // An iPad has no tabs.
+            Some((Screen::Receive, _)) if tablet() => format!("Listen, {}", self.group),
+            Some((screen, _)) if tablet() => format!("{}, {}", screen.label(), self.group),
             Some((screen, tab)) => format!("{}, {tab}, {}", screen.label(), self.group),
             None => self.group.clone(),
         }
@@ -792,6 +796,11 @@ impl Station {
             .id("search")
             .occlude()
             .mt(px(either(52.0, 84.0)))
+            .when(tablet(), |d| {
+                d.mt(self.tablet.edges.top + px(20.0))
+                    .py(px(6.0))
+                    .rounded(px(16.0))
+            })
             .w(px(640.0))
             .max_w(relative(0.96))
             .bg(rgb(hue().panel))

@@ -14,6 +14,9 @@ use gpui::{
 use crate::station::*;
 use crate::theme::*;
 
+/// How wide a bar is with the space around it.
+const WIDE: f32 = 7.0;
+
 /// How far everything is scrolled, by the name of the list or the tab of the ribbon.
 #[derive(Default)]
 pub struct Scrolled(RefCell<HashMap<SharedString, ScrollHandle>>);
@@ -76,9 +79,16 @@ impl Station {
     ) -> Stateful<Div> {
         let handle = self.scrolled.of(name);
         self.show_typed(&handle);
-        let up = -f32::from(handle.offset().y);
+        // The bar is inside of the list. It must not count for how long that is, and must not reach over its end: the list
+        // would grow with it, and could be moved until nothing is left of it.
+        let lines = (0..handle.children_count()).filter_map(|i| handle.bounds_for_item(i));
+        let end = lines
+            .filter(|b| b.size.width != px(WIDE))
+            .fold(px(0.0), |end, b| end.max(b.bottom()));
+        let hidden = (end - handle.bounds().bottom()).clamp(px(0.0), handle.max_offset().y);
+        let up = (-f32::from(handle.offset().y)).clamp(0.0, hidden.into());
         let height = f32::from(handle.bounds().size.height);
-        let bar = bar(height, f32::from(handle.max_offset().y), up).map(|(length, place)| {
+        let bar = bar(height, hidden.into(), up).map(|(length, place)| {
             let press = move |this: &mut Self,
                               event: &MouseDownEvent,
                               _: &mut gpui::Window,
@@ -92,7 +102,7 @@ impl Station {
                 // It is inside of what is scrolled, so it has to move along.
                 .top(px(up + place))
                 .right_0()
-                .w(px(7.0))
+                .w(px(WIDE))
                 .h(px(length))
                 .child(
                     div()

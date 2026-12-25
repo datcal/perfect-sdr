@@ -46,7 +46,8 @@ impl Station {
 
     fn listen_head(&self, cx: &mut Context<Self>) -> Div {
         // They say less if there are many.
-        let narrow = self.is_upright() || self.receivers.len() > 3;
+        let upright = self.is_upright();
+        let narrow = upright || self.receivers.len() > 3;
         let chips: Vec<_> = self
             .receivers
             .iter()
@@ -68,7 +69,7 @@ impl Station {
                             .map(|r| square(r.color(), 11.0).rounded(px(2.0))),
                     )
                     .child(bold((i + 1).to_string()))
-                    .child(text)
+                    .when(!upright || on, |d| d.child(text))
                     .children(sound.map(|picture| icon(picture, 17.0, color)));
                 match on {
                     true => self.sheet_button("the receiver", Sheet::Radios, chip, cx),
@@ -139,6 +140,8 @@ impl Station {
         let maximized = listen && self.maximized == Some(device);
         let info = match radio.problem() {
             Some(problem) => problem.to_string(),
+            // There is only room for a few letters beside a picture.
+            None if self.screen == Screen::Sstv => String::new(),
             None => match self.recorded(device) {
                 Some(text) => format!("{}, {text}", radio.info()),
                 None => radio.info(),

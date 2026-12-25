@@ -527,7 +527,7 @@ impl Station {
         Some(
             row()
                 .absolute()
-                .top(self.tablet.edges.top + px(HEAD + 6.0))
+                .top(self.tablet.edges.top + px(8.0))
                 .left(px(RAIL + 40.0))
                 .right(px(40.0))
                 .justify_center()

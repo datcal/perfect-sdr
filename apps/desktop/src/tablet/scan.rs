@@ -72,7 +72,7 @@ impl Station {
                 true => d
                     .flex_col()
                     .child(signal)
-                    .child(controls.w_full().h(px(470.0))),
+                    .child(controls.w_full().h(gpui::relative(0.45))),
                 false => d.child(controls.w(px(322.0))).child(signal),
             });
         vec![head.into_any_element(), body.into_any_element()]
@@ -158,6 +158,7 @@ impl Station {
         ];
         let list = column()
             .id("scan controls")
+            .pr(px(10.0))
             .flex_1()
             .min_h_0()
             .gap(px(9.0))
@@ -230,26 +231,28 @@ impl Station {
                     .justify_end()
                     .gap(px(6.0))
                     .when(memory.is_none(), |d| {
-                        d.child(chip("save", "Save", false).on_click(cx.listener(
-                            move |s, _: &gpui::ClickEvent, _, cx| {
-                                cx.stop_propagation();
-                                let saved = s.add_memory(None, hz, mode, "Other");
-                                s.say(match saved {
-                                    Ok(m) => format!("Saved as {}", m.name),
-                                    Err(e) => e,
-                                });
-                                cx.notify();
-                            },
-                        )))
+                        d.child(
+                            chip("save", "Save", false)
+                                .when(present, |d| d.bg(rgb(hue().header)))
+                                .on_click(cx.listener(move |s, _: &gpui::ClickEvent, _, cx| {
+                                    cx.stop_propagation();
+                                    let saved = s.add_memory(None, hz, mode, "Other");
+                                    s.say(match saved {
+                                        Ok(m) => format!("Saved as {}", m.name),
+                                        Err(e) => e,
+                                    });
+                                    cx.notify();
+                                })),
+                        )
                     })
                     .child(
-                        chip("skip", if skipped { "Skipped" } else { "Skip" }, skipped).on_click(
-                            cx.listener(move |s, _: &gpui::ClickEvent, _, cx| {
+                        chip("skip", if skipped { "Skipped" } else { "Skip" }, skipped)
+                            .when(present && !skipped, |d| d.bg(rgb(hue().header)))
+                            .on_click(cx.listener(move |s, _: &gpui::ClickEvent, _, cx| {
                                 cx.stop_propagation();
                                 s.skip(hz, !skipped);
                                 cx.notify();
-                            }),
-                        ),
+                            })),
                     );
                 let name = match memory {
                     Some(m) => text(m.name.clone()),

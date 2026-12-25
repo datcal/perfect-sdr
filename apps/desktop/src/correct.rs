@@ -149,7 +149,7 @@ impl Station {
             .gap(px(4.0))
             .children(lines)
             .when(none, |d| {
-                d.items_end()
+                d.when(!tablet(), |d| d.items_end())
                     .text_color(rgb(hue().text_soft))
                     .child("Connect a real radio first")
             })

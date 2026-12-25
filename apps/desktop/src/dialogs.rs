@@ -869,7 +869,7 @@ impl Station {
             }
             ("Audio", _) => {
                 "For the sound of all radios together. Volume, filter, noise reduction and the ear of a single receiver are in its \
-                 controls on the Receive screen. Recordings are not changed by any of this."
+                 controls where you listen. Recordings are not changed by any of this."
             }
             ("Radios", _) => {
                 "To find the correction, tune to a steady signal whose frequency you know, such as a beacon or a broadcast \

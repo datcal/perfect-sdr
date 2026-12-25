@@ -182,7 +182,12 @@ impl Station {
             .child(
                 row()
                     .gap(px(8.0))
-                    .child(gpui::div().flex_1().child(self.field(NAME, "Name", cx)))
+                    .child(
+                        gpui::div().flex_1().child(
+                            self.field(NAME, "Name", cx)
+                                .when(tablet(), |d| d.rounded(px(10.0))),
+                        ),
+                    )
                     .child(
                         button("save layout", "Save the present layout", false)
                             .on_click(Self::act(cx, Self::save_typed_layout)),

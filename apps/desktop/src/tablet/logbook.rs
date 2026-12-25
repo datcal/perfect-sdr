@@ -285,7 +285,7 @@ impl Station {
             .min_h_0()
             .gap(px(10.0))
             .map(|d| match upright {
-                true => d.w_full().h(px(430.0)),
+                true => d.w_full().h(px(492.0)),
                 false => d.flex_col().w(px(388.0)),
             });
         let Some(c) = self.contacts.get(self.contact).cloned() else {
