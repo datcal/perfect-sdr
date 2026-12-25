@@ -74,8 +74,10 @@ Swipe over the waterfall to move along the band, zoom with two fingers, tap a si
 the menu. Recordings and pictures are in the Files app, under On My iPad or On My iPhone, Perfect SDR. The radio has to be in the network: on
 USB is not possible, and neither are parts in windows of their own. It was tried on one iPad, an iPad Pro 12.9 of 2020.
 
-A phone shows one screen at a time. The bar at the bottom changes it, and the other screens, the memories and the settings are
-under More. What the ribbon has on a larger screen is under Functions.
+A phone has five places in the bar at the bottom: Listen, Satellites, Logbook, Tools and Settings. While you listen, everything
+opens over the lower half of the picture: tap the name of the radio for radios and receivers, the star for saved frequencies, the
+frequency to type another one, and Mode, Filter, Squelch, Gain or the step to change them. Scan, SSTV, propagation, rewind,
+recordings and the test transmitter are under Tools.
 
 ### Updates
 

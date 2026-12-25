@@ -138,6 +138,35 @@ impl Station {
             })
     }
 
+    /// Below which level the selected receiver is silent.
+    pub fn squelch_words(&self) -> String {
+        let sample = self.current().is_some_and(Radio::is_sample);
+        match self.value(Slider::Squelch) {
+            0.0 => "Off".into(),
+            v if sample => format!("{:.0} dBm", v - 128.0),
+            v => format!("{:.0} dB", v * 0.8 - 80.0),
+        }
+    }
+
+    /// The gain of the radio of the selected receiver.
+    pub fn gain_words(&self) -> String {
+        let Some(radio) = self.current() else {
+            return String::new();
+        };
+        match (&radio.source, self.value(Slider::Gain)) {
+            (_, 0.0) => "Auto".into(),
+            (Source::Sample { .. }, v) => format!("{:.1} dB", v * 0.496),
+            _ if radio.is_direct() => "Fixed".into(),
+            (Source::Live { status, .. }, v) => {
+                let steps = status.receiver.as_ref().map_or(29, |r| r.gain_count) as f32;
+                match (v / 100.0 * steps).round() {
+                    0.0 => "Auto".into(),
+                    step => format!("{step:.0} of {steps:.0}"),
+                }
+            }
+        }
+    }
+
     pub fn controls(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         let panel = column()
             .id("controls")
@@ -210,115 +239,11 @@ impl Station {
             .child(amount(format!("{:.0} %", rx.volume), 40.0))
             .children(self.info("Volume", cx));
 
-        let squelch = match number(Slider::Squelch) {
-            0.0 => "Off".into(),
-            v if sample => format!("{:.0} dBm", v - 128.0),
-            v => format!("{:.0} dB", v * 0.8 - 80.0),
-        };
-        let gain = match (&radio.source, number(Slider::Gain)) {
-            (_, 0.0) => "Auto".into(),
-            (Source::Sample { .. }, v) => format!("{:.1} dB", v * 0.496),
-            _ if radio.is_direct() => "Fixed".into(),
-            (Source::Live { status, .. }, v) => {
-                let steps = status.receiver.as_ref().map_or(29, |r| r.gain_count) as f32;
-                match (v / 100.0 * steps).round() {
-                    0.0 => "Auto".into(),
-                    step => format!("{step:.0} of {steps:.0}"),
-                }
-            }
-        };
+        let (squelch, gain) = (self.squelch_words(), self.gain_words());
         let (floor, contrast) = radio
             .scope
             .borrow()
             .colors(number(Slider::Floor), number(Slider::Contrast));
-
-        if phone() {
-            let title = |name: &'static str, value: String, cx: &mut Context<Self>| {
-                row()
-                    .h(px(30.0))
-                    .justify_between()
-                    .child(self.title(name, name, cx))
-                    .child(div().text_color(rgb(hue().text_soft)).child(value))
-            };
-            let part = || {
-                column()
-                    .flex_none()
-                    .px(px(12.0))
-                    .py(px(5.0))
-                    .border_t_1()
-                    .border_color(rgb(hue().line))
-            };
-            let switched = |name: &'static str, slider, value: String, cx: &mut Context<Self>| {
-                row()
-                    .h(px(tap(26.0)))
-                    .gap(px(10.0))
-                    .child(
-                        checkbox(name, self.is_on(name))
-                            .ml(px(-11.0))
-                            .mr(px(-10.0))
-                            .on_click(Self::act(cx, move |s| s.toggle(name))),
-                    )
-                    .child(self.label(name, name, cx).flex_none().w(px(90.0)))
-                    .child(self.slider(slider, cx))
-                    .child(amount(value, 62.0))
-            };
-            let speeds = ["Off", "Fast", "Medium", "Slow"].map(|o| {
-                button(o, o, self.option("AGC") == o)
-                    .flex_1()
-                    .px(px(0.0))
-                    .on_click(Self::act(cx, move |s| s.set_option("AGC", o)))
-            });
-            let notch = match self.notch_frequency() {
-                0.0 => "Auto".into(),
-                hz => format!("{hz:.0} Hz"),
-            };
-            let reduction = format!("{:.0} dB", number(Slider::Reduction) * 0.3);
-            let blanker = format!("{:.0}", number(Slider::Blanker));
-            let floor = format!("{floor:.0} {unit}");
-            let contrast = format!("{contrast:.0} dB");
-            let volume = format!("{:.0} %", rx.volume);
-            return self.scrolls(
-                "controls",
-                panel
-                    .child(
-                        part()
-                            .child(title("Filter", format!("{} kHz", rx.width), cx))
-                            .child(self.filter(rx, radio))
-                            .child(row().child(self.slider(Slider::Width, cx))),
-                    )
-                    .child(
-                        part()
-                            .child(self.slider_row("Volume", Slider::Volume, volume, cx))
-                            .child(self.slider_row("Squelch", Slider::Squelch, squelch, cx))
-                            .child(self.slider_row("RF gain", Slider::Gain, gain, cx)),
-                    )
-                    .child(
-                        part().child(
-                            row()
-                                .gap(px(4.0))
-                                .child(self.label("AGC", "AGC", cx).flex_none().w(px(56.0)))
-                                .children(speeds),
-                        ),
-                    )
-                    .child(
-                        part()
-                            .child(switched("Reduction", Slider::Reduction, reduction, cx))
-                            .child(switched("Blanker", Slider::Blanker, blanker, cx))
-                            .child(switched("Notch", Slider::Notch, notch, cx)),
-                    )
-                    .child(
-                        part()
-                            .child(self.slider_row("Floor", Slider::Floor, floor, cx))
-                            .child(self.slider_row("Contrast", Slider::Contrast, contrast, cx)),
-                    )
-                    .child(
-                        part()
-                            .pb(px(28.0))
-                            .child(self.audio_spectrum(rx, radio, level, cx)),
-                    ),
-                cx,
-            );
-        }
 
         let grid = |buttons: Vec<Stateful<Div>>, columns: usize| {
             let mut buttons = buttons
@@ -467,7 +392,7 @@ impl Station {
     }
 
     /// What is heard, by tone. Made up for the sample radios.
-    fn audio_spectrum(
+    pub fn audio_spectrum(
         &self,
         rx: &Receiver,
         radio: &Radio,
@@ -834,7 +759,7 @@ impl Station {
     }
 
     /// The channel filter drawn over the signal.
-    fn filter(&self, rx: &Receiver, radio: &Radio) -> Div {
+    pub fn filter(&self, rx: &Receiver, radio: &Radio) -> Div {
         let (low, high) = rx.edges();
         let middle = rx.frequency + (low + high) / 2.0;
         // The widest filter takes 208 of 262 pixels.

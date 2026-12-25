@@ -533,7 +533,10 @@ impl Station {
             self.set_kind(kind);
             self.show_transponder();
             if let Some(back) = self.way_back().filter(|_| came) {
-                let words = format!("{} is in the group Go to", back_words(&back));
+                let words = match phone() {
+                    true => format!("{} is on the page of QO-100", back_words(&back)),
+                    false => format!("{} is in the group Go to", back_words(&back)),
+                };
                 self.notice = Some((words, self.ticks));
             }
         } else if let Some(rx) = self.receiver_mut().filter(|_| new) {
@@ -705,7 +708,7 @@ impl Station {
         }
     }
 
-    fn selected_report(&self) -> Option<TransponderReport> {
+    pub fn selected_report(&self) -> Option<TransponderReport> {
         let rx = self.receiver().filter(|r| self.is_on_transponder(r))?;
         let mut report = self.transponder_report(rx.device)?;
         // The engine compares what is heard, which may be another receiver of this radio.

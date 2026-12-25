@@ -644,15 +644,6 @@ const TEXTS: &[(&str, &str)] = &[
         "Puts a small i next to every menu and setting. Press it to read what it does. Turn this off once you know your way around.",
     ),
     (
-        "Tune",
-        "Moves the frequency down or up by one step. Press the step to change its size.",
-    ),
-    (
-        "More controls",
-        "Opens filter, volume, squelch, gain, noise and waterfall settings for the selected receiver.",
-    ),
-    ("More", "All other parts of the program."),
-    (
         "Layout tab",
         "How the radios share the screen, and ready-made arrangements.",
     ),

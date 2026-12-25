@@ -80,7 +80,7 @@ pub const AMATEUR: [(&str, f64, Mode); 9] = [
     ("23 cm", 1296.2, Mode::Usb),
 ];
 
-const SERVICES: [(&str, f64, Mode); 7] = [
+pub const SERVICES: [(&str, f64, Mode); 7] = [
     ("FM", 100.0, Mode::Wfm),
     ("Air", 121.5, Mode::Am),
     ("Marine", 156.8, Mode::Nfm),
@@ -176,7 +176,7 @@ impl Station {
         }
     }
 
-    fn mute_all(&mut self, muted: impl Fn(usize, usize) -> bool) {
+    pub fn mute_all(&mut self, muted: impl Fn(usize, usize) -> bool) {
         let selected = self.selected();
         self.receivers
             .iter_mut()

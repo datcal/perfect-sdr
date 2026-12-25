@@ -75,6 +75,30 @@ pub fn section(
     })
 }
 
+/// A map of the world. `view` says which place is in the middle of an area of this size, and how many pixels a degree has.
+/// It goes on where it ends, so that it can be moved around the whole earth.
+pub fn globe(
+    view: impl FnOnce((f32, f32)) -> ((f32, f32), f32) + 'static,
+    paint: impl Fn(&mut Brush) + 'static,
+) -> impl IntoElement {
+    drawing(1.0, move |b| {
+        let (w, h) = b.size;
+        let (center, scale) = view(b.size);
+        let left = center.0 - w / scale / 2.0;
+        let middle = b.origin;
+        b.scale = scale;
+        b.origin.y += px(h / 2.0 - center.1 * scale);
+        for shift in [-360.0, 0.0, 360.0] {
+            // The outline of the land reaches a bit over the edges.
+            if left > shift + 380.0 || left + w / scale < shift - 20.0 {
+                continue;
+            }
+            b.origin.x = middle.x + px((shift - left) * scale);
+            paint(b);
+        }
+    })
+}
+
 impl Brush<'_> {
     /// So many units of a small map in units of this one, for marks that do not grow with a large map.
     pub fn mark(&self, units: f32) -> f32 {
@@ -235,6 +259,8 @@ impl Brush<'_> {
     /// The continents. One unit is one degree, with 180° west and the north pole at 0, 0.
     pub fn land(&mut self, color: u32, coast: Option<u32>) {
         type Key = (Point<Pixels>, u32);
+        /// Lines that begin outside of the window may still reach into it.
+        const EDGE: f32 = 8.0;
         thread_local! {
             // Preparing the outline takes a while, and the maps rarely move.
             static READY: RefCell<Vec<(Key, Path, Option<Path>)>> = const { RefCell::new(Vec::new()) };
@@ -245,8 +271,24 @@ impl Brush<'_> {
                 .iter()
                 .any(|r| r.0 == key && r.2.is_some() == coast.is_some())
             {
+                // Enlarged, most of the earth is outside.
+                let seen = |part: &&Vec<(f32, f32)>| {
+                    let within = |low: f32, high: f32, start: Pixels, whole: f32| {
+                        let start = f32::from(start);
+                        start + high * self.scale > -EDGE && start + low * self.scale < whole + EDGE
+                    };
+                    let range = |pick: fn(&(f32, f32)) -> f32| {
+                        part.iter()
+                            .map(pick)
+                            .fold((f32::MAX, f32::MIN), |r, v| (r.0.min(v), r.1.max(v)))
+                    };
+                    let ((left, right), (top, bottom)) = (range(|p| p.0), range(|p| p.1));
+                    let window = self.window.viewport_size();
+                    within(left, right, self.origin.x, f32::from(window.width))
+                        && within(top, bottom, self.origin.y, f32::from(window.height))
+                };
                 let build = |mut path: PathBuilder| {
-                    for part in outline() {
+                    for part in outline().iter().filter(seen) {
                         path.add_polygon(
                             &part.iter().map(|p| self.at(*p)).collect::<Vec<_>>(),
                             true,

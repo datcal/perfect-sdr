@@ -45,7 +45,7 @@ fn soft(text: impl Into<SharedString>) -> Div {
 }
 
 /// A frequency in groups of three digits.
-fn grouped(hz: f64) -> String {
+pub fn grouped(hz: f64) -> String {
     let hz = hz.round() as u64;
     format!(
         "{} {:03} {:03}",

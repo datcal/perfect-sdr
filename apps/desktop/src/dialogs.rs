@@ -14,7 +14,6 @@ use crate::help;
 use crate::journal;
 use crate::orbit;
 use crate::passes;
-use crate::phone::{NO_PAGE, back_button};
 use crate::qo100;
 use crate::records::FileWish;
 use crate::rewind;
@@ -500,6 +499,7 @@ impl Station {
             )
             .on_mouse_down(MouseButton::Left, cx.listener(press))
             .on_mouse_down(MouseButton::Right, cx.listener(press))
+            .child(Self::stays(cx))
     }
 
     pub fn dialog_window(&self, dialog: Dialog, cx: &mut Context<Self>) -> Stateful<Div> {
@@ -522,10 +522,9 @@ impl Station {
         // A question stays a small window. Everything else fills a phone.
         let fills = phone() && dialog != Dialog::Question;
         let title = match self.page {
-            page if fills && dialog == Dialog::Settings && page != NO_PAGE => page,
+            page if fills && dialog == Dialog::Settings => page,
             _ => title,
         };
-        let back = fills && dialog == Dialog::Settings && self.page != NO_PAGE;
         let content = match height {
             None if fills => column().flex_1().min_h_0().child(
                 self.scrolls(
@@ -556,32 +555,44 @@ impl Station {
                 // As high as its rows, unless the content changes while it is open.
                 _ => d.w(px(700.0)).max_h_full().when_some(height, |d, h| d.h(h)),
             })
-            .bg(rgb(hue().panel))
-            .border_1()
-            .border_color(rgb(hue().edge))
-            .shadow_lg()
-            .child(
-                row()
+            .bg(rgb(if fills { hue().background } else { hue().panel }))
+            .when(!fills, |d| {
+                d.border_1().border_color(rgb(hue().edge)).shadow_lg()
+            })
+            .child(match fills {
+                // As above every page of a phone.
+                true => row()
+                    .flex_none()
+                    .relative()
+                    .h(px(50.0))
+                    .child(Self::stays(cx))
+                    .child(
+                        row()
+                            .id("close dialog")
+                            .flex_1()
+                            .h_full()
+                            .pl(px(12.0))
+                            .gap(px(5.0))
+                            .cursor_pointer()
+                            .child(icon("before", 17.0, hue().text))
+                            .child("Back")
+                            .on_click(Self::act(cx, |s| s.dialog = None)),
+                    )
+                    .child(self.title(title, title, cx).flex_none().text_size(px(17.0)))
+                    .child(div().flex_1()),
+                false => row()
                     .flex_none()
                     .justify_between()
                     .h(px(either(48.0, 32.0)))
-                    .pl(px(if back { 0.0 } else { 14.0 }))
+                    .pl(px(14.0))
                     .pr(px(4.0))
                     .bg(rgb(hue().header))
-                    .child(
-                        row()
-                            .children(back.then(|| {
-                                back_button("all settings").on_click(Self::act(cx, |s| {
-                                    s.page = NO_PAGE;
-                                }))
-                            }))
-                            .child(self.title(title, title, cx)),
-                    )
+                    .child(self.title(title, title, cx))
                     .child(close("close dialog").on_click(Self::act(cx, |s| {
                         s.dialog = None;
                         s.question = None;
                     }))),
-            )
+            })
             .child(content)
             // The status bar is dark behind the cover, and what was just pressed is here.
             .children(self.notice.as_ref().map(|n| {
@@ -605,7 +616,7 @@ impl Station {
         .justify_center()
         .map(|d| match fills {
             // Also behind the clock and the mark at the bottom.
-            true => d.bg(rgb(hue().header)),
+            true => d.bg(rgb(hue().background)),
             false => d.bg(rgba(0x0000008c)),
         })
         .child(window)
@@ -815,21 +826,6 @@ impl Station {
                 .flex_none()
                 .on_click(Self::act(cx, move |s| s.page = page))
         });
-        if phone() && self.page == NO_PAGE {
-            return column().child(
-                self.scrolls(
-                    "settings pages",
-                    column()
-                        .id("settings pages")
-                        .flex_1()
-                        .min_h_0()
-                        .overflow_y_scroll()
-                        .px(px(8.0))
-                        .children(pages),
-                    cx,
-                ),
-            );
-        }
         let way = self.way(self.page);
         let rows: Vec<_> = items(self.page, way)
             .into_iter()
@@ -959,7 +955,7 @@ impl Station {
             }
             ("Station", _) => {
                 "The place is used for satellites and distances. The callsign and the place are written into new contacts, and \
-                 stay on this computer until you switch on sync or share a logbook."
+                 stay on this device until you switch on sync or share a logbook."
             }
             ("Propagation", _) => {
                 "By itself loads from NOAA and wspr.live while the screen is open. Your location is not sent."
@@ -1043,7 +1039,7 @@ impl Station {
             position,
             time,
         } = menu;
-        let entries = if time.is_some() { 6.0 } else { 5.0 };
+        let entries = if time.is_some() { 6.0 } else { 5.0 } + either(1.0, 0.0);
         let height = 38.0 + entries * tap(24.0);
         let (x, y) = Self::inside(position, 200.0, height, window);
         let entry = |name: &'static str| flat(name, name).w_full();
@@ -1099,7 +1095,13 @@ impl Station {
                 s.tune_radio(device, frequency);
                 s.show_with_receiver(Screen::Logbook);
                 s.edit("Call");
-            })));
+            })))
+            .children((phone() && self.screen == Screen::Receive).then(|| {
+                entry("Spectrum and waterfall").on_click(Self::act(cx, |s| {
+                    s.menu = None;
+                    s.open_view();
+                }))
+            }));
         Self::cover("menu cover", cx, |s| s.menu = None).child(content)
     }
 

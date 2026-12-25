@@ -149,6 +149,11 @@ impl Station {
         list.set_offset(point(list.offset().x, px(to)));
     }
 
+    /// Goes to the start of a list.
+    pub fn scroll_up(&self, name: &'static str) {
+        self.scrolled.of(name).set_offset(point(px(0.0), px(0.0)));
+    }
+
     /// Where a list was scrolled to when its bar was taken.
     pub fn scroll_place(&self, name: &'static str) -> Pixels {
         self.scrolled.of(name).offset().y

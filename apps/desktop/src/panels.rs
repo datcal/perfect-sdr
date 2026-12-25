@@ -26,6 +26,11 @@ fn right(text: impl Into<SharedString>) -> Div {
     row().justify_end().child(text.into())
 }
 
+/// What can be chosen for one of them.
+pub fn choices(name: &str) -> &'static [&'static str] {
+    CHOICES.iter().find(|c| c.0 == name).map_or(&[], |c| c.1)
+}
+
 impl Station {
     /// The frame of a part at the right edge, with a line above it that says what it is.
     pub fn side(

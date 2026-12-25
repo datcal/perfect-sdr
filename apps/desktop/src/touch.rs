@@ -9,9 +9,10 @@
 use std::ops::Range;
 
 use gpui::{
-    Bounds, Canvas, Context, Entity, EntityInputHandler, Hitbox, HitboxBehavior, IntoElement,
-    KeyDownEvent, Keystroke, LongPressEvent, Pixels, Point, ScrollEvent, ScrollSource, Styled,
-    TouchDragEvent, TouchPhase, UTF16Selection, Window, canvas, px,
+    App, Bounds, Canvas, Context, Entity, EntityInputHandler, Hitbox, HitboxBehavior, IntoElement,
+    KeyDownEvent, Keystroke, LongPressEvent, MouseButton, MouseDownEvent, MouseUpEvent, Pixels,
+    PlatformInput, Point, ScrollEvent, ScrollSource, Styled, TouchDragEvent, TouchPhase,
+    UTF16Selection, Window, canvas, px,
 };
 
 use crate::choice::At;
@@ -71,6 +72,39 @@ impl Station {
                         });
                         // Otherwise lifting the finger would be a tap.
                         window.prevent_default();
+                    }
+                });
+            },
+        )
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full()
+    }
+
+    /// Lies over buttons that stay where they are while a list beside them still rolls. GPUI takes a tap then only for
+    /// stopping the list, so one would have to touch the button twice.
+    pub fn stays(cx: &mut Context<Self>) -> Canvas<Hitbox> {
+        let station = cx.entity();
+        canvas(
+            |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
+            move |_, hitbox, window, _| {
+                window.on_mouse_event(move |event: &ScrollEvent, phase, window, cx| {
+                    if !phase.bubble() || event.source != ScrollSource::Touch {
+                        return;
+                    }
+                    let here = hitbox.is_hovered(window).then_some(event.position);
+                    let still = event.delta.pixel_delta(px(18.0)) == Point::default();
+                    let tapped = station.update(cx, |s, _| match event.touch_phase {
+                        TouchPhase::Started if here.is_some() => {
+                            s.stopped = here.filter(|_| still);
+                            false
+                        }
+                        TouchPhase::Ended if here.is_some() => s.stopped.take().is_some() && still,
+                        _ => false,
+                    });
+                    if let Some(position) = here.filter(|_| tapped) {
+                        window.defer(cx, move |window, cx| tap(position, window, cx));
                     }
                 });
             },
@@ -181,6 +215,9 @@ impl Station {
             return;
         }
         self.pinched = true;
+        if self.pinch_globe(place, factor as f32) {
+            return;
+        }
         if self.screen == Screen::Scan {
             self.scan.pinch(place, factor);
             return;
@@ -313,6 +350,24 @@ impl EntityInputHandler for Station {
     fn text_length_utf16(&mut self, _: &mut Window, _: &mut Context<Self>) -> Option<usize> {
         Some(self.typed().encode_utf16().count())
     }
+}
+
+/// A click where a finger was.
+fn tap(position: Point<Pixels>, window: &mut Window, cx: &mut App) {
+    let down = MouseDownEvent {
+        button: MouseButton::Left,
+        position,
+        click_count: 1,
+        ..Default::default()
+    };
+    let up = MouseUpEvent {
+        button: MouseButton::Left,
+        position,
+        click_count: 1,
+        ..Default::default()
+    };
+    window.dispatch_event(PlatformInput::MouseDown(down), cx);
+    window.dispatch_event(PlatformInput::MouseUp(up), cx);
 }
 
 /// Middle and width of the picture after zooming around a frequency.

@@ -799,6 +799,8 @@ pub struct Station {
     pub swiped: Option<(usize, f64)>,
     /// Two fingers zoom, so that the first of them does not also move the band.
     pub pinched: bool,
+    /// Where a finger stopped what still rolled.
+    pub stopped: Option<Point<Pixels>>,
     /// A text was just chosen, so the keyboard on the screen has to come.
     pub wants_keyboard: bool,
     pub measuring: Measuring,
@@ -837,6 +839,8 @@ pub struct Station {
 pub enum Place {
     Slider(Slider),
     Timeline,
+    /// The map that fills the screen of a phone.
+    Globe,
     Navigator(usize),
     /// A row of radios, or a column if true.
     Pane(bool, usize),
@@ -1072,6 +1076,7 @@ impl Station {
             dragging: None,
             swiped: None,
             pinched: false,
+            stopped: None,
             wants_keyboard: false,
             window: (1440.0, 900.0),
             windows: HashMap::new(),
@@ -2490,7 +2495,7 @@ impl Station {
 
     /// Tunes and sets the mode, unless the frequency cannot be reached.
     pub fn jump_with(&mut self, frequency: f64, mode: Mode) {
-        self.leave_page();
+        self.close_over();
         self.jump(frequency);
         if self.receiver().is_some_and(|r| r.frequency == frequency) {
             self.set_mode(mode);
@@ -3039,7 +3044,7 @@ impl Station {
                 "enter" => {
                     self.editing = None;
                     match field {
-                        _ if FORM.contains(&field) => self.log_contact(),
+                        _ if FORM.contains(&field) => self.save_contact(),
                         "Memory name" => self.rename_memory(),
                         layouts::NAME => self.save_typed_layout(),
                         _ if schedule::FIELDS.contains(&field) => self.add_typed_plan(),

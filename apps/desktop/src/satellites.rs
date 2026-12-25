@@ -25,7 +25,7 @@ fn minutes(seconds: f64) -> String {
     }
 }
 
-fn grid(b: &mut Brush, line: f32) {
+pub fn grid(b: &mut Brush, line: f32) {
     let white = clear(hue().text_strong, 0x12);
     for i in 1..6 {
         b.rect(i as f32 * 60.0, 0.0, line / b.scale, 180.0, white);
@@ -33,7 +33,7 @@ fn grid(b: &mut Brush, line: f32) {
     }
 }
 
-fn home(b: &mut Brush, place: Option<Location>) {
+pub fn home(b: &mut Brush, place: Option<Location>) {
     let Some(place) = place else { return };
     let (x, y) = orbit::spot(place.latitude, place.longitude);
     let arm = b.mark(3.0);
@@ -49,7 +49,7 @@ fn home(b: &mut Brush, place: Option<Location>) {
     );
 }
 
-fn area(b: &mut Brush, parts: &[Vec<(f32, f32)>]) {
+pub fn area(b: &mut Brush, parts: &[Vec<(f32, f32)>]) {
     b.shapes(parts, None, None, clear(hue().text_strong, 0x1a));
     b.shapes(parts, Some(1.4), None, rgb(hue().text_strong));
 }
@@ -80,6 +80,9 @@ fn headline() -> Div {
 fn right_text(text: impl Into<gpui::SharedString>) -> Div {
     row().justify_end().child(text.into())
 }
+
+/// What a button that helps is called, and what it does.
+pub type Remedy = (&'static str, fn(&mut Station));
 
 impl Station {
     /// Follows another satellite because somebody chose it. A radio that went to QO-100 goes back.
@@ -117,7 +120,7 @@ impl Station {
             .collect()
     }
 
-    fn hours(&self) -> f64 {
+    pub fn hours(&self) -> f64 {
         self.option("Hours ahead")
             .trim_end_matches(" h")
             .parse()
@@ -134,7 +137,7 @@ impl Station {
     }
 
     /// Where the orbit comes from, and whether something is wrong with it.
-    fn orbit_note(&self, satellite: usize) -> String {
+    pub fn orbit_note(&self, satellite: usize) -> String {
         match self.sky.epoch(satellite, now()) {
             _ if self.sky.is_loading() => "Loading orbit data".into(),
             None => "No orbit data yet".into(),
@@ -741,30 +744,40 @@ impl Station {
             .child(self.pass_table(&shown, cx))
     }
 
-    /// Takes the place of the passes while there are none, and says why.
-    fn no_pass(&self, cx: &mut Context<Self>) -> Div {
-        let mut step = |id: &'static str, action: fn(&mut Self)| {
-            button(id, id, false).on_click(Self::act(cx, action))
-        };
+    /// Why there are no passes, and what helps.
+    pub fn why_no_pass(&self) -> (&'static str, Option<Remedy>) {
         let missing = self
             .satellites_wanted()
             .iter()
             .all(|s| matches!(self.sky.outlook(*s, now()), Outlook::NoData));
-        let (text, action) = if self.sky.is_loading() {
+        if self.sky.is_loading() {
             ("Loading orbit data.", None)
         } else if missing {
             (
                 "There is no orbit data yet. It is loaded from the internet once and then kept.",
-                Some(step("Update", |s| s.update_orbits())),
+                Some(("Update", |s| s.update_orbits())),
             )
         } else if self.sky.home().is_none() {
             (
                 "Passes are calculated for the place of your station. Enter its grid locator, such as JO40 or JO40ab.",
-                Some(step("My location", |s| s.open_settings("Station"))),
+                Some(("My location", |s| s.open_settings("Station"))),
             )
         } else {
-            ("No pass fits what is chosen in the tab Passes.", None)
-        };
+            (
+                either(
+                    "No pass fits what is chosen under Options.",
+                    "No pass fits what is chosen in the tab Passes.",
+                ),
+                None,
+            )
+        }
+    }
+
+    /// Takes the place of the passes while there are none, and says why.
+    fn no_pass(&self, cx: &mut Context<Self>) -> Div {
+        let (text, action) = self.why_no_pass();
+        let action =
+            action.map(|(name, run)| button(name, name, false).on_click(Self::act(cx, run)));
         column()
             .flex_none()
             .w(px(self.extent(Part::Passes)))

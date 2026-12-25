@@ -19,7 +19,7 @@ use crate::theme::*;
 use crate::windows::Module;
 
 /// Distance from the station in km.
-fn distance(grid: &str, home: Location) -> Option<f64> {
+pub fn distance(grid: &str, home: Location) -> Option<f64> {
     let a = Location::from_grid(grid)?;
     let (from, to) = (a.latitude.to_radians(), home.latitude.to_radians());
     let turn = (a.longitude - home.longitude).to_radians();
@@ -385,7 +385,6 @@ impl Station {
         .when(i == self.contact, |d| d.bg(rgb(hue().row_selected)))
         .on_click(Self::act(cx, move |s| {
             s.contact = i;
-            s.show_card();
         }))
     }
 
@@ -472,7 +471,7 @@ impl Station {
         )
     }
 
-    fn card_picture(&self, c: &Contact) -> Div {
+    pub fn card_picture(&self, c: &Contact) -> Div {
         let design = self.choice("Card design");
         let card::Colors {
             back,
