@@ -49,6 +49,7 @@ impl Station {
         // The mark at the bottom of an iPad would cover the messages in the status bar, that of a phone the screens.
         let mark = insets.bottom.min(px(either(22.0, 12.0)));
         let keyboard = window.insets().ime.bottom;
+        self.typing.covered = keyboard > mark;
         // Behind what covers the screen nothing has to move.
         let covered = self.dialog.is_some() || self.search.is_open();
         insets.bottom = if covered { mark } else { keyboard.max(mark) };
@@ -132,7 +133,9 @@ impl Station {
             .children(self.dialog.map(|dialog| {
                 let window = self.dialog_window(dialog, cx);
                 match phone {
-                    false => window.pb(keyboard),
+                    false => window
+                        .pb(keyboard)
+                        .when(keyboard > mark, |d| d.pt(insets.top)),
                     true => window
                         .pt(insets.top)
                         .pb(keyboard.max(mark))

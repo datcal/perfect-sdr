@@ -88,19 +88,24 @@ impl Station {
                 hue().input_line
             }))
             .bg(rgb(hue().input))
-            .overflow_hidden()
-            .whitespace_nowrap()
             .cursor(gpui::CursorStyle::IBeam)
-            .child(if blank { dim(empty) } else { div().child(text) })
-            .child(
-                div()
-                    .flex_none()
-                    .w(px(1.0))
-                    .h(px(15.0))
-                    .when(caret, |d| d.bg(rgb(hue().text_strong))),
-            )
             .relative()
+            // Outside of what is cut off at the edges, so that it finds what the list around the field shows.
             .children(editing.then(|| self.typed_place(name)))
+            .child(
+                row()
+                    .size_full()
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .child(if blank { dim(empty) } else { div().child(text) })
+                    .child(
+                        div()
+                            .flex_none()
+                            .w(px(1.0))
+                            .h(px(15.0))
+                            .when(caret, |d| d.bg(rgb(hue().text_strong))),
+                    ),
+            )
             .on_click(Self::act(cx, move |s| s.edit(name)))
     }
 

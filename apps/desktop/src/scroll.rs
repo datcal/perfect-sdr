@@ -24,12 +24,19 @@ impl Scrolled {
     }
 }
 
-/// A field and where it is in the window.
-type Place = (&'static str, Bounds<Pixels>);
+/// Where a field is in the window, and what is visible of the list around it.
+#[derive(Clone, Copy)]
+struct Place {
+    field: &'static str,
+    itself: Bounds<Pixels>,
+    around: Bounds<Pixels>,
+}
 
 /// Keeps the field that is typed into above the keyboard on the screen.
 #[derive(Default)]
 pub struct Typing {
+    /// Whether there is a keyboard on the screen.
+    pub covered: bool,
     place: Rc<Cell<Option<Place>>>,
     /// The field and the height of the list it was looked for in. Only once, so that the list can still be moved.
     done: Cell<Option<(&'static str, Pixels)>>,
@@ -104,7 +111,14 @@ impl Station {
     pub fn typed_place(&self, field: &'static str) -> Canvas<()> {
         let place = self.typing.place.clone();
         canvas(
-            move |bounds, _, _| place.set(Some((field, bounds))),
+            move |itself, window, _| {
+                let around = window.content_mask().bounds;
+                place.set(Some(Place {
+                    field,
+                    itself,
+                    around,
+                }));
+            },
             |_, (), _, _| {},
         )
         .absolute()
@@ -113,23 +127,22 @@ impl Station {
 
     /// Moves this list if the field that is typed into is in it and not in sight.
     fn show_typed(&self, list: &ScrollHandle) {
-        let Some(field) = self.editing.filter(|_| phone()) else {
+        let Some(field) = self.editing.filter(|_| self.typing.covered) else {
             self.typing.done.set(None);
             return;
         };
-        let place = self.typing.place.get().filter(|p| p.0 == field);
-        let Some((_, place)) = place else { return };
+        let place = self.typing.place.get().filter(|p| p.field == field);
+        let Some(place) = place else { return };
         let (shown, moved) = (list.bounds(), list.offset().y);
-        let all = Bounds::from_corners(
-            shown.origin + point(px(0.0), moved),
-            shown.bottom_right() + point(px(0.0), moved + list.max_offset().y),
+        let (inside, now) = (
+            shown.intersect(&place.around) == place.around,
+            Some((field, shown.size.height)),
         );
-        let now = Some((field, shown.size.height));
-        if !all.contains(&place.center()) || self.typing.done.get() == now {
+        if !inside || self.typing.done.get() == now {
             return;
         }
         self.typing.done.set(now);
-        let line = (place.top().into(), place.bottom().into());
+        let line = (place.itself.top().into(), place.itself.bottom().into());
         let more = into_view(line, (shown.top().into(), shown.bottom().into()));
         let hidden = f32::from(list.max_offset().y);
         let to = (f32::from(moved) + more).clamp(-hidden, 0.0);

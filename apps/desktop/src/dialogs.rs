@@ -554,7 +554,7 @@ impl Station {
                 (true, _) => d.size_full(),
                 (_, true) => d.w(relative(0.92)),
                 // As high as its rows, unless the content changes while it is open.
-                _ => d.w(px(700.0)).when_some(height, |d, h| d.h(h)),
+                _ => d.w(px(700.0)).max_h_full().when_some(height, |d, h| d.h(h)),
             })
             .bg(rgb(hue().panel))
             .border_1()
@@ -979,14 +979,17 @@ impl Station {
         row()
             .items_stretch()
             .children((!phone()).then(|| {
-                column()
+                let pages = column()
+                    .id("settings pages")
                     .flex_none()
                     .w(px(132.0))
                     .p(px(8.0))
                     .gap(px(2.0))
+                    .overflow_y_scroll()
                     .border_r_1()
                     .border_color(rgb(hue().line))
-                    .children(pages)
+                    .children(pages);
+                self.scrolls("settings pages", pages, cx)
             }))
             .child(
                 self.scrolls(

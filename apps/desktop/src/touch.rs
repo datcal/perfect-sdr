@@ -17,7 +17,6 @@ use gpui::{
 use crate::choice::At;
 
 use crate::station::{SPANS, Screen, Station};
-use crate::theme::phone;
 
 /// A finger covers more than the tip of a mouse pointer.
 pub const REACH: f64 = 14.0;
@@ -128,9 +127,9 @@ impl Station {
             || scope.on_level_scale(position)
             || scope.on_time_scale(position);
         drop(scope);
-        // On a small screen the filter is often narrower than the finger. Then a touch means the signal, not the edge.
-        let edge = self.is_near_edge(device, position, REACH)
-            && !(phone() && self.filter_pixels(device) < 4.0 * REACH);
+        // The filter is often narrower than the finger. Then a touch means the signal, not the edge.
+        let edge =
+            self.is_near_edge(device, position, REACH) && self.filter_pixels(device) >= 4.0 * REACH;
         if !handle && !self.measuring.on && !edge {
             return false;
         }
