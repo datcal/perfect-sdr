@@ -378,8 +378,9 @@ enum Stands {
 impl Station {
     /// The window that is open. On an iPad it is a page or lies over one.
     pub fn opened(&self) -> Option<Dialog> {
+        // Not `or`: without a page, as on a computer, the dialog would be forgotten.
         self.dialog
-            .or(match (self.tablet.page?, self.tablet.sheet) {
+            .or_else(|| match (self.tablet.page?, self.tablet.sheet) {
                 (_, Some(Sheet::Plan)) => Some(Dialog::Schedule),
                 (Page::Recordings, _) => Some(Dialog::Recordings),
                 (Page::Settings, _) if self.page == "Radios" => Some(Dialog::Radios),
