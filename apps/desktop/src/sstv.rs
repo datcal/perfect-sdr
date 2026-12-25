@@ -68,6 +68,14 @@ pub struct Pictures {
     pub wanted: Option<Option<PathBuf>>,
     /// The folder has to be looked at again.
     changed: bool,
+    /// Files that were written once more since then, because their picture has grown.
+    grown: Vec<PathBuf>,
+}
+
+/// Takes what is known about a file out of the list, unless the file is another one by now.
+fn take_known(saved: &mut Vec<Saved>, grown: &[PathBuf], path: &Path) -> Option<Saved> {
+    let place = saved.iter().position(|s| s.path == path)?;
+    (!grown.iter().any(|g| g == path)).then(|| saved.remove(place))
 }
 
 /// Where pictures are saved.
@@ -258,6 +266,10 @@ impl Station {
             .map_err(|e| format!("{}: {e}", path.display()))?;
         live.saved = Some((path.clone(), rows));
         self.pictures.changed = true;
+        self.pictures.grown.push(path.clone());
+        if (self.pictures.open.as_ref()).is_some_and(|open| open.0 == path) {
+            self.pictures.wanted = Some(Some(path.clone()));
+        }
         Ok(path)
     }
 
@@ -392,16 +404,14 @@ impl Pictures {
     fn look(&mut self, cx: &mut App) {
         self.changed = false;
         let mut old = std::mem::take(&mut self.saved);
+        let grown = std::mem::take(&mut self.grown);
         for path in list().into_iter().take(SHOWN) {
-            let known = old.iter().position(|s| s.path == path);
-            self.saved.push(match known {
-                Some(place) => old.remove(place),
-                None => Saved {
-                    path,
-                    image: None,
-                    read: false,
-                },
-            });
+            let known = take_known(&mut old, &grown, &path);
+            self.saved.push(known.unwrap_or(Saved {
+                path,
+                image: None,
+                read: false,
+            }));
         }
         for image in old.into_iter().filter_map(|s| s.image) {
             cx.drop_image(image, None);
@@ -757,6 +767,22 @@ mod tests {
             time_label("\u{fc}\u{fc}\u{fc}\u{fc}\u{fc}.png", ""),
             "\u{fc}\u{fc}\u{fc}\u{fc}\u{fc}"
         );
+    }
+
+    #[test]
+    fn a_picture_that_has_grown_is_read_again() {
+        let saved = |name: &str| Saved {
+            path: name.into(),
+            image: None,
+            read: true,
+        };
+        let mut list = vec![saved("new.png"), saved("old.png")];
+        let grown = ["new.png".into()];
+        assert!(take_known(&mut list, &grown, Path::new("old.png")).is_some());
+        assert!(take_known(&mut list, &grown, Path::new("new.png")).is_none());
+        // Its old image is still there to be dropped.
+        assert_eq!(list.len(), 1);
+        assert!(take_known(&mut list, &[], Path::new("other.png")).is_none());
     }
 
     #[test]

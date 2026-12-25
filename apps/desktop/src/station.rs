@@ -912,16 +912,10 @@ impl Station {
             }
         })
         .detach();
-        cx.on_release(|this, _| this.save()).detach();
-        // Quitting does not release the views.
+        // Closing the window releases the view, and then it is too late for the other. Quitting does not release it.
+        cx.on_release(|this, _| this.end()).detach();
         cx.on_app_quit(|this, _| {
-            (this.editing, this.dragging) = (None, None);
-            this.save();
-            // Completes the files. Quitting does not drop the engines.
-            (0..RECORDINGS.len()).for_each(|i| this.stop_recording(i));
-            this.keep_unfinished_pictures(None);
-            this.radios.clear();
-            this.transceiver.close();
+            this.end();
             async {}
         })
         .detach();
@@ -1919,6 +1913,17 @@ impl Station {
                 radio.center = frequency;
             }
         }
+    }
+
+    /// Keeps everything that is not in a file yet and completes the files, because the app closes.
+    fn end(&mut self) {
+        (self.editing, self.dragging) = (None, None);
+        self.save();
+        // Quitting does not drop the engines.
+        (0..RECORDINGS.len()).for_each(|i| self.stop_recording(i));
+        self.keep_unfinished_pictures(None);
+        self.radios.clear();
+        self.transceiver.close();
     }
 
     /// Notes the real radios and their receivers in the settings.

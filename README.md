@@ -141,6 +141,7 @@ round and 70 cm about two seconds.
   there, turn the mouse wheel to zoom and drag to move.
 - A new band is first gone through once without a stop. After that, **when something is heard** the scan can only list
   it, listen until it ends or for a few seconds, or stay there. Go on leaves a signal, and Skip never stops there again.
+- If you stop the scan on a signal, the receiver stays there. Otherwise it goes back to where it was, also after closing the app.
 - **Found signals** says when and how often each was heard. Press a line to listen to it, or save it as a memory.
 
 There is no sound while it searches, short signals between two rounds are missed, and a line exactly in the middle of a part is

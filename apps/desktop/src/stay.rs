@@ -24,6 +24,18 @@ pub struct Stay {
 }
 
 impl Stay {
+    /// How this receiver is now, while so much of the band is shown.
+    pub fn of(rx: &Receiver, span: f64) -> Self {
+        Self {
+            receiver: rx.id,
+            frequency: rx.frequency,
+            mode: rx.mode,
+            width: rx.width,
+            span,
+            before: rx.before,
+        }
+    }
+
     pub fn is_as(&self, rx: &Receiver) -> bool {
         (self.frequency, self.mode, self.width) == (rx.frequency, rx.mode, rx.width)
     }
@@ -36,18 +48,21 @@ pub fn is_at_satellite(satellite: usize, rx: &Receiver) -> bool {
         .is_some()
 }
 
+/// Whether a recording that the app began by itself is over for good. If only its radio has stopped, the rest is recorded
+/// when that is back.
+pub fn is_over(now: f64, end: f64, radio_runs: bool) -> bool {
+    now >= end || radio_runs
+}
+
 impl Station {
     /// How the selected receiver is now.
     pub fn stay(&self) -> Option<Stay> {
         let rx = self.receiver()?;
-        Some(Stay {
-            receiver: rx.id,
-            frequency: rx.frequency,
-            mode: rx.mode,
-            width: rx.width,
-            span: self.radio(rx.device)?.span,
-            before: rx.before,
-        })
+        // What a scan is listening to is not a place to come back to.
+        if let Some(before) = self.scan.borrowed(rx) {
+            return Some(before.clone());
+        }
+        Some(Stay::of(rx, self.radio(rx.device)?.span))
     }
 
     /// Puts a receiver back, also if another one is selected by now.
@@ -91,7 +106,12 @@ impl Station {
             .as_ref()
             .filter(|(satellite, _)| is_at_satellite(*satellite, rx))
             .map(|w| &w.1);
-        let jobs = [went, self.watch.borrowed(rx), self.schedule_borrowed(rx)];
+        let jobs = [
+            went,
+            self.watch.borrowed(rx),
+            self.schedule_borrowed(rx),
+            self.scan.borrowed(rx),
+        ];
         jobs.into_iter().flatten().find(|s| s.receiver == rx.id)
     }
 
@@ -127,18 +147,19 @@ mod tests {
     fn notices_every_change() {
         let mut rx = Receiver::new(0, 99.7e6, Mode::Wfm, 50.0);
         rx.width = 150.0;
-        let stay = Stay {
-            receiver: rx.id,
-            frequency: 99.7e6,
-            mode: Mode::Wfm,
-            width: 150.0,
-            span: 2.4e6,
-            before: None,
-        };
+        let stay = Stay::of(&rx, 2.4e6);
         assert!(stay.is_as(&rx));
         // A recording on the same frequency brings only the usual filter.
         rx.width = Mode::Wfm.width();
         assert!(!stay.is_as(&rx));
+    }
+
+    #[test]
+    fn a_radio_that_comes_back_records_the_rest() {
+        assert!(!is_over(100.0, 200.0, false));
+        // Somebody has stopped the recording, or its time is over.
+        assert!(is_over(100.0, 200.0, true));
+        assert!(is_over(200.0, 200.0, false));
     }
 
     #[test]

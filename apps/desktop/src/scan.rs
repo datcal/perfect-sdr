@@ -28,6 +28,7 @@ use crate::scope::{Aim, GUTTER, LEVELS, Look, Scope};
 use crate::screen::mhz;
 use crate::search::Kind;
 use crate::station::*;
+use crate::stay::Stay;
 use crate::theme::*;
 use crate::windows::Module;
 
@@ -126,7 +127,7 @@ pub const HELP: &[(&str, &str)] = &[
     ),
     (
         "Start scan",
-        "Moves the radio through the band. It has no sound while it searches. Tuning by hand ends the scan.",
+        "Moves the radio through the band. It has no sound while it searches. Tuning by hand ends the scan. If you stop it on a signal the receiver stays there, else it goes back to where it was.",
     ),
     (
         "Go on",
@@ -210,8 +211,8 @@ struct Run {
     /// Where a made-up radio was sent.
     place: f64,
     mode: Mode,
-    /// The receiver as it was: its id, frequency, mode and width. And how many there were.
-    before: (u64, f64, Mode, f64),
+    /// The receiver as it was, and how many there were.
+    before: Stay,
     receivers: usize,
 }
 
@@ -262,6 +263,12 @@ impl Scan {
             }
             _ => frames,
         }
+    }
+
+    /// How this receiver was before the scan that has it now.
+    pub fn borrowed(&self, rx: &Receiver) -> Option<&Stay> {
+        let before = &self.run.as_ref()?.before;
+        (before.receiver == rx.id).then_some(before)
     }
 
     /// Whether the radio is on a signal that is missing at the moment, where only noise could be heard.
@@ -498,6 +505,11 @@ impl Station {
     /// Starts to scan with the radio of the selected receiver.
     pub fn start_scan(&mut self) -> Result<(), String> {
         self.stop_scan();
+        self.begin_scan(None)
+    }
+
+    /// `before` is how the receiver was, if a scan has tuned it already.
+    fn begin_scan(&mut self, before: Option<Stay>) -> Result<(), String> {
         let radio = self.current().ok_or("There is no radio to scan with")?;
         let device = radio.device;
         if !radio.running {
@@ -523,13 +535,18 @@ impl Station {
             radio.left = None;
         }
         let rx = &self.receivers[index];
+        let mode = rx.mode;
+        let before = before
+            .filter(|b| b.receiver == rx.id)
+            .or_else(|| self.stay())
+            .ok_or("There is no receiver")?;
         self.scan.run = Some(Run {
             plan,
             scanner,
             device,
             place,
-            mode: rx.mode,
-            before: (rx.id, rx.frequency, rx.mode, rx.width),
+            mode,
+            before,
             receivers: self.receivers.len(),
         });
         self.scan.frames.clear();
@@ -544,9 +561,10 @@ impl Station {
             return;
         };
         let listening = run.scanner.listening().is_some();
-        let (id, frequency, mode, width) = run.before;
-        if !listening && let Some(rx) = self.receivers.iter_mut().find(|r| r.id == id) {
-            (rx.frequency, rx.mode, rx.width) = (frequency, mode, width);
+        let before = run.before;
+        if !listening && let Some(rx) = self.receivers.iter_mut().find(|r| r.id == before.receiver)
+        {
+            (rx.frequency, rx.mode, rx.width) = (before.frequency, before.mode, before.width);
         }
         self.scan.frames.clear();
         self.search(run.device, false);
@@ -607,8 +625,9 @@ impl Station {
                 run.scanner.set_rules(rules);
             }
             if plan.as_ref() != Ok(&run.plan) {
+                let before = self.scan.run.as_ref().map(|r| r.before.clone());
                 self.stop_scan();
-                if let Err(e) = plan.map(|_| ()).and_then(|()| self.start_scan()) {
+                if let Err(e) = plan.map(|_| ()).and_then(|()| self.begin_scan(before)) {
                     self.say(e);
                 }
                 return;
@@ -1420,6 +1439,30 @@ mod tests {
             [age(12.4), age(125.0), age(7200.0)],
             ["12 s", "2 min", "2.0 h"]
         );
+    }
+
+    #[test]
+    fn remembers_where_the_receiver_was() {
+        let mut rx = Receiver::new(0, 433.5e6, Mode::Nfm, 50.0);
+        let mut scan = Scan::new();
+        assert!(scan.borrowed(&rx).is_none());
+        let plan = Plan::Channels(vec![(100.8e6, 180e3), (145.5e6, 15e3)]);
+        let rules = Rules::default();
+        scan.run = Some(Run {
+            scanner: Scanner::new(plan.clone(), rules, 2.4e6).unwrap(),
+            plan,
+            device: 0,
+            place: 145e6,
+            mode: rx.mode,
+            before: Stay::of(&rx, 2.4e6),
+            receivers: 1,
+        });
+        // It listens to something.
+        (rx.frequency, rx.mode) = (100.8e6, Mode::Wfm);
+        let before = scan.borrowed(&rx).unwrap();
+        assert_eq!((before.frequency, before.mode), (433.5e6, Mode::Nfm));
+        let other = Receiver::new(0, 100.8e6, Mode::Wfm, 50.0);
+        assert!(scan.borrowed(&other).is_none());
     }
 
     #[test]

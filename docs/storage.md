@@ -57,5 +57,6 @@ Radios with made-up signals are never written. An address at which a radio answe
 time in seconds since 1970, for the last eight of them.
 
 `desktop.conf` is replaced as a whole: the new file is complete on the disk before it takes the place of the old one.
+A damaged one is kept as `desktop.conf.damaged`, and what can still be read of it is used.
 Only controls that differ from their first state are in it, as `set.NAME`. Recording and control by other programs
 are never written, and are ignored if someone adds them, so they do not start by themselves.
