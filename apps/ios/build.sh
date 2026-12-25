@@ -30,7 +30,8 @@ if [ "${1:-}" = simulator ]; then
   rm -rf "$app"
   mkdir -p "$app"
   information iPhoneSimulator "$app"
-  xcrun actool apps/ios/Assets.xcassets --compile "$app" --app-icon AppIcon --platform iphonesimulator \
+  # The full path, because actool may still work in the folder of another build.
+  xcrun actool "$PWD/apps/ios/Assets.xcassets" --compile "$app" --app-icon AppIcon --platform iphonesimulator \
     --minimum-deployment-target "$IPHONEOS_DEPLOYMENT_TARGET" --target-device iphone --target-device ipad \
     --output-partial-info-plist "$folder/icon.plist" --errors --warnings \
     --output-format human-readable-text >&2
@@ -47,6 +48,9 @@ elif [ $# = 2 ]; then
   app="$FOLDER/build/Build/Products/Release-iphoneos/perfect-sdr.app"
   # Xcode does not notice a new program inside, and would leave it without a signature.
   rm -rf "$app"
+  # Xcode looks for the icon beside the project.
+  rm -rf "$FOLDER/Assets.xcassets"
+  cp -R apps/ios/Assets.xcassets "$FOLDER/"
   xcodegen generate --quiet --spec apps/ios/project.yml --project "$FOLDER"
   xcodebuild -quiet -project "$FOLDER/PerfectSDR.xcodeproj" -scheme PerfectSDR -configuration Release \
     -destination "id=$2" -derivedDataPath "$FOLDER/build" -allowProvisioningUpdates build
