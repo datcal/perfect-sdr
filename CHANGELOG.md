@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.18.1](https://github.com/datcal/perfect-sdr/compare/v0.18.0...v0.18.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* **ios:** Keep running when nobody can read the output any more ([ccb5f0b](https://github.com/datcal/perfect-sdr/commit/ccb5f0bfd688e9a05dd271aef29ae8323160fb2c))
+
 ## [0.18.0](https://github.com/datcal/perfect-sdr/compare/v0.17.0...v0.18.0) (2026-12-25)
 
 
