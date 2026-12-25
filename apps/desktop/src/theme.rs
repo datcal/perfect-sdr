@@ -25,6 +25,7 @@ pub fn clear(color: u32, opacity: u32) -> gpui::Rgba {
 
 thread_local! {
     static PHONE: Cell<bool> = const { Cell::new(false) };
+    static TABLET: Cell<bool> = const { Cell::new(false) };
 }
 
 /// Whether what is drawn has to fit on a phone. The window decides it before it draws, see `phone.rs`.
@@ -36,9 +37,23 @@ pub fn set_phone(on: bool) {
     PHONE.set(on);
 }
 
-/// Height of something to press. A finger on a phone needs more than a mouse.
+/// Whether it is drawn for an iPad, see `tablet.rs`.
+pub fn tablet() -> bool {
+    TABLET.get()
+}
+
+pub fn set_tablet(on: bool) {
+    TABLET.set(on);
+}
+
+/// Whether fingers do what the mouse does elsewhere.
+pub fn touch() -> bool {
+    phone() || tablet()
+}
+
+/// Height of something to press. A finger needs more than a mouse.
 pub fn tap(height: f32) -> f32 {
-    if phone() { 44.0 } else { height }
+    if touch() { 44.0 } else { height }
 }
 
 /// The first on a phone, the second everywhere else.
@@ -48,12 +63,12 @@ pub fn either<T>(on_phone: T, elsewhere: T) -> T {
 
 /// Size of most texts.
 pub fn normal() -> f32 {
-    theme().size + either(2.0, 0.0)
+    theme().size + if touch() { 2.0 } else { 0.0 }
 }
 
 /// Size of labels and scales.
 pub fn small() -> f32 {
-    normal() - either(2.0, 1.0)
+    normal() - if touch() { 2.0 } else { 1.0 }
 }
 
 /// From the first color at the top to the second.
@@ -107,7 +122,7 @@ pub fn button(id: impl Into<ElementId>, label: impl Into<SharedString>, on: bool
         .h(px(tap(27.0)))
         .min_w(px(44.0))
         .px(px(9.0))
-        .rounded(px(theme().button_radius))
+        .rounded(px(round_button()))
         .whitespace_nowrap()
         .cursor_pointer()
         .bg(rgb(back))
@@ -124,8 +139,8 @@ pub fn flat(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Statefu
         .flex()
         .items_center()
         .h(px(tap(24.0)))
-        .px(px(either(12.0, 7.0)))
-        .rounded(px(theme().radius))
+        .px(px(if touch() { 12.0 } else { 7.0 }))
+        .rounded(px(if tablet() { 10.0 } else { theme().radius }))
         .whitespace_nowrap()
         .cursor_pointer()
         .hover(|d| d.bg(rgb(hue().button_hover)).text_color(rgb(hue().text)))
@@ -147,7 +162,44 @@ pub fn close(id: impl Into<ElementId>) -> Stateful<Div> {
         .child(icon("close", 14.0, hue().text_dim))
 }
 
+/// How round a button is. A theme may ask for more than an iPad does.
+fn round_button() -> f32 {
+    let radius = theme().button_radius;
+    if tablet() { radius.max(12.0) } else { radius }
+}
+
+/// The switch of an iPad.
+fn switch(on: bool) -> Div {
+    let track = if on { SWITCHED_ON } else { hue().button_lit };
+    div()
+        .relative()
+        .flex_none()
+        .w(px(48.0))
+        .h(px(29.0))
+        .rounded_full()
+        .bg(rgb(track))
+        .child(
+            div()
+                .absolute()
+                .top(px(2.0))
+                .left(px(if on { 21.0 } else { 2.0 }))
+                .size(px(25.0))
+                .rounded_full()
+                .bg(rgb(0xffffff)),
+        )
+}
+
+const SWITCHED_ON: u32 = 0x4aa657;
+
 pub fn checkbox(id: impl Into<ElementId>, on: bool) -> Stateful<Div> {
+    if tablet() {
+        return row()
+            .id(id)
+            .flex_none()
+            .h(px(44.0))
+            .cursor_pointer()
+            .child(switch(on));
+    }
     let (line, back) = match on {
         true => (hue().accent, hue().accent),
         false => (hue().mark, hue().input),

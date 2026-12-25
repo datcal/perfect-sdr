@@ -43,24 +43,36 @@ impl Station {
         self.connect_again(&address);
     }
 
-    fn connect_again(&mut self, address: &str) {
+    pub fn connect_again(&mut self, address: &str) {
         self.editing = None;
         self.notice = None;
-        let failed = self.phone.connecting.take();
-        if let Some(device) = failed.filter(|d| self.radio(*d).is_some_and(|r| !r.is_connected())) {
-            self.forget(device);
-        }
+        self.give_up();
         let there = (0..ADDRESSES.len()).find(|d| config::is_same(self.address(*d), address));
         if let Some(device) = there
             && self.radio(device).is_some_and(|r| r.problem().is_some())
         {
             self.disconnect(device);
         }
+        let samples = !self.radios.is_empty() && self.radios.iter().all(Radio::is_sample);
+        self.phone.instead_of_samples = samples.then_some(self.layout);
         self.connect_address(address);
         let device = (0..ADDRESSES.len()).find(|d| config::is_same(self.address(*d), address));
         match device.filter(|d| self.radio(*d).is_some()) {
             Some(device) => self.phone.connecting = Some(device),
             None => self.say("Four radios are connected. Disconnect one first"),
+        }
+    }
+
+    /// Forgets the radio that was tried last, unless it works.
+    pub fn give_up(&mut self) {
+        let tried = self.phone.connecting.take();
+        if let Some(device) = tried.filter(|d| self.radio(*d).is_some_and(|r| !r.is_connected())) {
+            self.forget(device);
+            let samples = self.phone.instead_of_samples.take();
+            if let Some(layout) = samples.filter(|_| self.radios.is_empty()) {
+                self.connect_samples();
+                self.layout = layout;
+            }
         }
     }
 
@@ -78,7 +90,7 @@ impl Station {
 
     /// Runs with every refresh: notes which addresses work, and goes to the radio that was just connected.
     pub fn follow_phone(&mut self) {
-        if !self.phone.on || !self.ticks.is_multiple_of(10) {
+        if !(self.phone.on || self.tablet.on) || !self.ticks.is_multiple_of(10) {
             return;
         }
         let time = now();
@@ -94,8 +106,9 @@ impl Station {
             if self.phone.connecting == Some(device) {
                 self.phone.connecting = None;
                 self.texts.insert(NEW, String::new());
-                if self.dialog == Some(Dialog::Radios) {
+                if self.dialog == Some(Dialog::Radios) || self.tablet.adds_radio() {
                     self.dialog = None;
+                    self.tablet.leave();
                     self.show(Screen::Receive);
                     self.say(format!("Connected to {address}"));
                 }
@@ -235,8 +248,14 @@ impl Station {
             .on_click(Self::act(cx, |s| s.edit(NEW)))
     }
 
-    /// Every address that can be connected without typing it.
-    fn radios_before(&self, cx: &mut Context<Self>) -> Vec<gpui::AnyElement> {
+    /// What is wrong with the radio that is being connected, or nothing if it only takes time.
+    pub fn attempt(&self) -> Option<Option<String>> {
+        let radio = self.phone.connecting.and_then(|d| self.radio(d))?;
+        Some(radio.problem().map(|p| p.to_string()))
+    }
+
+    /// Every address that can be connected without typing it, and what is known about it.
+    pub fn addresses_before(&self) -> Vec<(String, String)> {
         let time = now();
         let is_open = |address: &str| {
             let mut all = self.radios.iter();
@@ -257,6 +276,11 @@ impl Station {
             all.insert(0, (stick.address.clone(), format!("{}, USB", stick.name)));
         }
         all.retain(|a| !is_open(&a.0));
+        all
+    }
+
+    fn radios_before(&self, cx: &mut Context<Self>) -> Vec<gpui::AnyElement> {
+        let all = self.addresses_before();
         if all.is_empty() {
             return Vec::new();
         }
@@ -289,7 +313,7 @@ impl Station {
         lines
     }
 
-    fn forget_address(&mut self, address: &str) {
+    pub fn forget_address(&mut self, address: &str) {
         self.config.used.retain(|u| !config::is_same(&u.0, address));
         let place = (0..ADDRESSES.len()).find(|d| config::is_same(self.address(*d), address));
         if let Some(device) = place {

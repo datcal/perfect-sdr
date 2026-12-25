@@ -20,14 +20,14 @@ const LINE: f32 = 62.0;
 
 /// A line of the list.
 #[derive(Clone, Copy, PartialEq, Debug)]
-enum Line {
+pub enum Line {
     /// The day of this contact, which is the first one of it.
     Day(usize),
     Contact(usize),
 }
 
 /// The contacts at these positions, with a line above the first one of each day.
-fn by_day(shown: &[usize], contacts: &[Contact]) -> Vec<Line> {
+pub fn by_day(shown: &[usize], contacts: &[Contact]) -> Vec<Line> {
     let mut lines = Vec::with_capacity(shown.len() + 8);
     let mut day = None;
     for i in shown {
@@ -51,14 +51,14 @@ pub fn day_words(date: &str, now: f64) -> String {
 }
 
 /// What is known of a contact, with commas between.
-fn joined<const N: usize>(parts: [String; N]) -> String {
+pub fn joined<const N: usize>(parts: [String; N]) -> String {
     let parts: Vec<_> = parts.into_iter().filter(|p| !p.is_empty()).collect();
     parts.join(", ")
 }
 
 impl Station {
     /// Distance to a grid in words, if both places are known.
-    fn how_far(&self, grid: &str) -> String {
+    pub fn how_far(&self, grid: &str) -> String {
         let far = self.sky.home().and_then(|home| distance(grid, home));
         far.map_or(String::new(), |km| format!("{km:.0} km"))
     }
@@ -331,7 +331,7 @@ impl Station {
     }
 
     /// Whoever was in the log before is known. One touch fills in name and grid.
-    fn known_line(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub fn known_line(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let call = self.text("Call").trim();
         if call.len() < 3 {
             return None;
@@ -509,7 +509,8 @@ impl Station {
         self.rolls("log options", title, content, cx)
     }
 
-    pub fn log_map(&mut self, cx: &mut Context<Self>) -> AnyElement {
+    /// The map with the contacts that are shown, who the selected one is, and what is known of them.
+    pub fn contact_globe(&mut self, cx: &mut Context<Self>) -> (Stateful<Div>, (String, String)) {
         let spot = |place: Location| orbit::spot(place.latitude, place.longitude);
         let grid = |grid: &str| Location::from_grid(grid).map(spot);
         let shown = self.contacts_shown();
@@ -569,7 +570,6 @@ impl Station {
         };
         let choose = |s: &mut Self, i: usize| s.contact = i;
         let map = self.globe_view(usual, marks, choose, paint, cx);
-        let chips = self.log_filters(false, cx);
         let words = match &selected {
             None => ("No contact with a grid here".to_string(), String::new()),
             Some(c) => {
@@ -590,6 +590,12 @@ impl Station {
         if let Some(i) = chosen {
             self.contact = i;
         }
+        (map, words)
+    }
+
+    pub fn log_map(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let (map, words) = self.contact_globe(cx);
+        let chips = self.log_filters(false, cx);
         let open = |s: &mut Self| s.open_contact(s.contact);
         self.map_page(map, chips, Vec::new(), words, "Open", open, cx)
     }

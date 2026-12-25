@@ -10,7 +10,7 @@ use crate::station::*;
 use crate::theme::*;
 
 /// The groups of the settings, with the page behind each line.
-const SETTINGS: [(&str, &[(&str, &str)]); 4] = [
+pub const SETTINGS: [(&str, &[(&str, &str)]); 4] = [
     (
         "You",
         &[
@@ -98,7 +98,7 @@ impl Station {
         self.rolls("tools", title, content, cx)
     }
 
-    fn setting_value(&self, page: &str) -> String {
+    pub fn setting_value(&self, page: &str) -> String {
         match page {
             "Station" => {
                 let parts = [self.text("Callsign"), self.text("Grid locator")];

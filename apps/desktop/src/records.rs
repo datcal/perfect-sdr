@@ -945,8 +945,26 @@ impl Station {
 
     /// Draws all waiting cards into one PDF file and opens it with the program for that, which can print.
     pub fn print_cards(&mut self, cx: &mut Context<Self>) -> Result<String, String> {
-        let (_, design, own, font) = self.card_job()?;
         let contacts = self.waiting_cards()?;
+        self.print_these(contacts, cx)
+    }
+
+    /// The same with the card of the chosen contact.
+    pub fn print_selected_card(&mut self, cx: &mut Context<Self>) {
+        let contact = self.contacts.get(self.contact).cloned();
+        let result = match contact {
+            Some(contact) => self.print_these(vec![contact], cx),
+            None => Err("There is no contact yet".into()),
+        };
+        self.tell(result);
+    }
+
+    fn print_these(
+        &mut self,
+        contacts: Vec<Contact>,
+        cx: &mut Context<Self>,
+    ) -> Result<String, String> {
+        let (_, design, own, font) = self.card_job()?;
         let name = format!("QSL cards {} {}", date(), clock_at(now()).replace(':', ""));
         let path = files::folder(Folder::Documents)?.join(format!("{name}.pdf"));
         let what = format!("{} in {}", plural(contacts.len(), "card"), path.display());

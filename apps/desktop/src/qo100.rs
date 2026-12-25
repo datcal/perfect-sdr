@@ -532,7 +532,8 @@ impl Station {
         if self.receiver().is_some_and(|r| r.frequency == hz) {
             self.set_kind(kind);
             self.show_transponder();
-            if let Some(back) = self.way_back().filter(|_| came) {
+            // On an iPad the button to go back is in sight.
+            if let Some(back) = self.way_back().filter(|_| came && !self.tablet.on) {
                 let words = match phone() {
                     true => format!("{} is on the page of QO-100", back_words(&back)),
                     false => format!("{} is in the group Go to", back_words(&back)),
@@ -871,24 +872,37 @@ impl Station {
         )
     }
 
-    /// The lines below the frequencies of QO-100: first those about the beacon, then those about the station here.
-    pub fn beacon_lines(&self, cx: &mut Context<Self>) -> Vec<Div> {
-        if !self.is_on_qo100() {
-            return Vec::new();
-        }
+    /// Whether the beacon is held, how far the converter drifted, and how loud the beacon is.
+    pub fn beacon_state(&self) -> [String; 3] {
         let report = self.selected_report();
-        let on = self.is_on(LOCK);
-        let minus = |text: String| text.replace('-', "\u{2212}");
         let state = match report.map(|r| r.lock) {
             None => "Not listening here",
             Some(BeaconLock::Searching) => "Searching",
-            Some(BeaconLock::Locked(_)) if on => "Locked",
+            Some(BeaconLock::Locked(_)) if self.is_on(LOCK) => "Locked",
             Some(BeaconLock::Locked(_)) => "Found, not used",
             Some(BeaconLock::Lost(_)) => "Lost, searching",
             Some(BeaconLock::OutOfBand) => "Outside the band",
         };
         let drift = report.and_then(|r| self.drift(&r));
         let level = report.and_then(|r| r.beacon_db);
+        let unknown = || "\u{2013}".to_string();
+        [
+            state.into(),
+            drift.map_or_else(unknown, |d| {
+                format!("{:+.3} kHz", d / 1e3).replace('-', "\u{2212}")
+            }),
+            level.map_or_else(unknown, |l| format!("{l:.0} dB")),
+        ]
+    }
+
+    /// The lines below the frequencies of QO-100: first those about the beacon, then those about the station here.
+    pub fn beacon_lines(&self, cx: &mut Context<Self>) -> Vec<Div> {
+        if !self.is_on_qo100() {
+            return Vec::new();
+        }
+        let report = self.selected_report();
+        let [state, drift, level] = self.beacon_state();
+        let minus = |text: String| text.replace('-', "\u{2212}");
         let over = report.and_then(|r| r.over_beacon_db);
         let loud = over.is_some_and(|o| o > 0.5);
         let siren = report.is_some_and(|r| r.siren.is_some());
@@ -910,15 +924,11 @@ impl Station {
         };
         let unknown = || "\u{2013}".to_string();
         vec![
-            line(self.label("Beacon", LOCK, cx), state.into(), true),
-            line(
-                self.label("Drift", "Drift", cx),
-                drift.map_or_else(unknown, |d| minus(format!("{:+.3} kHz", d / 1e3))),
-                false,
-            ),
+            line(self.label("Beacon", LOCK, cx), state, true),
+            line(self.label("Drift", "Drift", cx), drift, false),
             line(
                 self.label("Beacon above noise", "Beacon above noise", cx),
-                level.map_or_else(unknown, |l| format!("{l:.0} dB")),
+                level,
                 false,
             ),
             line(

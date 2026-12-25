@@ -481,7 +481,7 @@ impl Station {
                     .gap(px(14.0))
                     .justify_between()
                     .child(div().flex_1().min_w_0().child(dim(format!(
-                        "It is {} UTC. The app has to run and a radio has to be connected. The receiver of the Receive screen is \
+                        "It is {} UTC. The app has to run and a radio has to be connected. The receiver you listen with is \
                          tuned when the time comes, and goes back afterwards.",
                         &clock()[..5]
                     ))))

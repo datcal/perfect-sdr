@@ -70,7 +70,7 @@ impl Station {
         let line = |name: String, about: String| {
             row()
                 .w_full()
-                .h(px(38.0))
+                .h(px(if tablet() { 56.0 } else { 38.0 }))
                 .gap(px(10.0))
                 .border_t_1()
                 .border_color(rgb(hue().line))

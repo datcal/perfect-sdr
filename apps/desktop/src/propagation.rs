@@ -197,7 +197,7 @@ fn head(title: Div, note: impl Into<gpui::SharedString>) -> Div {
 }
 
 /// Four little boxes, more of them lit the better it is.
-fn steps(condition: Condition) -> Div {
+pub fn steps(condition: Condition) -> Div {
     row().gap(px(2.0)).children((0..4).map(|i| {
         let lit = i < condition as usize;
         div()
@@ -631,6 +631,15 @@ impl Station {
             .children(self.out_button(Module::PropagationMap, cx))
     }
 
+    /// Reports on a band for every hour of the last day, the last one is now.
+    pub fn band_bars(&self, band: usize, now: f64) -> Vec<Option<u32>> {
+        self.propagation.openings(now).map_or(Vec::new(), |o| {
+            let mut bars = self.propagation.history.around(o, band, now);
+            bars.push(Some(o.bands[band].count));
+            bars
+        })
+    }
+
     pub fn band_table(&self, cx: &mut Context<Self>) -> Div {
         let now = now();
         let openings = self.propagation.openings(now);
@@ -641,11 +650,7 @@ impl Station {
             .map(|(i, band)| {
                 let opening = openings.map(|o| &o.bands[i]);
                 let condition = opening.map(|o| o.condition());
-                let bars = openings.map_or(Vec::new(), |o| {
-                    let mut bars = self.propagation.history.around(o, i, now);
-                    bars.push(Some(o.bands[i].count));
-                    bars
-                });
+                let bars = self.band_bars(i, now);
                 let weak = condition.is_none_or(|c| c <= Condition::Poor);
                 ruled(line())
                     .id(band.name)
@@ -747,19 +752,33 @@ impl Station {
     }
 
     pub fn magnetic_field(&self, cx: &mut Context<Self>) -> Div {
-        let time = now();
-        let shown: Vec<Kp> = self
-            .propagation
-            .kp
-            .iter()
-            .filter(|k| k.time > time - 60.0 * HOUR && k.time < time + 48.0 * HOUR)
-            .copied()
-            .collect();
-        let note = match shown.is_empty() {
+        let note = match self.kp_shown(now()).is_empty() {
             true => "No recent values",
             false => "Kp, outlined: forecast",
         };
-        let chart = drawing(1.0, move |b| {
+        column()
+            .min_w_0()
+            .min_h_0()
+            .bg(rgb(hue().panel))
+            .child(
+                head(self.title("Magnetic field", "Magnetic field", cx), note)
+                    .children(self.out_button(Module::Magnetic, cx)),
+            )
+            .child(div().flex_1().min_h_0().child(self.magnetic_chart()))
+    }
+
+    /// The values of some days with the forecast.
+    fn kp_shown(&self, time: f64) -> Vec<Kp> {
+        let kp = self.propagation.kp.iter();
+        kp.filter(|k| k.time > time - 60.0 * HOUR && k.time < time + 48.0 * HOUR)
+            .copied()
+            .collect()
+    }
+
+    pub fn magnetic_chart(&self) -> impl IntoElement + use<> {
+        let time = now();
+        let shown = self.kp_shown(time);
+        drawing(1.0, move |b| {
             b.scale = 1.0;
             let (w, h) = b.size;
             let (left, bottom) = (26.0, h - 22.0);
@@ -809,16 +828,7 @@ impl Station {
                     }
                 }
             }
-        });
-        column()
-            .min_w_0()
-            .min_h_0()
-            .bg(rgb(hue().panel))
-            .child(
-                head(self.title("Magnetic field", "Magnetic field", cx), note)
-                    .children(self.out_button(Module::Magnetic, cx)),
-            )
-            .child(div().flex_1().min_h_0().child(chart))
+        })
     }
 
     pub fn beacon_table(&self, cx: &mut Context<Self>) -> Div {

@@ -869,7 +869,7 @@ impl Station {
             }
             ("Audio", _) => {
                 "For the sound of all radios together. Volume, filter, noise reduction and the ear of a single receiver are in its \
-                 controls on the Receive screen. Recordings are not changed by any of this."
+                 controls where you listen. Recordings are not changed by any of this."
             }
             ("Radios", _) => {
                 "To find the correction, tune to a steady signal whose frequency you know, such as a beacon or a broadcast \
@@ -1020,7 +1020,7 @@ impl Station {
     }
 
     /// Keeps something of this size inside the window.
-    fn inside(
+    pub fn inside(
         position: Point<Pixels>,
         width: f32,
         height: f32,
@@ -1192,13 +1192,15 @@ impl Station {
         } else {
             rows
         };
-        // A long list scrolls on a phone.
+        // A long list scrolls where rows are high.
         let room = f32::from(window.viewport_size().height) - 120.0;
-        let height = (rows.len() as f32 * tap(24.0) + 8.0).min(either(room, f32::MAX));
+        let height =
+            (rows.len() as f32 * tap(24.0) + 8.0).min(if touch() { room } else { f32::MAX });
         let (x, y) = Self::inside(popup.position, 150.0, height, window);
         let content = column()
             .id("list")
-            .when(phone(), |d| d.h(px(height)).overflow_y_scroll())
+            .when(touch(), |d| d.h(px(height)).overflow_y_scroll())
+            .when(tablet(), |d| d.rounded(px(14.0)))
             .occlude()
             .absolute()
             .left(x)

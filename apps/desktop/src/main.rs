@@ -51,6 +51,7 @@ mod start;
 mod station;
 mod stay;
 mod sync;
+mod tablet;
 mod talk;
 mod theme;
 mod themes;

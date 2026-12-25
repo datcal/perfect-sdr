@@ -190,7 +190,7 @@ impl Station {
         }
         let step = (self.step != start.step).then(|| (self.step / 1e3).to_string());
         now.push((STEP, step));
-        let layout = LAYOUTS.iter().find(|l| l.1 == self.layout);
+        let layout = LAYOUTS.iter().find(|l| l.1 == self.lasting_layout());
         let layout = layout.filter(|l| l.1 != Layout::Stacked);
         now.push((LAYOUT, layout.map(|l| l.0.to_string())));
         let followed = (self.tracked != 0).then(|| SATELLITES[self.tracked].name.to_string());

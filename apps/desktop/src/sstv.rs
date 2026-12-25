@@ -17,7 +17,7 @@ use perfect_sdr_engine::{Picture, PictureMode, ReceivedPicture};
 use serde_json::{Value, json};
 
 use crate::borders::Part;
-use crate::draw::{Brush, drawing};
+use crate::draw::Brush;
 use crate::files::{self, Folder};
 use crate::station::*;
 use crate::theme::*;
@@ -464,7 +464,11 @@ impl Station {
             let picture = div()
                 .relative()
                 .size_full()
-                .child(drawing(640.0, move |b| sample_picture(b, line as f32)))
+                .child(crate::draw::section(
+                    (0.0, 0.0, 640.0, 496.0),
+                    true,
+                    move |b| sample_picture(b, line as f32),
+                ))
                 .child(
                     div()
                         .absolute()

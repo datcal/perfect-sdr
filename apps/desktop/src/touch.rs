@@ -211,7 +211,7 @@ impl Station {
     /// Two fingers around this place make the picture wider or narrower. What is between them stays there.
     #[cfg_attr(not(target_os = "ios"), allow(dead_code))]
     pub fn pinch(&mut self, place: Point<Pixels>, factor: f64) {
-        if self.dialog.is_some() || self.search.is_open() || factor <= 0.0 {
+        if self.dialog.is_some() || self.search.is_open() || self.tablet.covers() || factor <= 0.0 {
             return;
         }
         self.pinched = true;

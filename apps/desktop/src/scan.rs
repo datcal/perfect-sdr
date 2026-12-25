@@ -75,8 +75,8 @@ pub struct Preset {
     pub name: &'static str,
     pub from: f64,
     pub to: f64,
-    step: &'static str,
-    mode: Mode,
+    pub step: &'static str,
+    pub mode: Mode,
 }
 
 const fn preset(name: &'static str, from: f64, to: f64, step: &'static str, mode: Mode) -> Preset {
@@ -974,8 +974,8 @@ impl Station {
         let color = radio.map_or(hue().text_soft, |r| r.color());
         let head = row()
             .flex_none()
-            .h(px(26.0))
-            .pl(px(8.0))
+            .h(px(if tablet() { 48.0 } else { 26.0 }))
+            .pl(px(if tablet() { 14.0 } else { 8.0 }))
             .pr(px(2.0))
             .gap(px(8.0))
             .bg(rgb(hue().header))

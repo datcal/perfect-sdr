@@ -246,6 +246,15 @@ impl Station {
         stem(path).contains("Hz")
     }
 
+    /// How the radios are arranged without the recording that is played.
+    pub fn lasting_layout(&self) -> Layout {
+        match &self.player.came_to {
+            // With it there were more than two radios. Another choice was made by hand.
+            Some((_, before)) if self.layout == Layout::Grid => *before,
+            _ => self.layout,
+        }
+    }
+
     pub fn close_recording(&mut self) {
         if let Some(tape) = self.player.sound.take() {
             tape.close();
@@ -253,12 +262,9 @@ impl Station {
         if self.radio(PLAYED).is_some() {
             self.disconnect(PLAYED);
         }
-        if let Some((choices, layout)) = self.player.came_to.take() {
+        self.layout = self.lasting_layout();
+        if let Some((choices, _)) = self.player.came_to.take() {
             self.choose_again(choices);
-            // With it there were more than two radios. Another choice was made by hand.
-            if self.layout == Layout::Grid {
-                self.layout = layout;
-            }
         }
         self.player.path = None;
         self.player.address.clear();
@@ -280,7 +286,9 @@ impl Station {
         {
             self.close_recording();
         }
-        if self.shows_recordings() && self.ticks.is_multiple_of(40) {
+        if (self.shows_recordings() || self.opened() == Some(Dialog::Recordings))
+            && self.ticks.is_multiple_of(40)
+        {
             self.list_recordings();
         }
     }

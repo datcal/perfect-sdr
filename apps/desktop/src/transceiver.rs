@@ -259,7 +259,7 @@ impl Station {
     }
 
     /// Tunes the receiver to where the transceiver is, once.
-    fn take_from_transceiver(&mut self) -> Result<(), String> {
+    pub fn take_from_transceiver(&mut self) -> Result<(), String> {
         let there = self.connected_transceiver()?;
         self.receiver().ok_or("There is no receiver")?;
         self.tune_like_transceiver(Some(there.hz), there.mode);
@@ -267,7 +267,7 @@ impl Station {
     }
 
     /// Tunes the transceiver to where the receiver is, once.
-    fn send_to_transceiver(&mut self) -> Result<(), String> {
+    pub fn send_to_transceiver(&mut self) -> Result<(), String> {
         let here = self.tuned_here().ok_or("There is no receiver")?;
         self.set_transceiver(Some(here.received), Some(here.mode))
     }
@@ -280,14 +280,14 @@ impl Station {
         Ok(())
     }
 
-    fn or_say(&mut self, done: Result<(), String>) {
+    pub fn or_say(&mut self, done: Result<(), String>) {
         if let Err(e) = done {
             self.notice = Some((e, self.ticks));
         }
     }
 
     /// What it is doing, in a few words.
-    fn transceiver_words(&self) -> String {
+    pub fn transceiver_words(&self) -> String {
         if !self.is_on(SWITCH) {
             return "Not connected".into();
         }

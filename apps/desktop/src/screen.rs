@@ -16,6 +16,7 @@ use crate::phone::is_phone;
 use crate::sample;
 use crate::scope::Look;
 use crate::station::*;
+use crate::tablet::{is_tablet, rounded_off};
 use crate::theme::*;
 use crate::themes::Frame;
 use crate::windows::{Module, screen_key};
@@ -43,15 +44,17 @@ impl Station {
     fn main_window(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Stateful<Div> {
         let size = window.viewport_size();
         let mut insets = window.insets().safe_area;
-        let phone = is_phone(size);
+        let (phone, tablet) = (is_phone(size), is_tablet(size));
         self.phone.on = phone;
+        self.tablet.on = tablet;
         set_phone(phone);
+        set_tablet(tablet);
         // The mark at the bottom of an iPad would cover the messages in the status bar, that of a phone the screens.
         let mark = insets.bottom.min(px(either(22.0, 12.0)));
         let keyboard = window.insets().ime.bottom;
         self.typing.covered = keyboard > mark;
         // Behind what covers the screen nothing has to move.
-        let covered = self.dialog.is_some() || self.search.is_open();
+        let covered = self.dialog.is_some() || self.search.is_open() || self.tablet.covers();
         insets.bottom = if covered { mark } else { keyboard.max(mark) };
         let wood = if theme().frame == Frame::Wood {
             RAIL * 2.0
@@ -62,6 +65,8 @@ impl Station {
             f32::from(size.width) - wood,
             f32::from(size.height - insets.top - insets.bottom),
         );
+        self.tablet.edges = insets;
+        self.tablet.keyboard = f32::from(keyboard);
         self.take_picture(None);
         self.note_main_window(window, cx);
         if phone {
@@ -71,6 +76,7 @@ impl Station {
         let typing = keyboard > mark && !covered;
         let content: Vec<AnyElement> = match phone {
             true => vec![self.phone_screen(insets, typing, cx)],
+            false if tablet => self.tablet_screen(cx),
             false => vec![
                 self.top_bar(size.width, cx).into_any_element(),
                 self.ribbon_tabs(cx).into_any_element(),
@@ -116,7 +122,7 @@ impl Station {
             .text_color(rgb(hue().text))
             .font_family(theme().font.clone())
             .text_size(px(normal()))
-            .line_height(px(either(20.0, 18.0)))
+            .line_height(px(if touch() { 20.0 } else { 18.0 }))
             .children(grain())
             .child(self.touches(cx))
             // The clock and the battery of an iPad lie over the window, and so does its keyboard.
@@ -125,11 +131,10 @@ impl Station {
             .children(content)
             .children(rails())
             .children(self.popup.map(|popup| self.list(popup, window, cx)))
-            .children(
-                self.menu
-                    .filter(|_| menus)
-                    .map(|menu| self.context_menu(menu, window, cx)),
-            )
+            .children(self.menu.filter(|_| menus).map(|menu| match tablet {
+                true => self.signal_menu(menu, cx),
+                false => self.context_menu(menu, window, cx),
+            }))
             .children(self.dialog.map(|dialog| {
                 let window = self.dialog_window(dialog, cx);
                 match phone {
@@ -274,7 +279,7 @@ impl Station {
             .relative()
             .flex_1()
             .min_w_0()
-            .h(px(either(39.0, 18.0)))
+            .h(px(if tablet() { 44.0 } else { either(39.0, 18.0) }))
             .cursor(CursorStyle::ResizeLeftRight)
             .child(
                 canvas(
@@ -288,6 +293,18 @@ impl Station {
                             size: size(width, px(height)),
                         };
                         let whole = f32::from(bounds.size.height);
+                        if tablet() {
+                            let line = (whole - 5.0) / 2.0;
+                            let left = x + (w - px(24.0)) * value;
+                            let round = |width, color| {
+                                fill(bar(x, line, width, 5.0), rgb(color)).corner_radii(px(2.5))
+                            };
+                            window.paint_quad(round(w, hue().button_lit));
+                            window.paint_quad(round(left - x + px(12.0), hue().thumb));
+                            let thumb = bar(left, (whole - 24.0) / 2.0, px(24.0), 24.0);
+                            window.paint_quad(fill(thumb, rgb(0xffffff)).corner_radii(px(12.0)));
+                            return;
+                        }
                         let line = (whole - 3.0) / 2.0;
                         window.paint_quad(fill(bar(x, line, w, 3.0), rgb(hue().well)));
                         window.paint_quad(fill(bar(x, line, w * value, 3.0), rgb(hue().slider)));
@@ -510,7 +527,7 @@ impl Station {
         let receive = own || self.screen == Screen::Receive;
         let maximized = receive && self.maximized == Some(device);
         // The small one below the satellite map has no room for the bars.
-        let small = !own && self.screen == Screen::Satellites && !self.shows_qo100();
+        let small = !own && !tablet() && self.screen == Screen::Satellites && !self.shows_qo100();
         // Narrow panes only name what must be known: that the signals are made up.
         let info = if wide {
             radio.info()
@@ -586,6 +603,10 @@ impl Station {
                 .child(close("disconnect").on_click(Self::act(cx, move |s| s.disconnect(device))))
             });
 
+        let head = match tablet() {
+            true => self.pane_head(radio, cx),
+            false => head,
+        };
         let mut look = self.look(radio, radio.center, radio.span, small);
         let pointer = radio.scope.borrow().pointer;
         look.aim = pointer.and_then(|p| self.aim(device, p));
@@ -688,6 +709,11 @@ impl Station {
             )
             .when(receive && !bare && self.is_on("Navigator"), |d| {
                 d.child(self.navigator(radio, cx))
+            })
+            .when(tablet(), |d| {
+                let several = self.radios.len() > 1 && receive;
+                let outline = (current && several).then(|| radio.color());
+                d.relative().child(rounded_off(12.0, outline))
             })
     }
 
@@ -894,13 +920,13 @@ impl Station {
             .id("navigator")
             .relative()
             .flex_none()
-            .h(px(24.0))
+            .h(px(if tablet() { 28.0 } else { 24.0 }))
             .overflow_hidden()
             .bg(rgb(hue().background))
             .border_t_1()
             .border_color(rgb(hue().edge))
             .text_size(px(small()))
-            .line_height(px(22.0))
+            .line_height(px(if tablet() { 26.0 } else { 22.0 }))
             .cursor(CursorStyle::ResizeLeftRight)
             .child(
                 canvas(

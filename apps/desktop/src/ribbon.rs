@@ -186,7 +186,7 @@ impl Station {
     }
 
     /// One of the ready-made arrangements: controls, table, memories, radios.
-    fn ready_made(&mut self, controls: bool, table: bool, memories: bool, layout: Layout) {
+    pub fn ready_made(&mut self, controls: bool, table: bool, memories: bool, layout: Layout) {
         for (name, on) in [
             ("Controls", controls),
             ("Receivers", table),
