@@ -44,7 +44,7 @@ use crate::sample;
 use crate::scan::Scan;
 use crate::schedule::{self, Schedule};
 use crate::scope::{Aim, Mark, Palette, ROW_TIME, Scope};
-use crate::scroll::Scrolled;
+use crate::scroll::{Scrolled, Typing};
 use crate::search::Search;
 use crate::sound::{self, Output};
 use crate::stay::Stay;
@@ -758,6 +758,7 @@ pub struct Station {
     pub watch: Watch,
     pub schedule: Schedule,
     pub scrolled: Scrolled,
+    pub typing: Typing,
 
     /// Frequency being typed, in MHz.
     pub entry: String,
@@ -1034,6 +1035,7 @@ impl Station {
             watch: Watch::default(),
             schedule: Schedule::default(),
             scrolled: Scrolled::default(),
+            typing: Typing::default(),
             entry: String::new(),
             places: Rc::default(),
             measuring: Measuring::default(),

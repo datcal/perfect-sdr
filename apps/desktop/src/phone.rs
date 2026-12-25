@@ -36,6 +36,8 @@ pub struct Phone {
     parts: HashMap<Screen, Part>,
     /// The controls of the receiver lie over the Receive screen.
     controls: bool,
+    /// The keyboard leaves so little of a phone on its side that only the field and what is around it have room.
+    cramped: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Default)]
@@ -163,6 +165,7 @@ impl Station {
     ) -> AnyElement {
         let (width, height) = self.window;
         let lies = width > height;
+        self.phone.cramped = typing && lies;
         // The keyboard needs the place, and whoever types stays here.
         let bar = (!typing).then(|| self.screen_bar(lies, cx));
         let taken = if typing { 0.0 } else { either_side(lies) };
@@ -349,7 +352,13 @@ impl Station {
         };
         let choice = (listens && self.receivers.len() > 1).then(|| self.receiver_choice(cx));
         let lines = if choice.is_some() { 2.0 } else { 1.0 };
-        let area = (area.0, area.1 - TITLE - lines * tap(28.0));
+        let above = !self.phone.cramped;
+        let taken = if above {
+            TITLE + lines * tap(28.0)
+        } else {
+            0.0
+        };
+        let area = (area.0, area.1 - taken);
         let content = match shown {
             Part::Of(module) => self.part_page(module, area, cx),
             Part::Signal => self.signal_page(area, cx),
@@ -371,9 +380,10 @@ impl Station {
         column()
             .flex_1()
             .min_h_0()
-            .child(title)
-            .child(strip)
-            .children(choice.map(|c| row().flex_none().h(px(tap(28.0))).child(c)))
+            .when(above, |d| {
+                let choice = choice.map(|c| row().flex_none().h(px(tap(28.0))).child(c));
+                d.child(title).child(strip).children(choice)
+            })
             .child(column().flex_1().min_h_0().child(content))
             .into_any_element()
     }
@@ -700,10 +710,16 @@ impl Station {
                     }))
             })
             .collect();
+        // A small phone needs the place for the picture.
+        let lines_shown = if self.window.1 < 700.0 && self.window.0 < self.window.1 {
+            LINES - 1.0
+        } else {
+            LINES
+        };
         let list = column()
             .id("receiver lines")
             .flex_none()
-            .max_h(px(LINES * 44.0))
+            .max_h(px(lines_shown * 44.0))
             .overflow_y_scroll()
             .bg(rgb(hue().panel))
             .children(lines);
@@ -838,13 +854,14 @@ impl Station {
     }
 
     fn memories_page(&mut self, area: (f32, f32), cx: &mut Context<Self>) -> AnyElement {
-        let title = self.title_line("Memories", Some(Page::More), false, cx);
-        let area = (area.0, area.1 - TITLE);
+        let above = !self.phone.cramped;
+        let title = above.then(|| self.title_line("Memories", Some(Page::More), false, cx));
+        let area = (area.0, area.1 - if above { TITLE } else { 0.0 });
         let list = self.part_page(Module::Memories, area, cx);
         column()
             .flex_1()
             .min_h_0()
-            .child(title)
+            .children(title)
             .child(list)
             .into_any_element()
     }

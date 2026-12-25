@@ -225,7 +225,7 @@ fn line() -> Div {
         .flex_none()
         .h(px(tap(27.0)))
         .px(px(6.0))
-        .gap(px(8.0))
+        .gap(px(either(5.0, 8.0)))
         .whitespace_nowrap()
 }
 
@@ -515,12 +515,17 @@ impl Station {
             }
         });
         let note = match openings {
-            Some(o) => format!(
-                "{} reports to and from {} in the hour before {} UTC",
-                o.bands[band].count,
-                o.name(),
-                self.propagation.times()[0].map_or(String::new(), |t| clock_at(t)[..5].to_string())
-            ),
+            Some(o) => {
+                let (count, field) = (o.bands[band].count, o.name());
+                let until = self.propagation.times()[0]
+                    .map_or(String::new(), |t| clock_at(t)[..5].to_string());
+                match phone() {
+                    true => format!("{count} reports, {field}, hour before {until} UTC"),
+                    false => format!(
+                        "{count} reports to and from {field} in the hour before {until} UTC"
+                    ),
+                }
+            }
             None if home.is_none() => "Enter your location to see who is heard".into(),
             None if self.propagation.is_loading() => "Loading reports".into(),
             None => "No recent reports".into(),
@@ -587,10 +592,13 @@ impl Station {
         });
         row()
             .flex_none()
-            .h(px(28.0))
+            .map(|d| match phone() {
+                true => d.flex_wrap().py(px(5.0)),
+                false => d.h(px(28.0)),
+            })
             .pl(px(10.0))
             .pr(px(4.0))
-            .gap(px(20.0))
+            .gap_x(px(either(14.0, 20.0)))
             .bg(rgb(hue().header))
             .whitespace_nowrap()
             .overflow_hidden()
@@ -599,7 +607,7 @@ impl Station {
                     row().flex_none().gap(px(4.0)).child(dim(name)).child(value)
                 }),
             )
-            .child(div().flex_1())
+            .children((!phone()).then(|| div().flex_1()))
             .children(source.map(|s| dim(s).flex_none()))
             .children(self.out_button(Module::PropagationMap, cx))
     }
@@ -628,7 +636,7 @@ impl Station {
                     .child(steps(condition.unwrap_or(Condition::Closed)))
                     .child(
                         div()
-                            .w(px(66.0))
+                            .w(px(either(54.0, 66.0)))
                             .when(weak, |d| d.text_color(rgb(hue().text_dim)))
                             .child(condition.map_or("Unknown", Condition::label)),
                     )
@@ -646,7 +654,7 @@ impl Station {
                     .child(
                         div()
                             .flex_none()
-                            .w(px(either(48.0, 120.0)))
+                            .w(px(either(40.0, 120.0)))
                             .h(px(18.0))
                             .child(hours(bars)),
                     )
@@ -672,11 +680,11 @@ impl Station {
                         line()
                             .text_color(rgb(hue().text_dim))
                             .child(div().w(px(46.0)).child("Band"))
-                            .child(div().w(px(132.0)).child("Condition"))
+                            .child(div().w(px(either(117.0, 132.0))).child("Condition"))
                             .child(right(56.0, "Reports"))
                             .child(right(74.0, "Farthest"))
                             .child(div().flex_1())
-                            .child(either(right(48.0, "24 h"), right(120.0, "Last 24 hours"))),
+                            .child(either(right(40.0, "24 h"), right(120.0, "Last 24 hours"))),
                     )
                     .children(rows),
             )

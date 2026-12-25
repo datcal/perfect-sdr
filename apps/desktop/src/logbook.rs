@@ -99,6 +99,8 @@ impl Station {
                     .h(px(15.0))
                     .when(caret, |d| d.bg(rgb(hue().text_strong))),
             )
+            .relative()
+            .children(editing.then(|| self.typed_place(name)))
             .on_click(Self::act(cx, move |s| s.edit(name)))
     }
 

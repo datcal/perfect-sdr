@@ -805,6 +805,7 @@ impl Station {
                 .when(page == self.page, |d| d.bg(rgb(hue().button_lit)))
                 .when(page != self.page, |d| d.hover(|d| d.bg(rgb(hue().button))))
                 .child(page)
+                .flex_none()
                 .on_click(Self::act(cx, move |s| s.page = page))
         });
         if phone() && self.page == NO_PAGE {

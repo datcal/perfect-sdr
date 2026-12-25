@@ -342,7 +342,7 @@ impl Station {
         )
         .child(rule())
         .child(self.title("Morse code", TEXT, cx))
-        .child(self.field(TEXT, "CQ CQ DE YOURCALL K", cx))
+        .child(self.field(TEXT, "CQ CQ DE YOURCALL K", cx).flex_none())
         .child(
             row()
                 .flex_none()

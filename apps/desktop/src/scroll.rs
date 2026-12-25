@@ -2,12 +2,13 @@
 
 //! Shows that there is more than fits: bars beside long lists, and arrows at the ends of the ribbon.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
+use std::rc::Rc;
 
 use gpui::{
-    Context, Div, MouseButton, MouseDownEvent, Pixels, ScrollHandle, SharedString, Stateful, div,
-    point, prelude::*, px, rgb,
+    Bounds, Canvas, Context, Div, MouseButton, MouseDownEvent, Pixels, ScrollHandle, SharedString,
+    Stateful, canvas, div, point, prelude::*, px, rgb,
 };
 
 use crate::station::*;
@@ -20,6 +21,31 @@ pub struct Scrolled(RefCell<HashMap<SharedString, ScrollHandle>>);
 impl Scrolled {
     fn of(&self, name: impl Into<SharedString>) -> ScrollHandle {
         self.0.borrow_mut().entry(name.into()).or_default().clone()
+    }
+}
+
+/// A field and where it is in the window.
+type Place = (&'static str, Bounds<Pixels>);
+
+/// Keeps the field that is typed into above the keyboard on the screen.
+#[derive(Default)]
+pub struct Typing {
+    place: Rc<Cell<Option<Place>>>,
+    /// The field and the height of the list it was looked for in. Only once, so that the list can still be moved.
+    done: Cell<Option<(&'static str, Pixels)>>,
+}
+
+/// How far a list has to move until this line of it is inside, with a bit of space.
+fn into_view(line: (f32, f32), shown: (f32, f32)) -> f32 {
+    let height = shown.1 - shown.0;
+    let end = line.1.min(line.0 + height);
+    let left = height - (end - line.0);
+    // Half of what is left puts it in the middle if there is not much room.
+    let space = (left / 2.0).clamp(0.0, 26.0);
+    if line.0 - space < shown.0 {
+        shown.0 - line.0 + space
+    } else {
+        (shown.1 - end - space).min(0.0)
     }
 }
 
@@ -42,6 +68,7 @@ impl Station {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let handle = self.scrolled.of(name);
+        self.show_typed(&handle);
         let up = -f32::from(handle.offset().y);
         let height = f32::from(handle.bounds().size.height);
         let bar = bar(height, f32::from(handle.max_offset().y), up).map(|(length, place)| {
@@ -71,6 +98,42 @@ impl Station {
                 .on_mouse_down(MouseButton::Left, cx.listener(press))
         });
         list.relative().track_scroll(&handle).children(bar)
+    }
+
+    /// Lies in the field that is typed into, and notes where that is.
+    pub fn typed_place(&self, field: &'static str) -> Canvas<()> {
+        let place = self.typing.place.clone();
+        canvas(
+            move |bounds, _, _| place.set(Some((field, bounds))),
+            |_, (), _, _| {},
+        )
+        .absolute()
+        .size_full()
+    }
+
+    /// Moves this list if the field that is typed into is in it and not in sight.
+    fn show_typed(&self, list: &ScrollHandle) {
+        let Some(field) = self.editing.filter(|_| phone()) else {
+            self.typing.done.set(None);
+            return;
+        };
+        let place = self.typing.place.get().filter(|p| p.0 == field);
+        let Some((_, place)) = place else { return };
+        let (shown, moved) = (list.bounds(), list.offset().y);
+        let all = Bounds::from_corners(
+            shown.origin + point(px(0.0), moved),
+            shown.bottom_right() + point(px(0.0), moved + list.max_offset().y),
+        );
+        let now = Some((field, shown.size.height));
+        if !all.contains(&place.center()) || self.typing.done.get() == now {
+            return;
+        }
+        self.typing.done.set(now);
+        let line = (place.top().into(), place.bottom().into());
+        let more = into_view(line, (shown.top().into(), shown.bottom().into()));
+        let hidden = f32::from(list.max_offset().y);
+        let to = (f32::from(moved) + more).clamp(-hidden, 0.0);
+        list.set_offset(point(list.offset().x, px(to)));
     }
 
     /// Where a list was scrolled to when its bar was taken.
@@ -140,6 +203,17 @@ impl Station {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn brings_the_field_above_the_keyboard() {
+        let shown = (100.0, 400.0);
+        assert_eq!(into_view((200.0, 242.0), shown), 0.0);
+        assert_eq!(into_view((500.0, 542.0), shown), -168.0);
+        assert_eq!(into_view((40.0, 82.0), shown), 86.0);
+        // In the middle if there is little room, and from its beginning if there is too little.
+        assert_eq!(into_view((300.0, 342.0), (100.0, 162.0)), -190.0);
+        assert_eq!(into_view((300.0, 342.0), (100.0, 130.0)), -200.0);
+    }
 
     #[test]
     fn the_bar_is_only_there_when_needed() {

@@ -17,6 +17,7 @@ use gpui::{
 use crate::choice::At;
 
 use crate::station::{SPANS, Screen, Station};
+use crate::theme::phone;
 
 /// A finger covers more than the tip of a mouse pointer.
 pub const REACH: f64 = 14.0;
@@ -127,11 +128,23 @@ impl Station {
             || scope.on_level_scale(position)
             || scope.on_time_scale(position);
         drop(scope);
-        if !handle && !self.measuring.on && !self.is_near_edge(device, position, REACH) {
+        // On a small screen the filter is often narrower than the finger. Then a touch means the signal, not the edge.
+        let edge = self.is_near_edge(device, position, REACH)
+            && !(phone() && self.filter_pixels(device) < 4.0 * REACH);
+        if !handle && !self.measuring.on && !edge {
             return false;
         }
         self.press(device, position, 1);
         self.is_dragging()
+    }
+
+    /// How wide the filter of the selected receiver is in the picture.
+    fn filter_pixels(&self, device: usize) -> f64 {
+        let Some((rx, radio)) = self.receiver().zip(self.radio(device)) else {
+            return 0.0;
+        };
+        let (low, high) = rx.edges();
+        (high - low) / radio.scope.borrow().hz_per_pixel(radio.span)
     }
 
     /// Moves the band with the finger. Returns whether it was one, and not a wheel.
