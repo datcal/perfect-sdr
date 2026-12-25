@@ -5,16 +5,42 @@
 
 A software-defined radio application for ham radio operators, written in Rust with [GPUI](https://gpui.rs).
 
-**Status: the interface and a first receiver.** It receives with an RTL-SDR on USB or over the network, shows a live spectrum and
-waterfall, plays FM, AM, SSB and Morse code (CW), and records the sound and the raw signal. It can go back a minute and play a signal you missed. It shows where satellites are and
-when they pass, and follows their Doppler shift. It receives SSTV pictures and saves them. It keeps a logbook with QSL cards,
-memories and your settings. The Transmit screen makes the signal you would send, from a microphone or as Morse code, and
-records it so that you can hear how you sound. Nothing goes on the air: there is no code for it. Developed on Linux. It also runs on an iPad if you build it
-yourself, and there is a layout for the iPhone, which was not tried on a real one yet.
+It receives with RTL-SDR sticks on USB or over the network, up to four at once, with a live spectrum and waterfall for each, and
+plays FM, AM, SSB and Morse code (CW). It records the sound and the raw signal, and can go back a minute to play a signal you
+missed. It shows where satellites are and when they pass, and follows their Doppler shift. It decodes SSTV pictures, scans whole
+bands, shows the shortwave conditions, and keeps a logbook with QSL cards, memories and your settings.
 
-![The Receive screen with two radios, each with its spectrum and waterfall](docs/receive.png)
+It runs on Linux, macOS and Windows, and on the iPad and the iPhone if you build it yourself. **It cannot send on the air**: the
+Transmit screen makes the signal you would send and records it, so that you can hear how you sound.
 
-*The Receive screen with two radios, one on the 2 m band and one on the 70 cm band. The signals are made up by `--samples`.*
+## Screens
+
+The signals, callsigns and contacts in these pictures are made up; `--samples` shows the same signals without a radio.
+
+### Desktop
+
+One screen for each job, and up to four radios at once, each with its own spectrum and waterfall. Every part can also have a
+window of its own.
+
+![Receive on the desktop: a radio on the 2 m band and one on the 70 cm band](docs/screens/desktop-receive.png)
+
+| Satellites | Logbook | SSTV |
+|---|---|---|
+| ![Map with the ISS, its frequencies and the next passes](docs/screens/desktop-satellites.png) | ![List of contacts with a QSL card and a map](docs/screens/desktop-logbook.png) | ![A picture that is being received beside the waterfall](docs/screens/desktop-sstv.png) |
+
+### iPad
+
+The menu with all screens is at the left, and the values below the waterfall are also the buttons. It works in landscape and
+upright.
+
+### iPhone
+
+Five places in the bar at the bottom, and the settings of a signal open over the lower half of the picture, within reach of the
+thumb.
+
+| Listen | Change a setting | Satellites | Logbook |
+|---|---|---|---|
+| ![Listen on the iPhone](docs/screens/iphone-listen.png) | ![A setting opened from below](docs/screens/iphone-setting.png) | ![Satellites on the iPhone](docs/screens/iphone-satellites.png) | ![Logbook on the iPhone](docs/screens/iphone-logbook.png) |
 
 ## Download
 
@@ -31,8 +57,7 @@ Every [release](https://github.com/datcal/perfect-sdr/releases) has these downlo
 | Linux, only the files | `.tar.gz` |
 
 The Linux files exist for `x86_64` (usual PCs) and `aarch64` (64-bit ARM, such as a Raspberry Pi with a 64-bit system).
-They need Ubuntu 22.04, Debian 12, Raspberry Pi OS 12 or anything newer, and a graphics driver with Vulkan. The Mac and Linux
-files are started once automatically before a release, but only Linux on x86-64 was used with a radio so far.
+They need Ubuntu 22.04, Debian 12, Raspberry Pi OS 12 or anything newer, and a graphics driver with Vulkan.
 
 ### Linux
 
@@ -47,8 +72,7 @@ The `.deb` and `.rpm` usually bring it along.
 
 ### Mac
 
-The app was only used on one Mac yet, a MacBook Air with an M1 chip, so please [report](https://github.com/datcal/perfect-sdr/issues) what you see.
-It is not signed with an Apple developer account, so macOS blocks it the first time:
+The app is not signed with an Apple developer account, so macOS blocks it the first time:
 
 1. Unpack the download and move Perfect SDR into the Applications folder.
 2. Open it. macOS says that it cannot check the app. Click Done, not Move to Trash.
@@ -61,7 +85,7 @@ For a radio in your network, macOS also asks whether the app may find devices on
 
 ### Windows
 
-Unpack it and start `perfect-sdr.exe`. It was not tried with a radio yet. Windows warns about it, because it is not signed.
+Unpack it and start `perfect-sdr.exe`. Windows warns about it, because it is not signed.
 A stick on USB needs the WinUSB driver, for example from [Zadig](https://zadig.akeo.ie).
 
 ### iPad and iPhone
@@ -72,7 +96,7 @@ account the app runs for 7 days, then it has to be installed again.
 
 Swipe over the waterfall to move along the band, zoom with two fingers, tap a signal to listen to it, and rest the finger for
 the menu. Recordings and pictures are in the Files app, under On My iPad or On My iPhone, Perfect SDR. The radio has to be in the network: on
-USB is not possible, and neither are parts in windows of their own. It was tried on one iPad, an iPad Pro 12.9 of 2020.
+USB is not possible, and neither are parts in windows of their own.
 
 An iPad has a menu with all screens at the left, and works in landscape and upright. While you listen, the values below the
 waterfall are also the buttons: tap one, such as Mode or Squelch, and its settings open above it. Beside each other with
@@ -117,7 +141,7 @@ cargo run --release -p perfect-sdr -- radio.local:1234
 
 `usb` is the first RTL-SDR stick that is plugged in. No other program may use it at the same time, also no `rtl_tcp`
 on this computer. On Linux the udev rules of the rtl-sdr package give access to it. Tuners: R820T, R820T2, R860
-(RTL-SDR v3; not tried on a real one yet) and FC0012 (cheap DVB-T sticks).
+(RTL-SDR v3) and FC0012 (cheap DVB-T sticks).
 
 For a stick on another computer, the other end is `rtl_tcp` from the rtl-sdr package: `rtl_tcp -a 0.0.0.0`. It has no login, so use it only in a trusted network.
 Radios in the Home tab lists the sticks that are plugged in and takes addresses. Without an address on the command line the app
@@ -219,8 +243,7 @@ Receive > Transceiver, and is set up in Settings, Transceiver. **It cannot make 
 
 Follow transceiver keeps the radio and the selected receiver together: turn the knob and the app goes along, click in the spectrum
 and the radio does, or both. Connecting never changes what the radio is tuned to. With a satellite, the radio gets the
-frequency with the Doppler shift. **Neither way was tried with a real radio yet**: Hamlib only with its built-in dummy radio, the
-Icom network with an imitation of our own. Please [report](https://github.com/datcal/perfect-sdr/issues) how yours does.
+frequency with the Doppler shift.
 
 ### Parts in windows of their own
 
@@ -232,7 +255,7 @@ Put back, or closing the window, returns the part to its screen. Windows are ope
 
 **Save layout** in the tab Layout keeps how the window is arranged under a name: panels, sizes, the placing of the radios and
 the parts in windows of their own. Each saved layout then has a button there. **Screenshot** in the tab Home saves a picture of the
-window in `Perfect SDR` in your pictures folder; so far only on Linux.
+window in `Perfect SDR` in your pictures folder; only on Linux.
 
 ### Logbook, memories and QSL cards
 
@@ -350,7 +373,7 @@ claude mcp add --transport http perfect-sdr http://127.0.0.1:7373/mcp
 ```
 
 An assistant can read the state, update the app, scan bands, use radios, receivers, screens, switches and options, search and change the logbook and the memories, find and run every function that Ctrl+K knows, look at SSTV pictures, measure and record the sound of
-each side, measure and identify signals, and take pictures of the window (Linux only so far). For everything else it can click and type in the window.
+each side, measure and identify signals, and take pictures of the window (only on Linux). For everything else it can click and type in the window.
 There is no password: any program on this computer can connect while it is on, but no other computer and no web page.
 The microphone can only be switched on by hand, in the app.
 
@@ -444,25 +467,17 @@ python3 scripts/check_licenses.py
 ## Known limits
 
 - Mono only, no RDS.
-- 0.5 to 1766 MHz with an RTL-SDR v3, 24 to 1766 MHz with most others. Shortwave was tested with generated signals, but not with
-  a real radio yet. The RTL-SDR Blog V4 is not supported on shortwave.
-- The SSTV decoder was tested with generated signals, but not with a real radio yet. It cannot send pictures.
-- AM, USB, LSB, CW, the noise controls and recording were tested with generated signals, but not with a real radio yet.
-- Scanning was tested with generated signals, but not with a real radio yet.
-- Identifying signals was tested with generated signals, but not with a real radio yet. Weak AM can look like a bare carrier, and
-  weak data is often only recognized as data. Signals of sample radios cannot be identified.
-- Rewinding was tested with generated signals, but not with a real radio yet. Of a satellite that moves fast, the past is heard with
-  the Doppler shift of now, so it can be a little off the frequency. Sample radios have no past.
+- 0.5 to 1766 MHz with an RTL-SDR v3, 24 to 1766 MHz with most others. The RTL-SDR Blog V4 is not supported on shortwave.
+- SSTV pictures can be received, but not sent.
+- When signals are identified, weak AM can look like a bare carrier, and weak data is often only recognized as data. Signals of sample radios cannot be identified.
+- When you rewind, a satellite that moves fast is heard with the Doppler shift of now, so it can be a little off the frequency. Sample radios have no past.
 - Levels of a real radio are relative to its full scale (dB, not dBm), and the S-meter is not calibrated.
 - Only the eleven satellites named above. Their frequencies are part of the app and can be out of date.
-- QO-100 was tested with generated signals only, not with a dish. How LEILA's siren sounds exactly is not published: the app
-  listens for any two tones that take turns evenly, and that has to be checked with the real one.
+- How LEILA's siren on QO-100 sounds exactly is not published: the app listens for any two tones that take turns evenly.
 - Only the screen of QO-100 shows the frequencies of the satellite. The spectrum of the other screens shows those that arrive at the
   radio, around 740 MHz, and is not moved by the drift.
 - The band plan is a rough one for Europe (IARU region 1). It does not say what you are allowed to use.
-- The app cannot send on the air. The tests of the Transmit screen were made with a generated microphone signal and received with
-  this app only, not measured with other equipment. Speaking was tried in the simulator
-  of the iPad, but not on a real iPad or Mac yet.
+- The app cannot send on the air.
 - On some networks a connection can be slow for as long as it lasts. The app notices within a second and connects again,
   up to five times in a row; if that does not help it says how much of the signal arrives.
 

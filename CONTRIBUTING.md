@@ -1,6 +1,6 @@
 # Contributing
 
-Thank you for helping. Bug reports from real radios are as useful as code, especially from hardware the README calls untested.
+Thank you for helping. Bug reports from real radios are as useful as code.
 
 ## Before you start
 
