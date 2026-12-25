@@ -24,11 +24,11 @@ function page(shot, device, W, H) {
     p{font-size:${d.sub * u}px;line-height:1.3;color:${config.soft}}
     .device{background:#000;padding:${bezel}px;border-radius:${d.radius * u + bezel}px;margin-bottom:${d.bottom * u}px;
       box-shadow:0 0 0 ${u * .12}px #55555a}
-    .screen{position:relative}
+    .screen{position:relative;overflow:hidden;border-radius:${d.radius * u}px}
     ${d.handle ? `.screen::before,.screen::after{content:"";position:absolute;background:${d.handle}}
       .screen::before{right:.1%;bottom:1%;width:.72%;height:2%}
       .screen::after{right:.7%;bottom:.1%;width:1.7%;height:2.1%}` : ''}
-    img{display:block;width:${w}px;border-radius:${d.radius * u}px}
+    img{display:block;width:${w}px}
   </style><header><h1>${shot.title}</h1><p>${shot.sub}</p></header>
   <div class="device"><div class="screen"><img src="${data(path.join(raw, device, shot.file), 'image/png')}"></div></div>`;
 }
