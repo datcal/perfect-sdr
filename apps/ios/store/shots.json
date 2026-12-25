@@ -14,7 +14,7 @@
   },
   "ipad": {
     "sizes": [["ipad-13", 2752, 2064]],
-    "width": 80, "bezel": 1.1, "radius": 1.6, "bottom": 2.6, "title": 4, "sub": 1.75, "gap": 0.7,
+    "width": 80, "bezel": 1.1, "radius": 1.6, "bottom": 2.6, "title": 4, "sub": 1.75, "gap": 0.7, "handle": "#121212",
     "shots": [
       {"file": "listen.png", "title": "Two radios, one screen", "sub": "FM, AM, SSB and Morse code from RTL-SDR receivers in your network"},
       {"file": "satellites.png", "title": "Know when the ISS comes over", "sub": "Passes and Doppler shift for your place"},

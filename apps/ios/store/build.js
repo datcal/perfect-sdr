@@ -14,6 +14,7 @@ const faces = font('Roboto-Regular.ttf', 400) + font('Roboto-Bold.ttf', 700);
 function page(shot, device, W, H) {
   // u is one hundredth of the picture's width, so that all sizes look the same.
   const u = W / 100, d = config[device], w = d.width * u, bezel = d.bezel * u;
+  // iPadOS draws a handle for resizing into the corner of a window. "handle" is the color that covers it.
   return `<style>${faces}
     *{margin:0;box-sizing:border-box}
     body{width:${W}px;height:${H}px;overflow:hidden;background:${config.back};color:${config.text};
@@ -23,9 +24,13 @@ function page(shot, device, W, H) {
     p{font-size:${d.sub * u}px;line-height:1.3;color:${config.soft}}
     .device{background:#000;padding:${bezel}px;border-radius:${d.radius * u + bezel}px;margin-bottom:${d.bottom * u}px;
       box-shadow:0 0 0 ${u * .12}px #55555a}
+    .screen{position:relative}
+    ${d.handle ? `.screen::before,.screen::after{content:"";position:absolute;background:${d.handle}}
+      .screen::before{right:.1%;bottom:1%;width:.72%;height:2%}
+      .screen::after{right:.7%;bottom:.1%;width:1.7%;height:2.1%}` : ''}
     img{display:block;width:${w}px;border-radius:${d.radius * u}px}
   </style><header><h1>${shot.title}</h1><p>${shot.sub}</p></header>
-  <div class="device"><img src="${data(path.join(raw, device, shot.file), 'image/png')}"></div>`;
+  <div class="device"><div class="screen"><img src="${data(path.join(raw, device, shot.file), 'image/png')}"></div></div>`;
 }
 
 (async () => {
