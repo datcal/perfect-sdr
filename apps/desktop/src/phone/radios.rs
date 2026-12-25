@@ -46,10 +46,7 @@ impl Station {
     pub fn connect_again(&mut self, address: &str) {
         self.editing = None;
         self.notice = None;
-        let failed = self.phone.connecting.take();
-        if let Some(device) = failed.filter(|d| self.radio(*d).is_some_and(|r| !r.is_connected())) {
-            self.forget(device);
-        }
+        self.give_up();
         let there = (0..ADDRESSES.len()).find(|d| config::is_same(self.address(*d), address));
         if let Some(device) = there
             && self.radio(device).is_some_and(|r| r.problem().is_some())
@@ -61,6 +58,14 @@ impl Station {
         match device.filter(|d| self.radio(*d).is_some()) {
             Some(device) => self.phone.connecting = Some(device),
             None => self.say("Four radios are connected. Disconnect one first"),
+        }
+    }
+
+    /// Forgets the radio that was tried last, unless it works.
+    pub fn give_up(&mut self) {
+        let tried = self.phone.connecting.take();
+        if let Some(device) = tried.filter(|d| self.radio(*d).is_some_and(|r| !r.is_connected())) {
+            self.forget(device);
         }
     }
 

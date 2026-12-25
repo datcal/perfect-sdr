@@ -720,6 +720,8 @@ impl Station {
         };
         card().flex_none().py(px(8.0)).child(
             row()
+                // As high as the buttons, which come later.
+                .min_h(px(46.0))
                 .gap(px(10.0))
                 .child(two_lines("Last test", about))
                 .when(test.is_some(), |d| {

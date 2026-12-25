@@ -95,8 +95,8 @@ pub fn globe(
         b.around = true;
         b.origin.y += px(h / 2.0 - center.1 * scale);
         for shift in [-360.0, 0.0, 360.0] {
-            // The outline of the land reaches a bit over the edges.
-            if left > shift + 380.0 || left + w / scale < shift - 20.0 {
+            // Areas that lie across an edge are drawn in one piece, up to half around the earth.
+            if left > shift + 540.0 || left + w / scale < shift - 180.0 {
                 continue;
             }
             b.origin.x = middle.x + px((shift - left) * scale);
@@ -143,6 +143,18 @@ impl Brush<'_> {
         dash: Option<f32>,
         color: impl Into<Hsla>,
     ) {
+        let whole;
+        let parts = match (self.around && parts.len() > 1, line) {
+            (false, _) => parts,
+            (true, Some(_)) => {
+                whole = stitched(parts);
+                &whole
+            }
+            (true, None) => {
+                whole = vec![unrolled(parts)];
+                &whole
+            }
+        };
         let mut path = line.map_or_else(PathBuilder::fill, |w| PathBuilder::stroke(px(w)));
         if let Some(dash) = dash {
             path = path.dash_array(&[px(dash), px(dash)]);
@@ -309,8 +321,8 @@ impl Brush<'_> {
                     return;
                 };
                 let line = coast.and_then(|_| build(PathBuilder::stroke(px(0.7))));
-                // Three maps at most are on a screen; the rest are old sizes.
-                if ready.len() > 3 {
+                // Two maps at most are on a screen, one of them three times beside itself; the rest are old sizes.
+                if ready.len() > 5 {
                     ready.remove(0);
                 }
                 ready.push((key, area, line));
@@ -326,6 +338,41 @@ impl Brush<'_> {
             }
         });
     }
+}
+
+/// Lines that were cut where the map ends, each one longer by a piece so that they meet the other side.
+fn stitched(parts: &[Vec<(f32, f32)>]) -> Vec<Vec<(f32, f32)>> {
+    let mut all = parts.to_vec();
+    for i in 1..parts.len() {
+        let (Some(end), Some(start)) = (parts[i - 1].last(), parts[i].first()) else {
+            continue;
+        };
+        let shift = if end.0 > start.0 { 360.0 } else { -360.0 };
+        // Others only end there and have nothing to do with each other.
+        if (start.0 + shift - end.0).abs() > 30.0 || (start.1 - end.1).abs() > 30.0 {
+            continue;
+        }
+        all[i - 1].push((start.0 + shift, start.1));
+        all[i].insert(0, (end.0 - shift, end.1));
+    }
+    all
+}
+
+/// An area that was cut where the map ends as one piece, which may reach over the edge.
+fn unrolled(parts: &[Vec<(f32, f32)>]) -> Vec<(f32, f32)> {
+    let mut all: Vec<(f32, f32)> = Vec::new();
+    for &(x, y) in parts.iter().flatten() {
+        let near = |last: &(f32, f32)| x + ((last.0 - x) / 360.0).round() * 360.0;
+        all.push((all.last().map_or(x, near), y));
+    }
+    // Once around the earth there is a pole inside.
+    if let (Some(start), Some(end)) = (all.first().copied(), all.last().copied())
+        && (end.0 - start.0).abs() > 180.0
+    {
+        let pole = if start.1 < 90.0 { 0.0 } else { 180.0 };
+        all.extend([(end.0, pole), (start.0, pole)]);
+    }
+    all
 }
 
 /// One polygon per line, in tenths of a degree.
@@ -370,5 +417,30 @@ mod tests {
                 .flatten()
                 .all(|p| (-200.0..=380.0).contains(&p.0) && (0.0..=180.0).contains(&p.1))
         );
+    }
+
+    #[test]
+    fn a_line_goes_on_at_the_other_side_of_the_map() {
+        let parts = [
+            vec![(350.0, 40.0), (358.0, 41.0)],
+            vec![(4.0, 42.0), (12.0, 43.0)],
+        ];
+        let whole = stitched(&parts);
+        assert_eq!(whole[0].last(), Some(&(364.0, 42.0)));
+        assert_eq!(whole[1].first(), Some(&(-2.0, 41.0)));
+        // These two do not belong together.
+        let apart = [vec![(100.0, 40.0)], vec![(120.0, 42.0)]];
+        assert_eq!(stitched(&apart), apart);
+    }
+
+    #[test]
+    fn an_area_across_the_edge_is_one_piece() {
+        let parts = [vec![(350.0, 40.0), (358.0, 60.0)], vec![(4.0, 50.0)]];
+        let whole = [(350.0, 40.0), (358.0, 60.0), (364.0, 50.0)];
+        assert_eq!(unrolled(&parts), whole);
+        // With the north pole inside.
+        let first = vec![(10.0, 20.0), (130.0, 20.0), (250.0, 20.0), (359.0, 20.0)];
+        let around = [first, vec![(10.0, 20.0)]];
+        assert_eq!(unrolled(&around)[5..], [(370.0, 0.0), (10.0, 0.0)]);
     }
 }

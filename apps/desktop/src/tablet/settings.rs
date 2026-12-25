@@ -22,7 +22,7 @@ impl Station {
                 let (name, page) = (*name, *page);
                 let on = self.page == page;
                 let value = match page {
-                    "Radios" => match self.radios.len() {
+                    "Radios" => match self.connected_radios() {
                         0 => "None".to_string(),
                         n => format!("{n} connected"),
                     },
@@ -209,6 +209,12 @@ impl Station {
 
     // Radios
 
+    /// Without recordings that are played, and radios that do not answer.
+    fn connected_radios(&self) -> usize {
+        let works = |r: &&Radio| r.device != PLAYED && r.problem().is_none();
+        self.radios.iter().filter(works).count()
+    }
+
     fn radio_settings(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let mut rows: Vec<AnyElement> = Vec::new();
         for radio in &self.radios {
@@ -347,6 +353,7 @@ impl Station {
                 chip("cancel", "Cancel", false)
                     .h(px(44.0))
                     .on_click(Self::act(cx, |s| {
+                        s.give_up();
                         s.tablet.sheet = None;
                         s.editing = None;
                     })),

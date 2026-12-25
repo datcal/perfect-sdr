@@ -940,6 +940,9 @@ impl Station {
             .h(px(10.0))
         });
         Self::cover("sheet cover", cx, |s| {
+            if s.tablet.adds_radio() {
+                s.give_up();
+            }
             s.tablet.sheet = None;
             s.editing = None;
             s.entry.clear();
