@@ -6,6 +6,8 @@ use std::path::{Path, PathBuf};
 
 use gpui::App;
 
+use crate::config;
+
 #[derive(Clone, Copy)]
 pub enum Folder {
     Documents,
@@ -46,14 +48,12 @@ pub fn desktop(folder: Folder) -> Result<PathBuf, String> {
         Folder::Music => ("XDG_MUSIC_DIR", "Music"),
         Folder::Pictures => ("XDG_PICTURES_DIR", "Pictures"),
     };
-    let home = std::env::home_dir().ok_or("There is no home folder")?;
+    let home = config::home().ok_or("There is no home folder")?;
     if cfg!(target_os = "ios") {
         // The only place an app on an iPad may write to that the Files app shows.
         return Ok(home.join("Documents"));
     }
-    let settings = std::env::var_os("XDG_CONFIG_HOME")
-        .map_or_else(|| home.join(".config"), PathBuf::from)
-        .join("user-dirs.dirs");
+    let settings = config::named("XDG_CONFIG_HOME", &home.join(".config")).join("user-dirs.dirs");
     let named = std::fs::read_to_string(settings)
         .ok()
         .and_then(|text| named(&text, key, &home));

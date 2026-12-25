@@ -497,6 +497,11 @@ impl Receiver {
     }
 }
 
+/// The sticks that are plugged in. Tests leave the real ones alone.
+pub fn sticks() -> Vec<usb::Stick> {
+    if cfg!(test) { Vec::new() } else { usb::list() }
+}
+
 /// Edges of a channel with this width in kHz relative to its frequency, in Hz.
 pub fn edges_of(mode: Mode, width: f64) -> (f64, f64) {
     let width = width * 1e3;
@@ -992,7 +997,7 @@ impl Station {
             on: ON.into(),
             unfolded: HashSet::from(["Mode", "Filter", "Noise reduction"]),
             notice: None,
-            sticks: usb::list(),
+            sticks: sticks(),
             open_themes: false,
             open_log: false,
             open_report: None,
@@ -1727,7 +1732,8 @@ impl Station {
     /// Starts or stops the server that lets other programs on this computer control the app.
     fn serve(&mut self, on: bool) {
         self.server = None;
-        if on {
+        // Several tests at once would want the same port, which the real app may have too.
+        if on && !cfg!(test) {
             match mcp::Server::start(self.port, self.requests.clone()) {
                 Ok(server) => self.server = Some(server),
                 Err(e) => self.complain("mcp", format!("MCP on port {}: {e}", self.port)),
@@ -2021,7 +2027,7 @@ impl Station {
 
     /// Looks which sticks are plugged in.
     pub fn look_for_sticks(&mut self) {
-        self.sticks = usb::list();
+        self.sticks = sticks();
     }
 
     /// Connects a stick on USB or a server, in the place it had before if there was one.

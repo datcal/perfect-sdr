@@ -18,8 +18,8 @@ use rtrb::{Consumer, Producer, RingBuffer};
 /// Demodulated mono audio at [`AUDIO_RATE`], written by the engine.
 pub type AudioReceiver = rtrb::Consumer<f32>;
 
-pub use device::Device;
 use device::Host;
+pub use device::{Device, use_no_devices};
 pub(crate) use microphone::Microphone;
 pub use tone::Sound;
 use tone::{Aim, Test, Tone};

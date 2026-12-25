@@ -54,6 +54,8 @@ mod stay;
 mod sync;
 mod tablet;
 mod talk;
+#[cfg(test)]
+mod test;
 mod theme;
 mod themes;
 mod touch;

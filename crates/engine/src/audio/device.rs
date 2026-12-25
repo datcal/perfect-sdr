@@ -5,7 +5,21 @@
 //! On Linux the names come from PulseAudio or PipeWire, which know them as the person does. The system default is still
 //! opened through ALSA, because that one moves along when another default is chosen on the desktop.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use cpal::traits::{DeviceTrait, HostTrait};
+
+static NO_DEVICES: AtomicBool = AtomicBool::new(false);
+
+/// From now on the program behaves as on a computer without speakers and microphones. For tests, which should neither
+/// be heard nor listen.
+pub fn use_no_devices() {
+    NO_DEVICES.store(true, Ordering::Relaxed);
+}
+
+fn no_devices() -> bool {
+    NO_DEVICES.load(Ordering::Relaxed)
+}
 
 /// A speaker, headphones or a microphone.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -53,16 +67,25 @@ impl Host {
     }
 
     pub fn default_speaker(&self) -> Option<cpal::Device> {
+        if no_devices() {
+            return None;
+        }
         self.usual.default_output_device()
     }
 
     pub fn default_microphone(&self) -> Option<cpal::Device> {
+        if no_devices() {
+            return None;
+        }
         self.usual.default_input_device()
     }
 
     /// The speakers and the microphones; `None` if the system does not answer.
     pub fn list(&self) -> Option<(Vec<Device>, Vec<Device>)> {
         let (mut speakers, mut microphones) = (Vec::new(), Vec::new());
+        if no_devices() {
+            return Some((speakers, microphones));
+        }
         for device in self.named().devices().ok()? {
             let (Ok(id), Ok(about)) = (device.id(), device.description()) else {
                 continue;
@@ -87,6 +110,9 @@ impl Host {
     }
 
     pub fn find(&self, id: &str) -> Option<cpal::Device> {
+        if no_devices() {
+            return None;
+        }
         let is_it = |d: &cpal::Device| d.id().is_ok_and(|i| i.to_string() == id);
         self.named().devices().ok()?.find(is_it)
     }

@@ -105,8 +105,23 @@ pub fn agent() -> ureq::Agent {
         .tls_config(tls)
         .timeout_global(Some(Duration::from_secs(20)))
         .user_agent(concat!("perfect-sdr/", env!("CARGO_PKG_VERSION")))
+        .proxy(proxy())
         .build()
         .into()
+}
+
+/// The one the system names, if any.
+fn proxy() -> Option<ureq::Proxy> {
+    // Tests reach only this computer, or each run would bother the servers of others.
+    #[cfg(test)]
+    return ureq::Proxy::builder(ureq::ProxyProtocol::Http)
+        .host("127.0.0.1")
+        .port(1)
+        .no_proxy("127.0.0.1")
+        .build()
+        .ok();
+    #[cfg(not(test))]
+    ureq::Proxy::try_from_env()
 }
 
 /// Keeps a file. It is written beside its place first, so that a crash leaves the old one.

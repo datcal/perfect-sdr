@@ -2010,7 +2010,7 @@ impl Station {
             .filter(|(i, d)| self.offered(*i) && (d.sample.is_some() || !self.address(*i).is_empty()))
             .map(|(i, d)| json!({"id": i, "name": d.name, "address": self.address(i), "sample": d.sample.is_some()}))
             .collect();
-        let sticks: Vec<Value> = usb::list()
+        let sticks: Vec<Value> = sticks()
             .into_iter()
             .map(|s| json!({"name": s.name, "address": s.address}))
             .collect();

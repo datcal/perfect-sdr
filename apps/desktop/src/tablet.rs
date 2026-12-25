@@ -131,6 +131,10 @@ impl Tablet {
 
 /// Whether this can be an iPad. On a computer PERFECT_SDR_IPAD=1 shows the layout, to work on it.
 pub fn fits_ipad() -> bool {
+    #[cfg(test)]
+    if crate::test::is_ipad() {
+        return true;
+    }
     static ASKED: OnceLock<bool> = OnceLock::new();
     cfg!(target_os = "ios")
         || *ASKED.get_or_init(|| std::env::var_os("PERFECT_SDR_IPAD").is_some_and(|v| v == "1"))
@@ -1028,11 +1032,42 @@ impl Station {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test::{Device, Running};
     use gpui::size;
 
     #[test]
     fn computers_keep_their_layout() {
         // Nobody asked for it, and this is no iPad.
         assert!(!is_tablet(size(px(1366.0), px(1024.0))));
+    }
+
+    #[gpui::test]
+    fn every_sheet_can_be_pressed(cx: &mut gpui::TestAppContext) {
+        let mut app = Running::start(cx, Device::Ipad);
+        app.fill();
+        for (screen, page, sheet) in [
+            (Screen::Receive, None, Sheet::Radios),
+            (Screen::Receive, None, Sheet::Saved),
+            (Screen::Receive, None, Sheet::View),
+            (Screen::Receive, None, Sheet::More),
+            (Screen::Receive, None, Sheet::Mode),
+            (Screen::Receive, None, Sheet::Gain),
+            (Screen::Receive, None, Sheet::Noise),
+            (Screen::Receive, None, Sheet::Tune),
+            (Screen::Satellites, None, Sheet::Passes),
+            (Screen::Satellites, None, Sheet::OnMap),
+            (Screen::Logbook, None, Sheet::LogMore),
+            (Screen::Scan, None, Sheet::ScanMode),
+            (Screen::Propagation, None, Sheet::PropagationMap),
+            (Screen::Propagation, None, Sheet::WebPages),
+            (Screen::Receive, Some(Page::Recordings), Sheet::Plan),
+            (Screen::Receive, Some(Page::Settings), Sheet::AddRadio),
+        ] {
+            app.press(120, |s| {
+                s.show(screen);
+                s.dialog = None;
+                (s.tablet.page, s.tablet.sheet) = (page, Some(sheet));
+            });
+        }
     }
 }

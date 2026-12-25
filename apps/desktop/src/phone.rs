@@ -770,6 +770,7 @@ impl Station {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test::{Device, Running};
     use gpui::size;
 
     #[test]
@@ -803,5 +804,70 @@ mod tests {
             ),
             Tab::Satellites
         );
+    }
+
+    #[gpui::test]
+    fn every_page_and_sheet_can_be_pressed(cx: &mut gpui::TestAppContext) {
+        use Page::*;
+        let sky = [
+            Satellite,
+            SatelliteMap,
+            Passes,
+            SkyOptions,
+            Dish,
+            Beacon,
+            Talk,
+        ];
+        let log = [Edit, Contact, ContactMap, LogOptions];
+        let scan = [ScanBand, ScanHeard, ScanRun, ScanOptions];
+        let air = [
+            AirBand,
+            AirMap,
+            AirOptions,
+            AirBeacons,
+            AirBroadcast,
+            AirSpace,
+            AirWeb,
+        ];
+        let rest = [
+            Memories, Tools, Signal, Recordings, Plan, Functions, Settings,
+        ];
+        let pages = [
+            (Screen::Satellites, &sky[..]),
+            (Screen::Logbook, &log),
+            (Screen::Scan, &scan),
+            (Screen::Sstv, &[PictureTune, PictureMode]),
+            (Screen::Propagation, &air),
+            (Screen::Receive, &rest),
+        ];
+        let mut app = Running::start(cx, Device::Iphone);
+        app.fill();
+        for (screen, pages) in pages {
+            for page in pages {
+                app.press(80, |s| {
+                    s.show(screen);
+                    s.dialog = None;
+                    s.phone.contact = s.contacts.first().map(|c| c.id.clone());
+                    (s.phone.page, s.phone.sheet) = (*page, None);
+                });
+            }
+        }
+        for sheet in [
+            Sheet::Radios,
+            Sheet::Saved,
+            Sheet::Mode,
+            Sheet::Filter,
+            Sheet::Squelch,
+            Sheet::Gain,
+            Sheet::Step,
+            Sheet::View,
+            Sheet::Rewind,
+        ] {
+            app.press(80, |s| {
+                s.show(Screen::Receive);
+                s.dialog = None;
+                (s.phone.page, s.phone.sheet) = (Home, Some(sheet));
+            });
+        }
     }
 }
