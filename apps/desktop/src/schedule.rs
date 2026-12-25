@@ -385,7 +385,13 @@ impl Station {
                 .whitespace_nowrap()
                 .child(cell(152.0, plan.when()))
                 .child(cell(58.0, format!("{} min", plan.minutes)))
-                .child(div().flex_1().min_w_0().truncate().child(plan.what()))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w(px(either(130.0, 0.0)))
+                        .truncate()
+                        .child(plan.what()),
+                )
                 .child(cell(66.0, plan.record.into()))
                 .child(cell(98.0, last.into()))
                 .child(

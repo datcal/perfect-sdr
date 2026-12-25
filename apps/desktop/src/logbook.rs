@@ -202,7 +202,9 @@ impl Station {
             field("Name", "Name").w(px(140.0)),
             field("Grid", "Grid").w(px(84.0)),
             field("Satellite", "Satellite").w(px(84.0)),
-            field("Comment", "Comment").flex_1().min_w(px(60.0)),
+            field("Comment", "Comment")
+                .flex_1()
+                .min_w(px(either(200.0, 60.0))),
         ];
         // A new contact takes these from the clock and, if there is one, from the radio.
         let details = changing.then(|| {

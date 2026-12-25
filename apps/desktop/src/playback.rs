@@ -360,7 +360,10 @@ impl Station {
                     div()
                         .flex_1()
                         .min_w_0()
-                        .truncate()
+                        .map(|d| match phone() {
+                            true => d.whitespace_normal(),
+                            false => d.truncate(),
+                        })
                         .child(title(&stem(&found.path))),
                 )
                 .child(
