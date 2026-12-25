@@ -3,8 +3,8 @@
 //! What lies above the main screen: the Radios and Settings windows, the menu of the spectrum and the explanations.
 
 use gpui::{
-    Context, Div, MouseButton, MouseDownEvent, Pixels, Point, SharedString, Stateful, Window, div,
-    prelude::*, px, rgb, rgba,
+    Context, Div, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point,
+    SharedString, Stateful, Window, div, prelude::*, px, rgb, rgba,
 };
 
 use perfect_sdr_engine::usb;
@@ -477,6 +477,11 @@ impl Station {
             .left_0()
             .size_full()
             .occlude()
+            .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, cx| this.moved(event, cx)))
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, _: &MouseUpEvent, _, _| this.released()),
+            )
             .on_mouse_down(MouseButton::Left, cx.listener(press))
             .on_mouse_down(MouseButton::Right, cx.listener(press))
     }
@@ -500,6 +505,12 @@ impl Station {
         let window = column()
             .id("dialog")
             .occlude()
+            // The window below does not notice the mouse here, but sliders and bars have to follow it.
+            .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, cx| this.moved(event, cx)))
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, _: &MouseUpEvent, _, _| this.released()),
+            )
             .w(px(700.0))
             // As high as its rows, unless the content changes while it is open.
             .when_some(height, |d, h| d.h(h))
