@@ -43,8 +43,7 @@ const ROWS: usize = 11;
 
 /// Hits that are shown at once. On a phone the keyboard takes half of the height.
 fn shown_rows() -> usize {
-    // The keyboard of an iPad takes a good part of the screen.
-    if tablet() { 6 } else { either(7, ROWS) }
+    either(7, ROWS)
 }
 
 /// Sliders that belong to the selected receiver or its radio, which [`SLIDERS`] leaves out.
@@ -181,6 +180,8 @@ pub struct Search {
     chosen: usize,
     /// First row that is seen.
     top: usize,
+    /// How many are seen at a time.
+    rows: usize,
     /// Used last, the newest first.
     recent: Vec<Function>,
     /// The window in front is to fill the screen, or no longer.
@@ -206,9 +207,10 @@ impl Search {
 
     fn choose(&mut self, row: usize) {
         self.chosen = row.min(self.hits.len().saturating_sub(1));
-        self.top = self
-            .top
-            .clamp((self.chosen + 1).saturating_sub(shown_rows()), self.chosen);
+        self.top = self.top.clamp(
+            (self.chosen + 1).saturating_sub(self.rows.max(1)),
+            self.chosen,
+        );
     }
 }
 
@@ -668,8 +670,8 @@ impl Station {
             "enter" => self.run_chosen(),
             "down" => search.choose(if row == last { 0 } else { row + 1 }),
             "up" => search.choose(if row == 0 { last } else { row - 1 }),
-            "pagedown" => search.choose(row + shown_rows()),
-            "pageup" => search.choose(row.saturating_sub(shown_rows())),
+            "pagedown" => search.choose(row + search.rows),
+            "pageup" => search.choose(row.saturating_sub(search.rows)),
             "backspace" => {
                 search.text.pop();
                 search.look();
@@ -711,6 +713,16 @@ impl Station {
         if std::mem::take(&mut self.search.full_screen) {
             window.toggle_fullscreen();
         }
+        // On an iPad as many as fit above the keyboard.
+        let rows = match tablet() {
+            true => {
+                let keyboard = self.tablet.keyboard.max(self.window.1 * 0.3);
+                let free = self.window.1 - keyboard - 150.0;
+                ((free / tap(27.0)) as usize).clamp(3, ROWS)
+            }
+            false => shown_rows(),
+        };
+        self.search.rows = rows;
         let search = self.search.open.then_some(&self.search)?;
         let caret = (self.ticks / 22).is_multiple_of(2);
         let text = row()
@@ -732,13 +744,8 @@ impl Station {
                 d.child(dim("Function, setting or frequency").pl(px(3.0)))
             });
 
-        let rows = search
-            .hits
-            .iter()
-            .enumerate()
-            .skip(search.top)
-            .take(shown_rows());
-        let rows: Vec<_> = rows
+        let lines = search.hits.iter().enumerate().skip(search.top).take(rows);
+        let lines: Vec<_> = lines
             .map(|(i, function)| {
                 let on = i == search.chosen;
                 let (strong, weak) = match on {
@@ -812,16 +819,16 @@ impl Station {
             .child(
                 column()
                     .id("hits")
-                    .h(px(tap(27.0) * shown_rows() as f32))
+                    .h(px(tap(27.0) * rows as f32))
                     .overflow_hidden()
-                    .children(rows)
-                    .on_scroll(cx.listener(|this, event: &ScrollEvent, _, cx| {
+                    .children(lines)
+                    .on_scroll(cx.listener(move |this, event: &ScrollEvent, _, cx| {
                         cx.stop_propagation();
                         let steps = this.scroll_steps(&event.delta) as isize;
-                        let last = this.search.hits.len().saturating_sub(shown_rows());
+                        let last = this.search.hits.len().saturating_sub(rows);
                         let top = this.search.top.saturating_add_signed(-steps * 3).min(last);
                         this.search.top = top;
-                        this.search.chosen = this.search.chosen.clamp(top, top + shown_rows() - 1);
+                        this.search.chosen = this.search.chosen.clamp(top, top + rows - 1);
                         cx.notify();
                     })),
             )

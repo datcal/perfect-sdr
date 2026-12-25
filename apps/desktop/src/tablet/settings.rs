@@ -364,8 +364,14 @@ impl Station {
                     .on_click(Self::act(cx, Self::connect_typed)),
             );
         let problem = attempt.flatten().map(|problem| {
+            // Some are questions already.
+            let end = if problem.ends_with(['?', '.']) {
+                ""
+            } else {
+                "."
+            };
             div().text_color(rgb(hue().transmit_text)).child(format!(
-                "{problem}. Check that rtl_tcp is running and the address is right."
+                "{problem}{end} Check that rtl_tcp is running and the address is right."
             ))
         });
         let fields = row()

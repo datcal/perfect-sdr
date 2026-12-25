@@ -594,14 +594,12 @@ impl Station {
             )
         });
         let ahead = self.tablet.ahead;
-        let upright = self.is_upright();
         let narrow = self.window.0 < 1250.0;
         let numbers = column()
             .flex_none()
             .justify_center()
             .gap(px(4.0))
-            .when(upright, |d| d.flex_1())
-            .when(!upright, |d| d.w(px(238.0)))
+            .w(px(238.0))
             .child(
                 row()
                     .gap(px(8.0))
@@ -661,7 +659,6 @@ impl Station {
             .max_h(px(212.0))
             .pr(px(14.0))
             .overflow_y_scroll()
-            .when(upright, |d| d.w_full())
             .children(sending.map(|hz| {
                 line().child(two_lines(
                     format!("Send on {:.4} MHz", hz / 1e6),
@@ -695,9 +692,9 @@ impl Station {
             .right(px(12.0))
             .bottom(px(12.0))
             .flex()
-            .gap(px(if upright { 8.0 } else { 18.0 }))
-            .when(upright, |d| d.flex_col())
-            .when(!upright, |d| d.items_center().min_h(px(size.1 + 28.0)))
+            .gap(px(18.0))
+            .items_center()
+            .min_h(px(size.1 + 28.0))
             .p(px(14.0))
             .rounded(px(14.0))
             .bg(clear(hue().panel, 0xf0));
@@ -937,7 +934,7 @@ impl Station {
             .when(upright, |d| d.flex_col())
             .child(signal)
             .child(match upright {
-                true => talk.w_full().h(px(430.0)),
+                true => talk.w_full().max_h(px(570.0)),
                 false => talk.w(px(340.0)),
             });
         let mut parts = vec![head.into_any_element()];

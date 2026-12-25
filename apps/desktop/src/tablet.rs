@@ -41,6 +41,8 @@ pub struct Tablet {
     pub keyboard: f32,
     page: Option<Page>,
     sheet: Option<Sheet>,
+    /// The button that opened it.
+    opener: &'static str,
     /// Another moment of the pass is shown than the present one.
     pub ahead: bool,
     /// The satellite that was followed before QO-100.
@@ -421,7 +423,9 @@ impl Station {
             Some(Dialog::Schedule) => (Page::Recordings, Some(Sheet::Plan)),
             Some(Dialog::Radios) => {
                 self.page = "Radios";
-                (Page::Settings, None)
+                // Without one there is nothing else to do there.
+                let first = self.radios.is_empty();
+                (Page::Settings, first.then_some(Sheet::AddRadio))
             }
             Some(Dialog::Layouts) => {
                 self.page = "Display";
@@ -598,8 +602,17 @@ impl Station {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         self.opens(key, button).on_click(Self::act(cx, move |s| {
-            s.tablet.sheet = (s.tablet.sheet != Some(sheet)).then_some(sheet);
+            // Another button of the same sheet only moves it.
+            let same = s.tablet.sheet == Some(sheet) && s.tablet.opener == key;
+            s.tablet.sheet = (!same).then_some(sheet);
+            s.tablet.opener = key;
         }))
+    }
+
+    /// Of the values that share a sheet it stands above the one that was touched.
+    fn above_one_of(&self, all: &[&'static str]) -> Stands {
+        let touched = all.iter().find(|k| **k == self.tablet.opener);
+        Stands::Above(touched.unwrap_or(&all[0]))
     }
 
     /// A button that opens the list of what can be chosen for an option.
@@ -815,10 +828,18 @@ impl Station {
             Sheet::Saved => (Stands::BelowRight("saved"), 420.0, self.saved_sheet(cx)),
             Sheet::View => (Stands::BelowRight("view"), 440.0, self.view_sheet(cx)),
             Sheet::More => (Stands::BelowRight("more"), 460.0, self.more_sheet(cx)),
-            Sheet::Mode => (Stands::Above("Mode"), 430.0, self.mode_sheet(cx)?),
-            Sheet::Gain => (Stands::Above("Squelch"), 430.0, self.gain_sheet(cx)?),
+            Sheet::Mode => (
+                self.above_one_of(&["Mode", "Filter"]),
+                430.0,
+                self.mode_sheet(cx)?,
+            ),
+            Sheet::Gain => (
+                self.above_one_of(&["Squelch", "RF gain", "AGC"]),
+                430.0,
+                self.gain_sheet(cx)?,
+            ),
             Sheet::Noise => (
-                Stands::Above("Noise reduction"),
+                self.above_one_of(&["Noise reduction", "Noise blanker", "Notch"]),
                 430.0,
                 self.noise_sheet(cx),
             ),

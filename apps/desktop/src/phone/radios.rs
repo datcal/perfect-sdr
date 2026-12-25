@@ -53,6 +53,8 @@ impl Station {
         {
             self.disconnect(device);
         }
+        self.phone.instead_of_samples =
+            !self.radios.is_empty() && self.radios.iter().all(Radio::is_sample);
         self.connect_address(address);
         let device = (0..ADDRESSES.len()).find(|d| config::is_same(self.address(*d), address));
         match device.filter(|d| self.radio(*d).is_some()) {
@@ -66,6 +68,9 @@ impl Station {
         let tried = self.phone.connecting.take();
         if let Some(device) = tried.filter(|d| self.radio(*d).is_some_and(|r| !r.is_connected())) {
             self.forget(device);
+            if self.radios.is_empty() && self.phone.instead_of_samples {
+                self.connect_samples();
+            }
         }
     }
 

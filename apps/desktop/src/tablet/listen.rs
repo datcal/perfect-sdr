@@ -349,10 +349,8 @@ impl Station {
             ("Noise blanker", values.blanker, Sheet::Noise),
             ("Notch", values.notch, Sheet::Noise),
         ];
-        // Of the values that share a sheet the first stands for it.
-        let first = |name: &str| matches!(name, "Mode" | "Squelch" | "Noise reduction");
         let tiles = tiles.map(|(name, value, sheet)| {
-            let lit = open == Some(sheet) && first(name);
+            let lit = open == Some(sheet) && self.tablet.opener == name;
             self.sheet_button(name, sheet, tile(name, value, lit), cx)
         });
         let ear = rx.output;

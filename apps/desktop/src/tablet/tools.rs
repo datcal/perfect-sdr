@@ -185,6 +185,7 @@ impl Station {
         let volume = self.receiver().map_or(0.0, |r| r.volume);
         let controls = card()
             .id("picture controls")
+            .pr(px(18.0))
             .flex_none()
             .overflow_y_scroll()
             .when(upright, |d| d.flex_1())
@@ -203,13 +204,14 @@ impl Station {
             )
             .child(picture_modes)
             .child(self.slide_row("Volume", Slider::Volume, format!("{volume:.0} %"), cx));
+        let controls = self.scrolls("picture controls", controls, cx);
         div()
             .flex()
             .flex_none()
             .min_h_0()
             .gap(px(10.0))
             .map(|d| match upright {
-                true => d.w_full().h(px(400.0)),
+                true => d.w_full().h(px(470.0)),
                 false => d.flex_col().w(px(380.0)),
             })
             .child(
@@ -695,12 +697,20 @@ impl Station {
             .gap(px(10.0))
             .overflow_y_scroll()
             .map(|d| match upright {
-                true => d.w_full().max_h(px(620.0)),
-                false => d.w(px(420.0)),
+                // Beside each other, so that the button is always in sight.
+                true => d.w_full().child(
+                    row()
+                        .flex_none()
+                        .items_stretch()
+                        .gap(px(10.0))
+                        .child(voice.flex_1().min_w_0())
+                        .child(morse.flex_1().min_w_0()),
+                ),
+                false => {
+                    let parts = d.w(px(420.0)).child(voice).child(morse);
+                    parts.child(div().flex_1())
+                }
             })
-            .child(voice)
-            .child(morse)
-            .child(div().flex_1())
             .child(self.speak_button(if self.window.1 < 900.0 { 104.0 } else { 150.0 }, cx));
         let right = self.scrolls("transmit", right, cx);
         vec![head.into_any_element(), sides(upright, left, right)]
