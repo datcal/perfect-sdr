@@ -70,7 +70,11 @@ impl Station {
                             .map(|r| square(r.color(), 11.0).rounded(px(2.0))),
                     )
                     .child(bold((i + 1).to_string()))
-                    .when(!upright || on, |d| d.child(text))
+                    // The large digits below say it too.
+                    .when(
+                        !upright || on && (!small || self.receivers.len() < 3),
+                        |d| d.child(text),
+                    )
                     .children(sound.map(|picture| icon(picture, 17.0, color)));
                 match on {
                     true => self.sheet_button("the receiver", Sheet::Radios, chip, cx),
