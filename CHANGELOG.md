@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.15.0](https://github.com/datcal/perfect-sdr/compare/v0.14.0...v0.15.0) (2026-12-25)
+
+
+### Features
+
+* **log:** keep errors in a file and send them to a server of your own ([0878d21](https://github.com/datcal/perfect-sdr/commit/0878d2170bdb524998bafbd2399c2c8507b3160c))
+
+
+### Bug Fixes
+
+* **sync:** read what other devices add on a network drive on an iPad ([214149f](https://github.com/datcal/perfect-sdr/commit/214149ff4643c1bdaec3ebf27b0fe21e43024dd9))
+
 ## [0.14.0](https://github.com/datcal/perfect-sdr/compare/v0.13.0...v0.14.0) (2026-12-24)
 
 
