@@ -12,7 +12,7 @@ use gpui::SystemNotification;
 use crate::choice::At;
 use crate::orbit::{self, Pass, SATELLITES};
 use crate::station::*;
-use crate::stay::{Stay, is_at_satellite};
+use crate::stay::{Stay, is_at_satellite, is_over};
 
 pub const EVERY: &str = "Record every pass";
 pub const REMIND: &str = "Remind me before a pass";
@@ -256,7 +256,10 @@ impl Station {
         let Some(job) = self.watch.job.take() else {
             return;
         };
-        self.watch.done.insert(job.pass);
+        let runs = self.radio(job.device).is_some_and(|r| r.running);
+        if is_over(now(), job.set, runs) {
+            self.watch.done.insert(job.pass);
+        }
         for index in job.made {
             if self.recording[index] == Some(job.device) {
                 self.stop_recording(index);

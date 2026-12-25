@@ -13,7 +13,7 @@ use crate::choice::At;
 use crate::passes::RECORD_CHOICES;
 use crate::screen::mhz;
 use crate::station::*;
-use crate::stay::Stay;
+use crate::stay::{Stay, is_over};
 use crate::theme::*;
 
 /// The text in which the plans are kept.
@@ -367,7 +367,10 @@ impl Station {
             }
         }
         let goal = (self.at_radio(job.plan.frequency), job.plan.mode);
-        self.schedule.done.push(job.plan);
+        let runs = self.radio(job.device).is_some_and(|r| r.running);
+        if is_over(now(), job.plan.end(), runs) {
+            self.schedule.done.push(job.plan);
+        }
         let rx = self.receivers.iter().find(|r| r.id == job.before.receiver);
         if rx.is_some_and(|r| (r.frequency, r.mode) == goal) {
             self.at(At::On(Screen::Receive), |s| s.return_receiver(&job.before));
