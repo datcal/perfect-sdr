@@ -181,37 +181,67 @@ impl Remote for Folder {
 }
 
 /// Reads a file to its end. If another device made a file on a network drive longer, iPadOS knows the new length and yet
-/// ends at the old one, until the length is set.
+/// ends at the old one, until the length is set. Then the new part is zeros for ever, until the old pages are dropped.
 fn read_whole(path: &Path) -> std::io::Result<Vec<u8>> {
-    if !cfg!(target_os = "ios") {
-        return std::fs::read(path);
-    }
-    until_whole(
-        || Ok((std::fs::read(path)?, std::fs::metadata(path)?.len())),
-        // The length that it has. Should the file grow right now, its device sends the lost lines again. Without `read`
-        // the new part would be zeros at first.
-        |length| {
-            let mut open = std::fs::OpenOptions::new();
-            open.read(true).write(true).open(path)?.set_len(length)
+    #[cfg(target_os = "ios")]
+    return until_whole(
+        || {
+            use std::io::Read;
+            let mut file = std::fs::File::open(path)?;
+            rustix::fs::fcntl_nocache(&file, true)?;
+            let mut content = Vec::new();
+            file.read_to_end(&mut content)?;
+            Ok((content, std::fs::metadata(path)?.len()))
         },
-    )
+        |length| renew(path, length),
+    );
+    #[cfg(not(target_os = "ios"))]
+    std::fs::read(path)
+}
+
+/// Sets the length that the file has, and makes the system read it from the drive again. Should the file grow right now,
+/// its device sends the lost lines again.
+#[cfg(target_os = "ios")]
+fn renew(path: &Path, length: u64) -> std::io::Result<()> {
+    use rustix::mm;
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(path)?;
+    file.set_len(length)?;
+    let length = (length as usize).max(1);
+    // SAFETY: the system chooses a free place, nobody reads from it, and it is given back below.
+    unsafe {
+        let place = mm::mmap(
+            std::ptr::null_mut(),
+            length,
+            mm::ProtFlags::READ,
+            mm::MapFlags::SHARED,
+            &file,
+            0,
+        )?;
+        let dropped = mm::msync(place, length, mm::MsyncFlags::INVALIDATE);
+        mm::munmap(place, length)?;
+        Ok(dropped?)
+    }
 }
 
 /// Reads until everything is there. `read` returns the content and the length that the file should have.
+#[cfg(any(test, target_os = "ios"))]
 pub(crate) fn until_whole(
     mut read: impl FnMut() -> std::io::Result<(Vec<u8>, u64)>,
-    mut set_length: impl FnMut(u64) -> std::io::Result<()>,
+    mut renew: impl FnMut(u64) -> std::io::Result<()>,
 ) -> std::io::Result<Vec<u8>> {
-    for _ in 0..8 {
+    for turn in 0..8 {
         let (content, length) = read()?;
-        if (content.len() as u64) < length {
-            set_length(length)?;
-        } else if content.contains(&0) {
-            // What has not arrived yet reads as zeros, which these files never contain.
-            std::thread::sleep(std::time::Duration::from_millis(250));
-        } else {
+        // What has not arrived yet reads as zeros, which these files never contain.
+        if content.len() as u64 >= length && !content.contains(&0) {
             return Ok(content);
         }
+        if turn > 0 {
+            std::thread::sleep(std::time::Duration::from_millis(250));
+        }
+        renew(length)?;
     }
     Err(std::io::Error::other("only a part of the file can be read"))
 }

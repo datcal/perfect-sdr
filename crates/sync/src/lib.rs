@@ -126,9 +126,11 @@ impl Copier {
         }
     }
 
-    /// Copies what is missing on either side in these folders.
+    /// Copies what is missing on either side in these folders. A file that cannot be copied does not stop the others, and
+    /// the first problem is told in the end.
     pub fn round(&mut self, remote: &mut dyn Remote, folders: &[&str]) -> Result<Copied, String> {
         let mut copied = Copied::default();
+        let mut problem = None;
         let there = remote.list(folders)?;
         let here = looks(&self.root, folders)?;
         let names: BTreeSet<&String> = there.keys().chain(here.keys()).collect();
@@ -139,57 +141,74 @@ impl Copier {
             if !folders.contains(&folder) || !is_device_file(file) {
                 continue;
             }
-            let own = file.strip_suffix(".jsonl") == Some(&self.device);
-            let (mark, look) = (there.get(name), here.get(name));
-            if let (Some(mark), Some(look)) = (mark, look)
-                && self
-                    .same
-                    .get(name)
-                    .is_some_and(|s| s.0 == *mark && s.1 == *look)
-            {
-                continue;
-            }
-            let path = self.root.join(folder).join(file);
-            let ours = match look {
-                Some(_) => std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?,
-                None => Vec::new(),
-            };
-            let theirs = match mark {
-                Some(_) => remote.read(name)?,
-                None => Vec::new(),
-            };
-            let new = missing(&ours, &theirs);
-            if !new.is_empty() {
-                let done = if own {
-                    // The app adds lines to this file at the same time, so it must not be replaced.
-                    append(&path, &ours, &new)
-                } else {
-                    write_safely(&path, &joined(&ours, &new))
-                };
-                done.map_err(|e| format!("{}: {e}", path.display()))?;
-                copied.received += 1;
-            }
-            // Only its own device changes a file. Another one helps out if the file is not there at all, for example
-            // because the person has just moved to another service.
-            let wanted = if own {
-                !missing(&theirs, &ours).is_empty()
-            } else {
-                mark.is_none() && remote.lists_all() && lines(&ours).next().is_some()
-            };
-            if wanted {
-                let mut whole = missing(&[], &ours);
-                whole.extend(new);
-                remote.write(name, &whole)?;
-                // The next round reads it back, so nothing counts as sent that did not arrive.
-                self.same.remove(name);
-                copied.sent += 1;
-            } else if new.is_empty()
-                && let (Some(mark), Some(look)) = (mark, look)
-            {
-                self.same.insert(name.clone(), (mark.clone(), *look));
+            let sides = (there.get(name), here.get(name));
+            if let Err(e) = self.copy(remote, name, (folder, file), sides, &mut copied) {
+                problem.get_or_insert(e);
             }
         }
-        Ok(copied)
+        match problem {
+            Some(e) => Err(e),
+            None => Ok(copied),
+        }
+    }
+
+    fn copy(
+        &mut self,
+        remote: &mut dyn Remote,
+        name: &str,
+        (folder, file): (&str, &str),
+        (mark, look): (Option<&String>, Option<&Look>),
+        copied: &mut Copied,
+    ) -> Result<(), String> {
+        let own = file.strip_suffix(".jsonl") == Some(&self.device);
+        if let (Some(mark), Some(look)) = (mark, look)
+            && self
+                .same
+                .get(name)
+                .is_some_and(|s| s.0 == *mark && s.1 == *look)
+        {
+            return Ok(());
+        }
+        let path = self.root.join(folder).join(file);
+        let ours = match look {
+            Some(_) => std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?,
+            None => Vec::new(),
+        };
+        let theirs = match mark {
+            Some(_) => remote.read(name)?,
+            None => Vec::new(),
+        };
+        let new = missing(&ours, &theirs);
+        if !new.is_empty() {
+            let done = if own {
+                // The app adds lines to this file at the same time, so it must not be replaced.
+                append(&path, &ours, &new)
+            } else {
+                write_safely(&path, &joined(&ours, &new))
+            };
+            done.map_err(|e| format!("{}: {e}", path.display()))?;
+            copied.received += 1;
+        }
+        // Only its own device changes a file. Another one helps out if the file is not there at all, for example
+        // because the person has just moved to another service.
+        let wanted = if own {
+            !missing(&theirs, &ours).is_empty()
+        } else {
+            mark.is_none() && remote.lists_all() && lines(&ours).next().is_some()
+        };
+        if wanted {
+            let mut whole = missing(&[], &ours);
+            whole.extend(new);
+            remote.write(name, &whole)?;
+            // The next round reads it back, so nothing counts as sent that did not arrive.
+            self.same.remove(name);
+            copied.sent += 1;
+        } else if new.is_empty()
+            && let (Some(mark), Some(look)) = (mark, look)
+        {
+            self.same.insert(name.into(), (mark.clone(), *look));
+        }
+        Ok(())
     }
 }
 

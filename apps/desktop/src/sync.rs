@@ -49,7 +49,8 @@ const LOOK: Duration = Duration::from_secs(2);
 /// How often it looks for news from other devices: in a folder, and over the internet.
 const OFTEN: Duration = Duration::from_secs(15);
 const SELDOM: Duration = Duration::from_secs(60);
-/// The longest break after errors.
+/// The longest break after errors: with a folder, which asks nobody else for anything, and over the internet.
+const SHORT_PAUSE: Duration = Duration::from_secs(60);
 const PAUSE: Duration = Duration::from_secs(15 * 60);
 
 /// Settings that a person wants everywhere. What is not here belongs to one computer: its devices and folders, what is
@@ -303,9 +304,9 @@ fn work(target: Target, root: PathBuf, device: &str, asked: &Receiver<()>, statu
             change(&mut status);
         }
     };
-    let every = match target.way {
-        Way::Folder(_) => OFTEN,
-        _ => SELDOM,
+    let (every, longest) = match target.way {
+        Way::Folder(_) => (OFTEN, SHORT_PAUSE),
+        _ => (SELDOM, PAUSE),
     };
     enum Place {
         Drive(Drive),
@@ -350,7 +351,7 @@ fn work(target: Target, root: PathBuf, device: &str, asked: &Receiver<()>, statu
             };
             pause = match &result {
                 Ok(_) => every,
-                Err(_) => (pause * 2).min(PAUSE),
+                Err(_) => (pause * 2).min(longest),
             };
             // What was received is not news. What the app wrote in this moment is sent in the next round.
             seen = match &result {

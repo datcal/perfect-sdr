@@ -211,10 +211,41 @@ fn a_file_that_grew_is_read_to_its_end() {
         },
     );
     assert_eq!(content.unwrap(), new);
-    assert_eq!(set, [8]);
+    assert_eq!(set, [8, 8]);
     // It never takes a part for the whole, because it would not look again.
     assert!(until_whole(|| Ok((old.clone(), 8)), |_| Ok(())).is_err());
     assert!(until_whole(|| Ok((zeros.clone(), 8)), |_| Ok(())).is_err());
+}
+
+#[test]
+fn one_bad_file_does_not_stop_the_others() {
+    struct Bad(Memory);
+    impl Remote for Bad {
+        fn list(&mut self, folders: &[&str]) -> Result<BTreeMap<String, String>, String> {
+            self.0.list(folders)
+        }
+        fn read(&mut self, name: &str) -> Result<Vec<u8>, String> {
+            if name.contains("aaa-1") {
+                return Err("bad".into());
+            }
+            self.0.read(name)
+        }
+        fn write(&mut self, name: &str, content: &[u8]) -> Result<(), String> {
+            self.0.write(name, content)
+        }
+    }
+    let (mut a, mut b) = (Device::new("aaa-1"), Device::new("bbb-2"));
+    let mut remote = Bad(Memory::default());
+    a.put("1", "DL0ABC");
+    b.put("2", "TA0XYZ");
+    a.round(&mut remote.0);
+    b.round(&mut remote.0);
+    let mut c = Device::new("ccc-3");
+    c.put("3", "DL0XYZ");
+    let told = c.copier.round(&mut remote, FOLDERS);
+    assert_eq!(told.unwrap_err(), "bad");
+    assert_eq!(c.calls(), ["DL0XYZ", "TA0XYZ"]);
+    assert!(remote.0.files.contains_key("logbook/ccc-3.jsonl"));
 }
 
 #[test]
