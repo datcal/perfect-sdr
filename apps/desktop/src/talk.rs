@@ -443,7 +443,7 @@ impl Station {
                         .w_full()
                         .max_w(px(420.0))
                         .mx_auto()
-                        .h(px(98.0))
+                        .h(px(either(138.0, 98.0)))
                         .child(picture),
                 )
                 .child(
