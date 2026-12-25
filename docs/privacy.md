@@ -28,12 +28,18 @@ Links in the app open in your browser. There the rules of the page you visit app
 
 ## What you can switch on
 
-Both are off until you set them up, and you choose where the data goes. The developer has no access to it.
+All of this is off until you set it up, and you choose where the data goes. The app knows no server of its own for it, so nothing
+goes to the developer.
 
 - **Sync** copies the logbook, memories and some settings, with your callsign and place among them, to a folder, a server of your
   own, iCloud Drive or Google Drive. [What is copied](sync.md). To stop, choose "This device" in Settings, Sync, and delete the
   files where they were kept.
-- **Error reports** go to a server that you enter. [What is in them](errors.md). To stop, switch them off in Settings, Error log.
+- **Error reports** go to a server of your own that understands Sentry, once you have entered its address and switched on "Send
+  errors to my server". A report has the error, the version of the app, the system and the last 20 lines of the error log,
+  without passwords, callsign, place and names of computers. [More about it](errors.md). To stop, switch them off in Settings,
+  Error log; reports that still wait are deleted. If somebody else gave you the address, that person receives the reports.
+- **Radios and transceivers** in your network get the commands to tune them, and a transceiver also the user name and password
+  you have entered for it.
 
 The file of the error log only leaves your device if you send it to somebody.
 
