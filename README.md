@@ -33,6 +33,12 @@ window of its own.
 The menu with all screens is at the left, and the values below the waterfall are also the buttons. It works in landscape and
 upright.
 
+![Listen on the iPad with two radios](docs/screens/ipad-listen.png)
+
+| Satellites | Logbook | Propagation | Upright |
+|---|---|---|---|
+| <img src="docs/screens/ipad-satellites.png" alt="Passes of satellites beside the map with the ISS" width="230"> | <img src="docs/screens/ipad-logbook.png" alt="List of contacts with a QSL card and a map" width="230"> | <img src="docs/screens/ipad-propagation.png" alt="Which shortwave bands are open, with a map" width="230"> | <img src="docs/screens/ipad-listen-upright.png" alt="Listen on an iPad held upright" width="130"> |
+
 ### iPhone
 
 Five places in the bar at the bottom, and the settings of a signal open over the lower half of the picture, within reach of the
@@ -40,7 +46,7 @@ thumb.
 
 | Listen | Change a setting | Satellites | Logbook |
 |---|---|---|---|
-| ![Listen on the iPhone](docs/screens/iphone-listen.png) | ![A setting opened from below](docs/screens/iphone-setting.png) | ![Satellites on the iPhone](docs/screens/iphone-satellites.png) | ![Logbook on the iPhone](docs/screens/iphone-logbook.png) |
+| <img src="docs/screens/iphone-listen.png" alt="Listen on the iPhone" width="200"> | <img src="docs/screens/iphone-setting.png" alt="The filter, opened from below" width="200"> | <img src="docs/screens/iphone-satellites.png" alt="Map with the ISS" width="200"> | <img src="docs/screens/iphone-logbook.png" alt="List of contacts" width="200"> |
 
 ## Download
 
