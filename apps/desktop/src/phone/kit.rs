@@ -133,7 +133,154 @@ pub fn strip(
         .children(chips)
 }
 
+/// Chips in lines of so many, all with the same width.
+pub fn chip_grid(chips: Vec<Stateful<Div>>, columns: usize) -> AnyElement {
+    let mut chips = chips.into_iter().peekable();
+    let mut lines = Vec::new();
+    while chips.peek().is_some() {
+        let mut line: Vec<_> = chips.by_ref().take(columns).map(Some).collect();
+        line.resize_with(columns, || None);
+        let line = line.into_iter().map(|c| match c {
+            Some(chip) => chip.flex_1().px(px(0.0)).into_any_element(),
+            None => div().flex_1().into_any_element(),
+        });
+        lines.push(row().gap(px(7.0)).children(line));
+    }
+    column()
+        .flex_none()
+        .px(px(SIDES))
+        .py(px(5.0))
+        .gap(px(7.0))
+        .children(lines)
+        .into_any_element()
+}
+
+/// A tile with a name and something smaller below it, for a grid.
+pub fn tile(
+    id: impl Into<ElementId>,
+    name: impl Into<SharedString>,
+    about: impl Into<SharedString>,
+    on: bool,
+) -> Stateful<Div> {
+    let soft = if on {
+        hue().selected_text
+    } else {
+        hue().text_dim
+    };
+    chip(id, "", on)
+        .flex_col()
+        .h(px(60.0))
+        .overflow_hidden()
+        // The empty label of the button takes no place.
+        .line_height(px(0.0))
+        .child(bold(name).flex_none().line_height(px(21.0)))
+        .child(
+            div()
+                .flex_none()
+                .text_size(px(13.0))
+                .line_height(px(17.0))
+                .text_color(rgb(soft))
+                .child(about.into()),
+        )
+}
+
+/// Two or three things of which one is chosen, as wide as the page.
+pub fn segments(chips: impl IntoIterator<Item = Stateful<Div>>) -> Div {
+    let chips = chips.into_iter().map(|c| c.flex_1().px(px(4.0)));
+    row()
+        .flex_none()
+        .mx(px(12.0))
+        .my(px(5.0))
+        .p(px(3.0))
+        .gap(px(3.0))
+        .rounded(px(corner() + 3.0))
+        .bg(rgb(hue().panel))
+        .children(chips)
+}
+
+/// The large buttons at the lower end of a page, where the thumb is.
+pub fn large_button(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    on: bool,
+) -> Stateful<Div> {
+    chip(id, label, on)
+        .flex_1()
+        .h(px(50.0))
+        .text_size(px(17.0))
+        .font_weight(MEDIUM)
+}
+
+/// How much of something is there, 0 to 1.
+pub fn bar(part: f32, color: u32) -> Div {
+    div()
+        .flex_none()
+        .h(px(8.0))
+        .rounded(px(4.0))
+        .overflow_hidden()
+        .bg(rgb(hue().button))
+        .child(
+            div()
+                .h_full()
+                .w(relative(part.clamp(0.0, 1.0)))
+                .rounded(px(4.0))
+                .bg(rgb(color)),
+        )
+}
+
 impl Station {
+    /// Puts large buttons below a page. While something is typed the keyboard needs their place.
+    pub fn with_foot(
+        &self,
+        page: AnyElement,
+        buttons: impl IntoIterator<Item = Stateful<Div>>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let foot = self.editing.is_none().then(|| {
+            row()
+                .relative()
+                .flex_none()
+                .px(px(12.0))
+                .py(px(8.0))
+                .gap(px(8.0))
+                .child(Station::stays(cx))
+                .children(buttons)
+        });
+        column()
+            .flex_1()
+            .min_h_0()
+            .min_w_0()
+            .child(page)
+            .children(foot)
+            .into_any_element()
+    }
+
+    /// One of several things to choose from in a list.
+    pub fn tick_line(
+        id: impl Into<ElementId>,
+        name: impl Into<SharedString>,
+        about: impl Into<SharedString>,
+        on: bool,
+    ) -> Stateful<Div> {
+        entry(id)
+            .child(two_lines(name, about))
+            .children(on.then(|| icon("check", 20.0, hue().text_strong)))
+    }
+
+    pub fn plus_line(
+        &self,
+        name: impl Into<SharedString>,
+        cx: &mut Context<Self>,
+        deed: fn(&mut Self),
+    ) -> AnyElement {
+        let name = name.into();
+        entry(name.clone())
+            .child(icon("plus", 18.0, hue().text))
+            .child(name)
+            .on_click(Self::act(cx, deed))
+            .into_any_element()
+    }
+
     /// The name of a page that is opened from the bar at the bottom, and its buttons.
     pub fn large_title(
         &self,
@@ -257,7 +404,11 @@ impl Station {
             .border_b_1()
             .border_color(rgb(hue().line))
             .child(div().px(px(SIDES)).child(self.label(label, key, cx)))
-            .child(strip(key, chips))
+            // So many could not be seen side by side, and perhaps not the chosen one either.
+            .child(match chips.len() {
+                8.. => chip_grid(chips, 4),
+                _ => strip(key, chips).into_any_element(),
+            })
             .into_any_element()
     }
 

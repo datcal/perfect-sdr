@@ -34,17 +34,17 @@ const DAY: f64 = 86_400.0;
 const LONGEST: u32 = 24 * 60;
 
 #[derive(Clone, Debug, PartialEq)]
-struct Plan {
+pub struct Plan {
     /// In seconds since 1970.
-    start: f64,
-    minutes: u32,
+    pub start: f64,
+    pub minutes: u32,
     /// On the air, in Hz.
-    frequency: f64,
-    mode: Mode,
+    pub frequency: f64,
+    pub mode: Mode,
     /// One of [`RECORD_CHOICES`].
-    record: &'static str,
+    pub record: &'static str,
     /// One of [`REPEATS`].
-    repeat: &'static str,
+    pub repeat: &'static str,
 }
 
 fn known(all: &[&'static str], wanted: &str) -> Option<&'static str> {
@@ -103,11 +103,11 @@ impl Plan {
         })
     }
 
-    fn when(&self) -> String {
+    pub fn when(&self) -> String {
         format!("{} {} UTC", date_at(self.start), &clock_at(self.start)[..5])
     }
 
-    fn what(&self) -> String {
+    pub fn what(&self) -> String {
         format!("{} MHz {}", mhz(self.frequency), self.mode.label())
     }
 }
@@ -170,7 +170,7 @@ pub struct Schedule {
 }
 
 impl Station {
-    fn plans(&self) -> Vec<Plan> {
+    pub fn plans(&self) -> Vec<Plan> {
         read(self.text(PLANS))
     }
 
@@ -201,7 +201,7 @@ impl Station {
         Ok(words)
     }
 
-    fn delete_plan(&mut self, plan: &Plan) {
+    pub fn delete_plan(&mut self, plan: &Plan) {
         let mut plans = self.plans();
         plans.retain(|p| p != plan);
         self.keep_plans(&plans);
@@ -210,8 +210,22 @@ impl Station {
         }
     }
 
-    /// Opens the window, with the next full hour and what the receiver is tuned to in the fields.
+    /// Whether this is recorded at the moment.
+    pub fn is_planned_now(&self, plan: &Plan) -> bool {
+        self.schedule.job.as_ref().is_some_and(|j| j.plan == *plan)
+    }
+
+    /// Opens the window with the times, or the page with the recordings on a phone.
     pub fn show_schedule(&mut self) {
+        self.prepare_plan();
+        if self.phone.on {
+            return self.show_recordings();
+        }
+        self.dialog = Some(Dialog::Schedule);
+    }
+
+    /// Puts the next full hour and what the receiver is tuned to into the fields.
+    pub fn prepare_plan(&mut self) {
         let hour = (now() / 3600.0).floor() * 3600.0 + 3600.0;
         self.texts.insert(DATE, date_at(hour));
         self.texts.insert(START, clock_at(hour)[..5].into());
@@ -223,10 +237,15 @@ impl Station {
             self.texts.insert(FREQUENCY, format!("{}", hz / 1e6));
             self.options.insert(MODE, mode.label());
         }
-        self.dialog = Some(Dialog::Schedule);
     }
 
     pub fn add_typed_plan(&mut self) {
+        let result = self.keep_typed_plan();
+        self.tell(result);
+    }
+
+    /// Adds what is in the fields, and says when it is recorded.
+    pub fn keep_typed_plan(&mut self) -> Result<String, String> {
         let typed = || -> Result<Plan, String> {
             let frequency = self.text(FREQUENCY).trim().replace(',', ".");
             let frequency: f64 = frequency
@@ -242,8 +261,7 @@ impl Station {
                 repeat: self.option(REPEAT),
             })
         };
-        let result = typed().and_then(|plan| self.add_plan(plan));
-        self.tell(result);
+        typed().and_then(|plan| self.add_plan(plan))
     }
 
     /// Runs once a second.

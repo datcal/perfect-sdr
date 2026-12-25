@@ -42,7 +42,7 @@ fn by_day(shown: &[usize], contacts: &[Contact]) -> Vec<Line> {
 }
 
 /// "Today" and "Yesterday" for the days at this time.
-fn day_words(date: &str, now: f64) -> String {
+pub fn day_words(date: &str, now: f64) -> String {
     match date {
         d if d == date_at(now) => "Today".into(),
         d if d == date_at(now - 86_400.0) => "Yesterday".into(),

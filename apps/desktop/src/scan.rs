@@ -34,13 +34,13 @@ use crate::windows::Module;
 pub const FROM: &str = "Scan from, MHz";
 pub const TO: &str = "Scan to, MHz";
 pub const SKIPPED: &str = "Scan leaves out, MHz";
-const WHERE: &str = "Scan";
-const GROUP: &str = "Memories to scan";
-const STEP: &str = "Scan step";
-const MODE: &str = "Scan mode";
-const HEARD: &str = "When something is heard";
-const WAIT: &str = "Wait for an answer";
-const CARE: &str = "Scan speed";
+pub const WHERE: &str = "Scan";
+pub const GROUP: &str = "Memories to scan";
+pub const STEP: &str = "Scan step";
+pub const MODE: &str = "Scan mode";
+pub const HEARD: &str = "When something is heard";
+pub const WAIT: &str = "Wait for an answer";
+pub const CARE: &str = "Scan speed";
 
 const PLACES: [&str; 2] = ["Band", "Memories"];
 const STEPS: [(&str, f64); 12] = [
@@ -70,10 +70,10 @@ const STOPS: [(&str, Stop); 5] = [
 ];
 
 /// A band with the usual distance and mode of its channels. From and to in MHz.
-struct Preset {
-    name: &'static str,
-    from: f64,
-    to: f64,
+pub struct Preset {
+    pub name: &'static str,
+    pub from: f64,
+    pub to: f64,
     step: &'static str,
     mode: Mode,
 }
@@ -88,7 +88,7 @@ const fn preset(name: &'static str, from: f64, to: f64, step: &'static str, mode
     }
 }
 
-const PRESETS: [Preset; 12] = [
+pub const PRESETS: [Preset; 12] = [
     preset("2 m", 144.0, 146.0, "12.5 kHz", Mode::Nfm),
     preset("70 cm", 430.0, 440.0, "12.5 kHz", Mode::Nfm),
     preset("23 cm", 1240.0, 1300.0, "25 kHz", Mode::Nfm),
@@ -378,7 +378,7 @@ fn number(text: &str) -> Option<f64> {
 }
 
 /// The frequencies in a text, in Hz.
-fn frequencies(text: &str) -> Vec<f64> {
+pub fn frequencies(text: &str) -> Vec<f64> {
     text.split_whitespace()
         .filter_map(number)
         .map(|mhz| (mhz * 1e6).round())
@@ -394,7 +394,7 @@ fn age(seconds: f64) -> String {
 }
 
 /// The edges of a band, as short as possible.
-fn edges(from: f64, to: f64) -> String {
+pub fn edges(from: f64, to: f64) -> String {
     let short = |hz: f64| {
         let text = format!("{:.5}", hz / 1e6);
         text.trim_end_matches('0').trim_end_matches('.').to_string()
@@ -424,12 +424,12 @@ impl Station {
         self.scan.run.is_some()
     }
 
-    fn scans_memories(&self) -> bool {
+    pub fn scans_memories(&self) -> bool {
         self.option(WHERE) == "Memories"
     }
 
     /// The signal has to be this far above the noise, in dB.
-    fn threshold(&self) -> f32 {
+    pub fn threshold(&self) -> f32 {
         (self.value(Slider::Threshold) * 0.4).max(4.0)
     }
 
@@ -690,7 +690,7 @@ impl Station {
         self.sync();
     }
 
-    fn toggle_scan(&mut self) {
+    pub fn toggle_scan(&mut self) {
         if self.is_scanning() {
             self.stop_scan();
         } else if let Err(e) = self.start_scan() {
@@ -720,13 +720,13 @@ impl Station {
         self.unsaved = true;
     }
 
-    fn is_skipped(&self, frequency: f64) -> bool {
+    pub fn is_skipped(&self, frequency: f64) -> bool {
         let near = (self.scan_mode().width() * 400.0).max(1.0);
         let skipped = frequencies(self.text(SKIPPED));
         skipped.iter().any(|f| (f - frequency).abs() < near)
     }
 
-    fn skip_this(&mut self) {
+    pub fn skip_this(&mut self) {
         let run = self.scan.run.as_ref();
         match run.and_then(|r| r.scanner.listening()) {
             Some((hit, _)) => self.skip(hit.frequency, true),
@@ -734,7 +734,7 @@ impl Station {
         }
     }
 
-    fn scan_preset(&mut self, preset: &'static Preset) {
+    pub fn scan_preset(&mut self, preset: &'static Preset) {
         self.texts.insert(FROM, preset.from.to_string());
         self.texts.insert(TO, preset.to.to_string());
         self.options.extend([
@@ -745,14 +745,14 @@ impl Station {
         self.unsaved = true;
     }
 
-    fn is_preset(&self, preset: &Preset) -> bool {
+    pub fn is_preset(&self, preset: &Preset) -> bool {
         !self.scans_memories()
             && number(self.text(FROM)) == Some(preset.from)
             && number(self.text(TO)) == Some(preset.to)
     }
 
     /// In a few words what the scan does right now.
-    fn scan_words(&self) -> String {
+    pub fn scan_words(&self) -> String {
         let Some(run) = &self.scan.run else {
             return "Not running".into();
         };
@@ -1201,7 +1201,7 @@ impl Station {
     }
 
     /// Ends the scan and tunes its radio to a frequency.
-    fn hear(&mut self, frequency: f64) {
+    pub fn hear(&mut self, frequency: f64) {
         let device = self.scan.run.as_ref().map(|r| r.device);
         self.stop_scan();
         let Some(device) = device.or(self.current().map(|r| r.device)) else {

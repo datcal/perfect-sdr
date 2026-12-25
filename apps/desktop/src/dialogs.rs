@@ -504,6 +504,8 @@ impl Station {
 
     pub fn dialog_window(&self, dialog: Dialog, cx: &mut Context<Self>) -> Stateful<Div> {
         let (title, height, content) = match dialog {
+            Dialog::Radios if phone() => ("Radios", Some(px(0.0)), self.radio_page(cx)),
+            Dialog::Settings if phone() => ("Settings", Some(px(0.0)), self.setting_page(cx)),
             Dialog::Radios => ("Radios", None, self.radio_list(cx).flex_none()),
             Dialog::Settings => (
                 "Settings",
@@ -811,6 +813,74 @@ impl Station {
         })
     }
 
+    /// What is said below the open page of the settings.
+    pub fn setting_note(&self) -> &'static str {
+        let way = self.way(self.page);
+        match (self.page, way) {
+            ("Help", _) => {
+                "With info buttons, a small i beside every control explains what it does."
+            }
+            ("Display" | "Keyboard", _) => "",
+            ("About", _) => self.updates.by_hand(),
+            ("Control", _) => {
+                "Lets Claude and other assistants on this computer use everything in the app. \
+                 Only you can switch the microphone on."
+            }
+            (journal::PAGE, _) => {
+                "The log is a file on this device, without passwords, callsign, place and names of computers. Errors are only \
+                 sent if you want it, to a server of your own that understands Sentry, such as Rustrak, GlitchTip or Bugsink."
+            }
+            ("Sync", sync::HERE) => "Everything stays on this device.",
+            ("Sync", sync::ICLOUD) => {
+                "Keeps the files in the folder Perfect SDR in your iCloud Drive."
+            }
+            ("Sync", sync::FOLDER) => {
+                "For any program that copies a folder to your devices: Dropbox, Syncthing, OneDrive, Nextcloud, or Google Drive \
+                 and iCloud Drive where they have one."
+            }
+            ("Sync", sync::SERVER) => {
+                "Any server with WebDAV, such as Nextcloud or a NAS. Works offline and catches up later."
+            }
+            ("Sync", _) => {
+                "The app can only see its own files in your Drive. Works offline and catches up later."
+            }
+            ("Transceiver", transceiver::ICOM) => {
+                "For Icom radios with a network port, such as IC-705, IC-7610, IC-9700 and IC-905. Switch on network control in \
+                 the menu of the radio and set up a user there. Not tried on a real radio yet. The app cannot transmit with it."
+            }
+            ("Transceiver", _) => {
+                "For Icom, Kenwood, Yaesu and many others on a USB or serial cable. Install Hamlib and start its program rigctld \
+                 with the number of your radio first, for example: rigctld -m 3073 -r /dev/ttyUSB0 for an IC-7300. \
+                 The app cannot transmit with it."
+            }
+            ("Station", _) => {
+                "The place is used for satellites and distances. The callsign and the place are written into new contacts, and \
+                 stay on this device until you switch on sync or share a logbook."
+            }
+            ("Propagation", _) => {
+                "By itself loads from NOAA and wspr.live while the screen is open. Your location is not sent."
+            }
+            ("Satellites", _) => {
+                "Reminds you of the satellite you follow and of all passes that will be recorded, also on the desktop."
+            }
+            ("Recording", _) => {
+                "The past is kept in memory, up to 5 MB per second and radio, so a minute takes about 290 MB. \
+                 A recorded spectrum takes about 10 MB per second."
+            }
+            ("Audio", _) => {
+                "For the sound of all radios together. Volume, filter, noise reduction and the ear of a single receiver are in its \
+                 controls on the Receive screen. Recordings are not changed by any of this."
+            }
+            ("Radios", _) => {
+                "To find the correction, tune to a steady signal whose frequency you know, such as a beacon or a broadcast \
+                 station, type its frequency and press Calibrate. Sticks drift until they are warm, so wait a few minutes first."
+            }
+            _ => {
+                "For the tests on the Transmit screen, which become recordings. The app cannot send on the air."
+            }
+        }
+    }
+
     fn settings(&self, cx: &mut Context<Self>) -> Div {
         let pages = PAGES.map(|page| {
             row()
@@ -916,69 +986,7 @@ impl Station {
                     .child(control)
             })
             .collect();
-        let note = match (self.page, way) {
-            ("Help", _) => {
-                "With info buttons, a small i beside every control explains what it does."
-            }
-            ("Display" | "Keyboard", _) => "",
-            ("About", _) => self.updates.by_hand(),
-            ("Control", _) => {
-                "Lets Claude and other assistants on this computer use everything in the app. \
-                 Only you can switch the microphone on."
-            }
-            (journal::PAGE, _) => {
-                "The log is a file on this device, without passwords, callsign, place and names of computers. Errors are only \
-                 sent if you want it, to a server of your own that understands Sentry, such as Rustrak, GlitchTip or Bugsink."
-            }
-            ("Sync", sync::HERE) => "Everything stays on this device.",
-            ("Sync", sync::ICLOUD) => {
-                "Keeps the files in the folder Perfect SDR in your iCloud Drive."
-            }
-            ("Sync", sync::FOLDER) => {
-                "For any program that copies a folder to your devices: Dropbox, Syncthing, OneDrive, Nextcloud, or Google Drive \
-                 and iCloud Drive where they have one."
-            }
-            ("Sync", sync::SERVER) => {
-                "Any server with WebDAV, such as Nextcloud or a NAS. Works offline and catches up later."
-            }
-            ("Sync", _) => {
-                "The app can only see its own files in your Drive. Works offline and catches up later."
-            }
-            ("Transceiver", transceiver::ICOM) => {
-                "For Icom radios with a network port, such as IC-705, IC-7610, IC-9700 and IC-905. Switch on network control in \
-                 the menu of the radio and set up a user there. Not tried on a real radio yet. The app cannot transmit with it."
-            }
-            ("Transceiver", _) => {
-                "For Icom, Kenwood, Yaesu and many others on a USB or serial cable. Install Hamlib and start its program rigctld \
-                 with the number of your radio first, for example: rigctld -m 3073 -r /dev/ttyUSB0 for an IC-7300. \
-                 The app cannot transmit with it."
-            }
-            ("Station", _) => {
-                "The place is used for satellites and distances. The callsign and the place are written into new contacts, and \
-                 stay on this device until you switch on sync or share a logbook."
-            }
-            ("Propagation", _) => {
-                "By itself loads from NOAA and wspr.live while the screen is open. Your location is not sent."
-            }
-            ("Satellites", _) => {
-                "Reminds you of the satellite you follow and of all passes that will be recorded, also on the desktop."
-            }
-            ("Recording", _) => {
-                "The past is kept in memory, up to 5 MB per second and radio, so a minute takes about 290 MB. \
-                 A recorded spectrum takes about 10 MB per second."
-            }
-            ("Audio", _) => {
-                "For the sound of all radios together. Volume, filter, noise reduction and the ear of a single receiver are in its \
-                 controls on the Receive screen. Recordings are not changed by any of this."
-            }
-            ("Radios", _) => {
-                "To find the correction, tune to a steady signal whose frequency you know, such as a beacon or a broadcast \
-                 station, type its frequency and press Calibrate. Sticks drift until they are warm, so wait a few minutes first."
-            }
-            _ => {
-                "For the tests on the Transmit screen, which become recordings. The app cannot send on the air."
-            }
-        };
+        let note = self.setting_note();
         row()
             .items_stretch()
             .children((!phone()).then(|| {

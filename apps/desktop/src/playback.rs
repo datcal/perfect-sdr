@@ -29,14 +29,14 @@ const LISTED: usize = 200;
 
 /// A recording in the folder.
 #[derive(Clone)]
-struct Found {
-    path: PathBuf,
-    changed: SystemTime,
-    size: u64,
+pub struct Found {
+    pub path: PathBuf,
+    pub changed: SystemTime,
+    pub size: u64,
     /// Center in Hz if it is the recording of a band.
-    center: Option<f64>,
+    pub center: Option<f64>,
     /// `None` if it cannot be played.
-    seconds: Option<f64>,
+    pub seconds: Option<f64>,
 }
 
 /// What is being played, and what there is to play.
@@ -45,7 +45,7 @@ pub struct Player {
     /// The controls of a recording of sound.
     sound: Option<Tape>,
     /// The recording that is played.
-    path: Option<PathBuf>,
+    pub path: Option<PathBuf>,
     /// The same as the address of a radio, if it is the recording of a band.
     pub address: String,
     /// Frequency, mode and volume it starts with.
@@ -56,7 +56,7 @@ pub struct Player {
     came_to: Option<(HashMap<Screen, u64>, Layout)>,
     /// Its sound if there is no output. Without somebody who has it, the player would end.
     unheard: Option<AudioReceiver>,
-    found: Vec<Found>,
+    pub found: Vec<Found>,
 }
 
 impl Player {
@@ -66,7 +66,7 @@ impl Player {
 }
 
 /// `3:07`, or `1:03:07` from an hour on.
-fn time_text(seconds: f64) -> String {
+pub fn time_text(seconds: f64) -> String {
     let s = seconds.max(0.0) as u64;
     match s / 3600 {
         0 => format!("{}:{:02}", s / 60, s % 60),
@@ -74,7 +74,7 @@ fn time_text(seconds: f64) -> String {
     }
 }
 
-fn size_text(bytes: u64) -> String {
+pub fn size_text(bytes: u64) -> String {
     match bytes {
         0..1_000_000 => format!("{} kB", bytes.div_ceil(1000)),
         1_000_000..1_000_000_000 => format!("{:.1} MB", bytes as f64 / 1e6),
@@ -82,36 +82,47 @@ fn size_text(bytes: u64) -> String {
     }
 }
 
-/// What a name such as `20261224_040506Z_145800000Hz_NFM` says, as `2026-12-24 04:05 UTC, 145.8000 MHz NFM`. Other names
-/// stay as they are.
-fn title(name: &str) -> String {
-    let told = || {
-        let mut parts = name.splitn(4, '_');
-        let (day, time, rest) = (parts.next()?, parts.next()?, parts.next()?);
-        let time = time.strip_suffix('Z')?;
-        let digits = |t: &str, n: usize| t.len() == n && t.bytes().all(|b| b.is_ascii_digit());
-        if !digits(day, 8) || !digits(time, 6) {
-            return None;
-        }
-        let hz: f64 = rest.strip_suffix("Hz")?.parse().ok()?;
-        let kind = match parts.next()? {
-            kind if kind.starts_with("IQ") => "band",
-            kind => kind,
-        };
-        Some(format!(
-            "{}-{}-{} {}:{} UTC, {} MHz {kind}",
-            &day[..4],
-            &day[4..6],
-            &day[6..],
-            &time[..2],
-            &time[2..4],
-            mhz(hz)
-        ))
-    };
-    told().unwrap_or_else(|| name.to_string())
+/// What the name of a recording says.
+pub struct Named {
+    /// As 2026-12-24 and 04:05, both in UTC.
+    pub day: String,
+    pub time: String,
+    pub hz: f64,
+    /// The mode, or nothing for the recording of a band.
+    pub mode: Option<String>,
 }
 
-fn stem(path: &Path) -> String {
+/// Reads a name such as `20261224_040506Z_145800000Hz_NFM`.
+pub fn named(name: &str) -> Option<Named> {
+    let mut parts = name.splitn(4, '_');
+    let (day, time, rest) = (parts.next()?, parts.next()?, parts.next()?);
+    let time = time.strip_suffix('Z')?;
+    let digits = |t: &str, n: usize| t.len() == n && t.bytes().all(|b| b.is_ascii_digit());
+    if !digits(day, 8) || !digits(time, 6) {
+        return None;
+    }
+    let hz: f64 = rest.strip_suffix("Hz")?.parse().ok()?;
+    let kind = parts.next()?;
+    Some(Named {
+        day: format!("{}-{}-{}", &day[..4], &day[4..6], &day[6..]),
+        time: format!("{}:{}", &time[..2], &time[2..4]),
+        hz,
+        mode: (!kind.starts_with("IQ")).then(|| kind.to_string()),
+    })
+}
+
+/// The same as `2026-12-24 04:05 UTC, 145.8000 MHz NFM`. Other names stay as they are.
+pub fn title(name: &str) -> String {
+    named(name).map_or_else(
+        || name.to_string(),
+        |n| {
+            let kind = n.mode.as_deref().unwrap_or("band");
+            format!("{} {} UTC, {} MHz {kind}", n.day, n.time, mhz(n.hz))
+        },
+    )
+}
+
+pub fn stem(path: &Path) -> String {
     path.file_stem()
         .unwrap_or_default()
         .to_string_lossy()
@@ -176,7 +187,7 @@ fn words(tape: &Tape) -> String {
 
 impl Station {
     /// The controls of what is played.
-    fn tape(&self) -> Option<Tape> {
+    pub fn tape(&self) -> Option<Tape> {
         match (&self.player.sound, self.radio(PLAYED).map(|r| &r.source)) {
             (Some(tape), _) => Some(tape.clone()),
             (None, Some(Source::Live { engine, .. })) => engine.tape(),
@@ -269,17 +280,39 @@ impl Station {
         {
             self.close_recording();
         }
-        if self.dialog == Some(Dialog::Recordings) && self.ticks.is_multiple_of(40) {
+        if self.shows_recordings() && self.ticks.is_multiple_of(40) {
             self.list_recordings();
         }
     }
 
-    fn list_recordings(&mut self) {
+    fn shows_recordings(&self) -> bool {
+        self.dialog == Some(Dialog::Recordings) || self.has_recordings_page()
+    }
+
+    /// Deletes a file from the list for good.
+    pub fn delete_recording(&mut self, path: &Path) -> Result<String, String> {
+        let fresh = |f: &Found| f.changed.elapsed().is_ok_and(|e| e.as_secs() < 10);
+        let grows = self.player.found.iter().any(|f| f.path == path && fresh(f));
+        if grows && self.recording.iter().any(Option::is_some) {
+            return Err("This is being recorded now. Stop it first".into());
+        }
+        if self.player.path.as_deref() == Some(path) {
+            self.close_recording();
+        }
+        std::fs::remove_file(path).map_err(|e| format!("{}: {e}", stem(path)))?;
+        self.list_recordings();
+        Ok("The recording is deleted".into())
+    }
+
+    pub fn list_recordings(&mut self) {
         self.player.found = list(&self.recordings_folder(), &self.player.found);
     }
 
     pub fn show_recordings(&mut self) {
         self.list_recordings();
+        if self.open_recordings_page() {
+            return;
+        }
         self.dialog = Some(Dialog::Recordings);
     }
 
@@ -332,7 +365,7 @@ impl Station {
         self.player.path.as_deref().map(|p| title(&stem(p)))
     }
 
-    fn try_recording(&mut self, path: &Path) {
+    pub fn try_recording(&mut self, path: &Path) {
         if let Err(problem) = self.open_recording(path) {
             self.say(problem);
         }

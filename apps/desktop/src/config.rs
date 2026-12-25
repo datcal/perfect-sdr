@@ -211,6 +211,8 @@ pub struct Config {
     pub device: String,
     /// `radio.NUMBER.NAME` in the file, the first one without `radio.1.`.
     pub radios: [Remembered; RADIOS],
+    /// Addresses that worked before and when, the latest first; one `used` line in the file for each.
+    pub used: Vec<(String, f64)>,
     /// The receivers of these radios; one `receiver` line in the file for each.
     pub receivers: Vec<Heard>,
     pub palette: Palette,
@@ -238,6 +240,7 @@ impl Default for Config {
         Self {
             device: String::new(),
             radios: Default::default(),
+            used: Vec::new(),
             receivers: Vec::new(),
             palette: Palette::Theme,
             peak_hold: true,
@@ -254,7 +257,25 @@ impl Default for Config {
     }
 }
 
+/// So many addresses that worked are remembered.
+const USED: usize = 8;
+
 impl Config {
+    /// Notes that a radio answered at this address, if that was not noted in the last `seconds`. Returns whether
+    /// something has changed.
+    pub fn note_used(&mut self, address: &str, time: f64, seconds: f64) -> bool {
+        let old = self.used.iter().position(|u| is_same(&u.0, address));
+        if old.is_some_and(|i| (time - self.used[i].1).abs() < seconds) {
+            return false;
+        }
+        if let Some(i) = old {
+            self.used.remove(i);
+        }
+        self.used.insert(0, (address.to_string(), time));
+        self.used.truncate(USED);
+        true
+    }
+
     /// Keeps one of several radios with the same address: the connected one, otherwise the first.
     fn merge_doubles(&mut self) {
         for first in 0..RADIOS {
@@ -387,6 +408,9 @@ fn format(c: &Config) -> String {
             r.gain, r.squelch, r.output, r.width, r.span, r.ppm
         );
     }
+    for (address, time) in &c.used {
+        text += &format!("used = {time:.0} {}\n", line(address));
+    }
     for receiver in &c.receivers {
         text += &format!("receiver = {receiver}\n");
     }
@@ -452,6 +476,14 @@ fn parse(text: &str) -> Config {
                 r.span = number(value)
                     .filter(|s| (0.0..=100e6).contains(s))
                     .unwrap_or(r.span)
+            }
+            "used" => {
+                if let Some((time, address)) = value.split_once(' ')
+                    && let Some(time) = number(time)
+                    && c.used.len() < USED
+                {
+                    c.used.push((address.trim().to_string(), time));
+                }
             }
             "receiver" => c.receivers.extend(Heard::parse(value)),
             "main_window" => c.main = Place::parse(value),
@@ -547,6 +579,7 @@ mod tests {
                 },
                 Remembered::default(),
             ],
+            used: vec![("nas.local".into(), 1000.0)],
             receivers: vec![
                 Heard {
                     radio: 1,
@@ -693,5 +726,29 @@ mod tests {
         // All places are taken: the last one goes, but never one that was asked for as well.
         assert_eq!(c.place(&given(&["e:1", "d:1"])), [2, 3]);
         assert_eq!(c.radios[2].address, "e:1");
+    }
+
+    #[test]
+    fn remembers_addresses_that_worked() {
+        let mut c = Config::default();
+        assert!(c.note_used("nas.local", 1000.0, 600.0));
+        assert!(!c.note_used("nas.local:1234", 1100.0, 600.0));
+        assert!(c.note_used("192.0.2.4:99", 1200.0, 600.0));
+        assert!(c.note_used("nas.local", 2000.0, 600.0));
+        let used = [
+            ("nas.local".to_string(), 2000.0),
+            ("192.0.2.4:99".to_string(), 1200.0),
+        ];
+        assert_eq!(c.used, used);
+        assert_eq!(parse(&format(&c)).used, used);
+        for i in 0..20 {
+            c.note_used(&format!("192.0.2.{i}"), 3000.0, 600.0);
+        }
+        assert_eq!(c.used.len(), USED);
+        assert!(
+            parse("used = \nused = x nas.local\nused = 5")
+                .used
+                .is_empty()
+        );
     }
 }

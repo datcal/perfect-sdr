@@ -53,7 +53,8 @@ with `connected = true` are connected at the next start. Each open receiver of t
 `receiver = RADIO FREQUENCY_HZ MODE WIDTH_KHZ VOLUME SQUELCH OUTPUT`, with `muted` and `selected` behind it if it is.
 `selected` is the receiver of the Receive screen, `on:scan`, `on:sstv` and so on that of a screen with a choice of its own, and
 `heard` the one that is heard of several on one radio.
-Radios with made-up signals are never written.
+Radios with made-up signals are never written. An address at which a radio answered is a line `used = TIME ADDRESS`, with the
+time in seconds since 1970, for the last eight of them.
 
 `desktop.conf` is replaced as a whole: the new file is complete on the disk before it takes the place of the old one.
 Only controls that differ from their first state are in it, as `set.NAME`. Recording and control by other programs

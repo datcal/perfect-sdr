@@ -37,11 +37,6 @@ pub fn tabs(screen: Screen) -> &'static [&'static str] {
     }
 }
 
-/// Tabs that arrange several parts or windows, which a phone does not have.
-pub fn for_windows(tab: &str) -> bool {
-    matches!(tab, "Windows" | "Layout")
-}
-
 /// Which explanation belongs to the open tab.
 fn explanation(screen: Screen, tab: &str) -> &'static str {
     match (tab, screen) {
@@ -91,7 +86,7 @@ pub const SERVICES: [(&str, f64, Mode); 7] = [
 ];
 
 /// Where SSTV is usual: shortwave in Europe and America, 2 m, and the space station when it sends pictures.
-const PICTURES: [(&str, f64, Mode); 7] = [
+pub const PICTURES: [(&str, f64, Mode); 7] = [
     ("80 m", 3.73, Mode::Lsb),
     ("40 m", 7.165, Mode::Lsb),
     ("20 m", 14.23, Mode::Usb),

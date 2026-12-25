@@ -88,12 +88,17 @@ impl Globe {
 impl Station {
     /// Whether the open page is a map.
     fn has_globe(&self) -> bool {
-        self.phone.on && matches!(self.phone.page, Page::SatelliteMap | Page::ContactMap)
+        self.phone.on
+            && matches!(
+                self.phone.page,
+                Page::SatelliteMap | Page::ContactMap | Page::AirMap
+            )
     }
 
     fn globe(&mut self) -> &mut Globe {
         match self.phone.page {
             Page::ContactMap => &mut self.phone.contact_globe,
+            Page::AirMap => &mut self.phone.air_globe,
             _ => &mut self.phone.satellite_globe,
         }
     }
