@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.16.1](https://github.com/datcal/perfect-sdr/compare/v0.16.0...v0.16.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* **satellites:** bring the radio back to how it was after QO-100 ([2a608bc](https://github.com/datcal/perfect-sdr/commit/2a608bc6ab3daf5ddd7516e6a2db1211fa9b06ae))
+* **ui:** put receivers back after everything that tunes them by itself ([7661a8e](https://github.com/datcal/perfect-sdr/commit/7661a8e6faa3869750ce30aefbd31c01156ab257))
+
 ## [0.16.0](https://github.com/datcal/perfect-sdr/compare/v0.15.0...v0.16.0) (2026-12-25)
 
 
