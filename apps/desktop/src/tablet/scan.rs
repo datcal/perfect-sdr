@@ -18,7 +18,7 @@ fn ago(seconds: f64) -> String {
 }
 
 impl Station {
-    pub(super) fn scan_page(&mut self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    pub(super) fn scan_wide(&mut self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let words = self.is_scanning().then(|| self.scan_words());
         let color = self.current().map_or(hue().text, Radio::color);
         let head = self

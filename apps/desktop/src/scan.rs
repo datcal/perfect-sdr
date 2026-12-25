@@ -378,7 +378,7 @@ fn number(text: &str) -> Option<f64> {
 }
 
 /// The frequencies in a text, in Hz.
-fn frequencies(text: &str) -> Vec<f64> {
+pub fn frequencies(text: &str) -> Vec<f64> {
     text.split_whitespace()
         .filter_map(number)
         .map(|mhz| (mhz * 1e6).round())
@@ -394,7 +394,7 @@ fn age(seconds: f64) -> String {
 }
 
 /// The edges of a band, as short as possible.
-fn edges(from: f64, to: f64) -> String {
+pub fn edges(from: f64, to: f64) -> String {
     let short = |hz: f64| {
         let text = format!("{:.5}", hz / 1e6);
         text.trim_end_matches('0').trim_end_matches('.').to_string()

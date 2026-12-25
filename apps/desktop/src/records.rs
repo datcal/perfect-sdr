@@ -310,6 +310,7 @@ pub enum FileWish {
 pub enum Ask {
     DeleteContact(String),
     DeleteMemory(String),
+    DeleteRecording(PathBuf),
     SaveCards,
     PrintCards,
 }
@@ -556,6 +557,13 @@ impl Station {
                 let name = name.map_or("this memory", |m| m.name.as_str());
                 (format!("Delete {name} from the memories?"), "Delete")
             }
+            Some(Ask::DeleteRecording(path)) => {
+                let what = crate::playback::title(&crate::playback::stem(path));
+                (
+                    format!("Delete the recording {what}? It cannot be brought back."),
+                    "Delete",
+                )
+            }
             Some(Ask::SaveCards) => {
                 let count = plural(self.waiting_cards().map_or(0, |w| w.len()), "card");
                 (
@@ -581,6 +589,7 @@ impl Station {
         let result = match self.question.take() {
             Some(Ask::DeleteContact(id)) => self.delete_contact(&id),
             Some(Ask::DeleteMemory(id)) => self.delete_memory(&id),
+            Some(Ask::DeleteRecording(path)) => self.delete_recording(&path),
             Some(Ask::SaveCards) => self.save_cards(cx),
             Some(Ask::PrintCards) => self.print_cards(cx),
             None => return,

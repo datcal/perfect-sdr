@@ -26,7 +26,7 @@ fn corrected(before: f64, center: f64, seen: f64, known: f64) -> f64 {
 
 impl Radio {
     /// Whether it has a clock that can be wrong.
-    fn is_real(&self) -> bool {
+    pub fn is_real(&self) -> bool {
         !self.is_sample() && !self.is_recording()
     }
 }

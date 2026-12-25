@@ -504,6 +504,8 @@ impl Station {
 
     pub fn dialog_window(&self, dialog: Dialog, cx: &mut Context<Self>) -> Stateful<Div> {
         let (title, height, content) = match dialog {
+            Dialog::Radios if phone() => ("Radios", Some(px(0.0)), self.radio_page(cx)),
+            Dialog::Settings if phone() => ("Settings", Some(px(0.0)), self.setting_page(cx)),
             Dialog::Radios => ("Radios", None, self.radio_list(cx).flex_none()),
             Dialog::Settings => (
                 "Settings",
@@ -811,9 +813,10 @@ impl Station {
         })
     }
 
-    /// What has to be known about a page of the settings.
+    /// What is said below the open page of the settings.
     pub fn setting_note(&self) -> &'static str {
-        match (self.page, self.way(self.page)) {
+        let way = self.way(self.page);
+        match (self.page, way) {
             ("Help", _) => {
                 "With info buttons, a small i beside every control explains what it does."
             }

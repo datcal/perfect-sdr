@@ -17,6 +17,8 @@ pub struct Brush<'a> {
     pub scale: f32,
     /// Size of the area in pixels.
     pub size: (f32, f32),
+    /// The whole earth is drawn several times beside each other.
+    around: bool,
     window: &'a mut Window,
     cx: &'a mut App,
 }
@@ -31,6 +33,7 @@ pub fn drawing(width: f32, paint: impl FnOnce(&mut Brush) + 'static) -> impl Int
                 origin: bounds.origin,
                 scale: area.0 / width,
                 size: area,
+                around: false,
                 window,
                 cx,
             });
@@ -60,6 +63,7 @@ pub fn section(
             origin,
             scale,
             size,
+            around,
             ref mut window,
             ref mut cx,
         } = *b;
@@ -68,6 +72,7 @@ pub fn section(
                 origin,
                 scale,
                 size,
+                around,
                 window,
                 cx,
             })
@@ -87,6 +92,7 @@ pub fn globe(
         let left = center.0 - w / scale / 2.0;
         let middle = b.origin;
         b.scale = scale;
+        b.around = true;
         b.origin.y += px(h / 2.0 - center.1 * scale);
         for shift in [-360.0, 0.0, 360.0] {
             // The outline of the land reaches a bit over the edges.
@@ -261,6 +267,8 @@ impl Brush<'_> {
         type Key = (Point<Pixels>, u32);
         /// Lines that begin outside of the window may still reach into it.
         const EDGE: f32 = 8.0;
+        /// Asia is in the outline once more, left of the edge. Beside another copy of the earth it would lie over that.
+        const AGAIN: f32 = -20.0;
         thread_local! {
             // Preparing the outline takes a while, and the maps rarely move.
             static READY: RefCell<Vec<(Key, Path, Option<Path>)>> = const { RefCell::new(Vec::new()) };
@@ -284,7 +292,8 @@ impl Brush<'_> {
                     };
                     let ((left, right), (top, bottom)) = (range(|p| p.0), range(|p| p.1));
                     let window = self.window.viewport_size();
-                    within(left, right, self.origin.x, f32::from(window.width))
+                    !(self.around && left < AGAIN)
+                        && within(left, right, self.origin.x, f32::from(window.width))
                         && within(top, bottom, self.origin.y, f32::from(window.height))
                 };
                 let build = |mut path: PathBuilder| {

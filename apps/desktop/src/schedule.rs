@@ -210,8 +210,22 @@ impl Station {
         }
     }
 
-    /// Opens the window, with the next full hour and what the receiver is tuned to in the fields.
+    /// Whether this is recorded at the moment.
+    pub fn is_planned_now(&self, plan: &Plan) -> bool {
+        self.schedule.job.as_ref().is_some_and(|j| j.plan == *plan)
+    }
+
+    /// Opens the window with the times, or the page with the recordings on a phone.
     pub fn show_schedule(&mut self) {
+        self.prepare_plan();
+        if self.phone.on {
+            return self.show_recordings();
+        }
+        self.dialog = Some(Dialog::Schedule);
+    }
+
+    /// Puts the next full hour and what the receiver is tuned to into the fields.
+    pub fn prepare_plan(&mut self) {
         let hour = (now() / 3600.0).floor() * 3600.0 + 3600.0;
         self.texts.insert(DATE, date_at(hour));
         self.texts.insert(START, clock_at(hour)[..5].into());
@@ -223,10 +237,15 @@ impl Station {
             self.texts.insert(FREQUENCY, format!("{}", hz / 1e6));
             self.options.insert(MODE, mode.label());
         }
-        self.dialog = Some(Dialog::Schedule);
     }
 
     pub fn add_typed_plan(&mut self) {
+        let result = self.keep_typed_plan();
+        self.tell(result);
+    }
+
+    /// Adds what is in the fields, and says when it is recorded.
+    pub fn keep_typed_plan(&mut self) -> Result<String, String> {
         let typed = || -> Result<Plan, String> {
             let frequency = self.text(FREQUENCY).trim().replace(',', ".");
             let frequency: f64 = frequency
@@ -242,8 +261,7 @@ impl Station {
                 repeat: self.option(REPEAT),
             })
         };
-        let result = typed().and_then(|plan| self.add_plan(plan));
-        self.tell(result);
+        typed().and_then(|plan| self.add_plan(plan))
     }
 
     /// Runs once a second.

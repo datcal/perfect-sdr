@@ -23,9 +23,9 @@ use objc2_foundation::{
     NSURLBookmarkResolutionOptions,
 };
 use objc2_ui_kit::{
-    UIApplication, UIDocumentPickerDelegate, UIDocumentPickerViewController, UIEvent,
-    UIGestureRecognizer, UIGestureRecognizerState, UIPasteboard, UITouch, UITouchPhase,
-    UIViewController, UIWindowScene,
+    UIActivityViewController, UIApplication, UIDocumentPickerDelegate,
+    UIDocumentPickerViewController, UIEvent, UIGestureRecognizer, UIGestureRecognizerState,
+    UIPasteboard, UITouch, UITouchPhase, UIViewController, UIWindowScene,
 };
 use objc2_uniform_type_identifiers::{UTTypeFolder, UTTypeItem};
 
@@ -371,6 +371,25 @@ pub fn choose(choice: Choice) -> Result<(), String> {
     };
     picker.setDelegate(Some(ProtocolObject::from_ref(&*listener)));
     over.presentViewController_animated_completion(&picker, true, None);
+    Ok(())
+}
+
+/// Opens the window in which a file can be sent to another app or person. Only for a phone: on an iPad the window
+/// needs a place it belongs to.
+pub fn share(path: &Path) -> Result<(), String> {
+    let main = MainThreadMarker::new().ok_or("not on the main thread")?;
+    let over = controller(main).ok_or("The app has no window yet")?;
+    let url = NSURL::fileURLWithPath(&NSString::from_str(&path.to_string_lossy()));
+    let items = NSArray::from_retained_slice(&[Retained::into_super(Retained::into_super(url))]);
+    // SAFETY: an address of a file is one of the things that can be shared.
+    let window = unsafe {
+        UIActivityViewController::initWithActivityItems_applicationActivities(
+            UIActivityViewController::alloc(main),
+            &items,
+            None,
+        )
+    };
+    over.presentViewController_animated_completion(&window, true, None);
     Ok(())
 }
 

@@ -37,11 +37,6 @@ pub fn tabs(screen: Screen) -> &'static [&'static str] {
     }
 }
 
-/// Tabs that arrange several parts or windows, which a phone does not have.
-pub fn for_windows(tab: &str) -> bool {
-    matches!(tab, "Windows" | "Layout")
-}
-
 /// Which explanation belongs to the open tab.
 fn explanation(screen: Screen, tab: &str) -> &'static str {
     match (tab, screen) {

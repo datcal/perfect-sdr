@@ -804,7 +804,7 @@ impl Station {
 
     /// The small button on a part that gives it its own window. The window itself has "Put back" instead.
     pub fn out_button(&self, module: Module, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
-        self.inside.is_none().then(|| {
+        (self.inside.is_none() && !self.tablet.on).then(|| {
             div()
                 .id(SharedString::from(format!("out {}", module.key())))
                 .flex()

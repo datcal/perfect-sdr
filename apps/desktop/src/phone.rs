@@ -6,8 +6,6 @@
 //! below, so that the spectrum stays in sight. Whether the window is that of a phone follows from its size. A larger
 //! window never shows anything from here.
 
-use std::collections::HashMap;
-
 use gpui::{
     AnyElement, Context, Div, Edges, MouseButton, MouseDownEvent, Pixels, Size, Stateful, div,
     prelude::*, px, relative, rgb, rgba,
@@ -20,14 +18,21 @@ use crate::tablet;
 use crate::theme::*;
 use crate::windows::{Inside, Module};
 
+mod air;
 pub mod globe;
 mod kit;
 mod listen;
 pub mod log;
+mod radios;
+mod scan;
+mod settings;
+mod signal;
 mod sky;
+mod tape;
 pub mod tools;
 
 use globe::Globe;
+pub use radios::{NEW, PORT};
 
 /// The shorter side of a phone is shorter than this, that of an iPad or a window on a computer is not.
 const WIDEST: f32 = 500.0;
@@ -47,12 +52,19 @@ pub struct Phone {
     all_passes: bool,
     /// Which of the saved frequencies are listed.
     saved: usize,
-    /// The part of each tool that was open last.
-    parts: HashMap<Screen, Part>,
+    /// The test transmitter shows Morse code and not the voice.
+    morse: bool,
+    /// The recordings can be deleted.
+    edits: bool,
+    /// The line of a plan whose choices are open.
+    picker: Option<&'static str>,
+    /// The radio that was asked for last, until it answers.
+    connecting: Option<usize>,
     /// The contact that has a page now. Its place in the list may change.
     contact: Option<String>,
     satellite_globe: Globe,
     contact_globe: Globe,
+    air_globe: Globe,
     /// The keys for a frequency lie over the page.
     keys: bool,
     /// The keyboard leaves so little of a phone on its side that only the field and what is around it have room.
@@ -81,7 +93,27 @@ enum Page {
     /// To rename and delete saved frequencies.
     Memories,
     Tools,
-    /// Everything about a tool that is in the ribbon on a larger screen.
+    /// The other bands and the channels of a scan.
+    ScanBand,
+    ScanHeard,
+    /// What a scan has found.
+    ScanRun,
+    ScanOptions,
+    PictureTune,
+    PictureMode,
+    /// The spectrum of the radio this screen works with.
+    Signal,
+    AirBand,
+    AirMap,
+    AirOptions,
+    AirBeacons,
+    AirBroadcast,
+    AirSpace,
+    AirWeb,
+    Recordings,
+    /// To plan a recording.
+    Plan,
+    /// The transceiver, with everything that is in the ribbon on a larger screen.
     Functions,
     Settings,
 }
@@ -95,6 +127,12 @@ impl Page {
             Page::Contact => "contact",
             Page::Edit => "edit contact",
             Page::Functions => "functions",
+            Page::ScanBand => "scan band",
+            Page::ScanRun => "scan found",
+            Page::PictureTune => "picture tune",
+            Page::AirBand => "propagation band",
+            Page::Recordings => "recordings",
+            Page::Plan => "plan",
             _ => "",
         }
     }
@@ -112,48 +150,6 @@ enum Sheet {
     Step,
     View,
     Rewind,
-}
-
-/// What a tool shows at a time.
-#[derive(Clone, Copy, PartialEq, Debug)]
-enum Part {
-    Of(Module),
-    /// The spectrum of the radio this screen works with.
-    Signal,
-}
-
-impl Part {
-    fn label(self) -> &'static str {
-        match self {
-            Part::Of(Module::PropagationMap) => "Map",
-            Part::Of(Module::Panorama) => "Whole band",
-            Part::Of(Module::Found) => "Found",
-            Part::Of(Module::ScanControls) => "Controls",
-            Part::Of(Module::Broadcast) => "Broadcast",
-            Part::Of(Module::Magnetic) => "Magnetic",
-            Part::Of(module) => module.title(),
-            Part::Signal => "Signal",
-        }
-    }
-}
-
-/// The parts of a tool, the most important one first. The other screens have pages of their own.
-fn parts(screen: Screen) -> &'static [Part] {
-    use Module::*;
-    use Part::*;
-    match screen {
-        Screen::Receive | Screen::Satellites | Screen::Logbook => &[Signal],
-        Screen::Propagation => &[
-            Of(PropagationMap),
-            Of(Bands),
-            Of(Beacons),
-            Of(Broadcast),
-            Of(Magnetic),
-        ],
-        Screen::Scan => &[Of(Panorama), Of(Found), Of(ScanControls)],
-        Screen::Sstv => &[Of(Picture), Signal],
-        Screen::Transmit => &[Of(Transmit), Signal],
-    }
 }
 
 /// Whether a window of this size is that of a phone.
@@ -191,7 +187,7 @@ impl Tab {
             return Tab::Settings;
         }
         match screen {
-            _ if page == Page::Tools => Tab::Tools,
+            _ if matches!(page, Page::Tools | Page::Recordings | Page::Plan) => Tab::Tools,
             Screen::Receive => Tab::Listen,
             Screen::Satellites => Tab::Satellites,
             Screen::Logbook => Tab::Logbook,
@@ -243,6 +239,8 @@ impl Station {
     fn page_before(&self) -> &'static str {
         let home = match self.screen {
             Screen::Receive => "Listen",
+            Screen::Sstv => "Pictures",
+            Screen::Transmit => "Test",
             screen => screen.label(),
         };
         match self.phone.back.last() {
@@ -251,6 +249,9 @@ impl Station {
             Some(Page::SatelliteMap | Page::ContactMap) => "Map",
             Some(Page::Tools) => "Tools",
             Some(Page::Settings) => "Settings",
+            Some(Page::Recordings) => "Recordings",
+            Some(Page::AirMap) => "Map",
+            Some(Page::ScanRun) => "Scan",
             None if self.phone.page == Page::Home => "Tools",
             None => home,
             _ => "Back",
@@ -349,13 +350,6 @@ impl Station {
         true
     }
 
-    fn part_shown(&self) -> Part {
-        let parts = parts(self.screen);
-        let last = self.phone.parts.get(&self.screen);
-        let last = last.filter(|p| parts.contains(p)).copied();
-        last.unwrap_or(parts[0])
-    }
-
     /// Everything between the edges of the screen that are left free by `insets`.
     pub fn phone_screen(
         &mut self,
@@ -414,7 +408,10 @@ impl Station {
                 Screen::Receive => self.listen_page(area, cx),
                 Screen::Satellites => self.sky_page(cx),
                 Screen::Logbook => self.log_page(cx),
-                _ => self.tool_page(area, cx),
+                Screen::Scan => self.scan_page(cx),
+                Screen::Sstv => self.pictures_page(area, cx),
+                Screen::Transmit => self.test_page(cx),
+                Screen::Propagation => self.air_page(cx),
             },
             Page::Satellite => self.satellite_page(area, cx),
             Page::SatelliteMap => self.satellite_map(cx),
@@ -429,6 +426,22 @@ impl Station {
             Page::LogOptions => self.log_options(cx),
             Page::Memories => self.memories_page(area, cx),
             Page::Tools => self.tools_page(cx),
+            Page::ScanBand => self.scan_band(cx),
+            Page::ScanHeard => self.scan_heard(cx),
+            Page::ScanRun => self.scan_run(area, cx),
+            Page::ScanOptions => self.scan_options(cx),
+            Page::PictureTune => self.picture_tune(cx),
+            Page::PictureMode => self.picture_mode_page(cx),
+            Page::Signal => self.spectrum_page(area, cx),
+            Page::AirBand => self.air_band(cx),
+            Page::AirMap => self.air_map(cx),
+            Page::AirOptions => self.air_options(cx),
+            Page::AirBeacons => self.air_beacons(cx),
+            Page::AirBroadcast => self.air_broadcast(cx),
+            Page::AirSpace => self.air_space(area, cx),
+            Page::AirWeb => self.air_web(cx),
+            Page::Recordings => self.recordings_page(cx),
+            Page::Plan => self.plan_page(cx),
             Page::Functions => self.functions_page(cx),
             Page::Settings => self.settings_page(cx),
         }
@@ -468,6 +481,20 @@ impl Station {
             .children(tabs)
     }
 
+    /// Height of the large buttons at the lower end of the open page.
+    fn foot(&self) -> f32 {
+        let small = self.editing.is_some();
+        match (self.phone.page, self.screen) {
+            _ if small => 0.0,
+            (Page::ScanRun, _) | (Page::Home, Screen::Scan | Screen::Sstv) => 66.0,
+            (Page::Home, Screen::Transmit) if self.phone.morse => 66.0,
+            (Page::Home, Screen::Transmit) => 84.0,
+            (Page::Recordings, _) if self.tape().is_some() => 166.0,
+            (Page::AirMap | Page::SatelliteMap | Page::ContactMap, _) => 84.0,
+            _ => 0.0,
+        }
+    }
+
     /// What was just done or went wrong. The status bar says it on a larger screen.
     fn message(&self) -> Option<Div> {
         let text = self.notice.as_ref().map(|n| crate::files::short(&n.0));
@@ -477,7 +504,7 @@ impl Station {
         Some(
             div()
                 .absolute()
-                .bottom(px(8.0))
+                .bottom(px(8.0 + self.foot()))
                 .left(px(8.0))
                 .right(px(8.0))
                 .px(px(12.0))
@@ -757,43 +784,13 @@ mod tests {
     }
 
     #[test]
-    fn every_part_can_be_reached() {
-        let mut shown: Vec<Module> = Vec::new();
-        for screen in Screen::ALL {
-            for part in parts(screen) {
-                if let Part::Of(module) = part {
-                    shown.push(*module);
-                }
-            }
-        }
-        // These have a page or a sheet of their own.
-        shown.extend([
-            Module::Controls,
-            Module::Receivers,
-            Module::Memories,
-            Module::Map,
-            Module::Passes,
-            Module::Frequencies,
-            Module::CloseUp,
-            Module::Talk,
-            Module::Beacon,
-            Module::Dish,
-            Module::Card,
-            Module::ContactMap,
-        ]);
-        for screen in Screen::ALL {
-            for module in Module::of(screen) {
-                assert!(shown.contains(module), "{module:?}");
-            }
-        }
-    }
-
-    #[test]
     fn a_page_belongs_to_the_tab_it_was_opened_from() {
         let of = |screen, page, back: &[Page]| Tab::of(screen, page, back);
         assert_eq!(of(Screen::Receive, Page::Home, &[]), Tab::Listen);
         assert_eq!(of(Screen::Scan, Page::Home, &[Page::Tools]), Tab::Tools);
         assert_eq!(of(Screen::Logbook, Page::Tools, &[]), Tab::Tools);
+        let recordings = of(Screen::Receive, Page::Recordings, &[Page::Home]);
+        assert_eq!(recordings, Tab::Tools);
         let functions = of(Screen::Receive, Page::Functions, &[Page::Settings]);
         assert_eq!(functions, Tab::Settings);
         assert_eq!(

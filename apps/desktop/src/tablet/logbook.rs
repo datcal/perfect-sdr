@@ -13,6 +13,8 @@ use crate::windows::{Inside, Module};
 
 /// Height of a line of the table.
 const LINE: f32 = 50.0;
+/// Height of the line that says when somebody was last heard.
+const KNOWN: f32 = 46.0;
 
 /// Name and width of a column, and what stands there. The width only counts against that of the others.
 type Column = (&'static str, f32, fn(&Station, &Contact) -> String);
@@ -96,9 +98,9 @@ impl Station {
         let search = row()
             .id("Search")
             .relative()
-            .flex_1()
+            .flex_shrink(1.0)
+            .w(px(300.0))
             .min_w(px(90.0))
-            .max_w(px(300.0))
             .h(px(44.0))
             .px(px(14.0))
             .gap(px(8.0))
@@ -154,7 +156,7 @@ impl Station {
         };
         self.head(Some("Logbook"))
             .child(search)
-            .child(div().flex_grow(0.01))
+            .child(div().flex_1())
             .children(filters)
             .child(pill("map", "Map", false).on_click(Self::act(cx, |s| {
                 s.tablet.contact_map = true;
@@ -237,6 +239,7 @@ impl Station {
         };
         if line == Line::Day(i) {
             return row()
+                .w_full()
                 .h(px(LINE))
                 .items_end()
                 .px(px(10.0))
@@ -343,7 +346,11 @@ impl Station {
                         s.tablet.writing = true;
                     }))),
             )
-            .child(picture.rounded(px(10.0)))
+            .child(div().relative().flex_none().child(picture).child(corners(
+                10.0,
+                hue().panel,
+                None,
+            )))
             .child(designs)
             .child(columns(2, buttons))
             .child(
@@ -511,7 +518,16 @@ impl Station {
             })
             .child(head)
             .child(call)
-            .children(known)
+            // Its place is kept free, so that the fields stay where they are while one types.
+            .when(!changing, |d| {
+                d.child(
+                    row()
+                        .flex_none()
+                        .h(px(KNOWN))
+                        .overflow_hidden()
+                        .children(known),
+                )
+            })
             .child(first)
             .child(columns(
                 2,

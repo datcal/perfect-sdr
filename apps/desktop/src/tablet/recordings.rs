@@ -39,7 +39,7 @@ fn words(found: &Found) -> (String, String, String) {
 }
 
 impl Station {
-    pub(super) fn recordings_page(&mut self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    pub(super) fn recordings_screen(&mut self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let head = self
             .head(Some("Recordings"))
             .child(div().flex_1())
@@ -98,13 +98,9 @@ impl Station {
             lines.push(
                 line()
                     .id(("recording", i))
+                    .px(px(10.0))
                     .cursor_pointer()
-                    .when(on, |d| {
-                        d.bg(rgb(hue().button))
-                            .rounded(px(10.0))
-                            .px(px(12.0))
-                            .mx(px(-6.0))
-                    })
+                    .when(on, |d| d.bg(rgb(hue().button)).rounded(px(10.0)))
                     .child(two_lines(name, about))
                     .child(dim(length).flex_none())
                     .on_click(Self::act(cx, move |s| match on {
@@ -132,6 +128,7 @@ impl Station {
             let gone = plan.clone();
             lines.push(
                 line()
+                    .px(px(10.0))
                     .child(icon("rec", 21.0, hue().transmit_text))
                     .child(two_lines(plan.what(), when))
                     .child(
@@ -146,8 +143,6 @@ impl Station {
             .id("recordings")
             .flex_1()
             .min_h_0()
-            .px(px(6.0))
-            .mx(px(-6.0))
             .overflow_y_scroll()
             .children(lines);
         card()

@@ -47,6 +47,7 @@ fn is_kept(name: &str) -> bool {
     !others.any(|o| *o == name)
         && !FORM.contains(&name)
         && !ADDRESSES.contains(&name)
+        && ![crate::phone::NEW, crate::phone::PORT].contains(&name)
         && !sync::SECRETS.contains(&name)
         && name != layouts::NAME
         && name != schedule::MODE

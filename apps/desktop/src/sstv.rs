@@ -17,7 +17,7 @@ use perfect_sdr_engine::{Picture, PictureMode, ReceivedPicture};
 use serde_json::{Value, json};
 
 use crate::borders::Part;
-use crate::draw::{Brush, drawing};
+use crate::draw::Brush;
 use crate::files::{self, Folder};
 use crate::station::*;
 use crate::theme::*;
@@ -45,7 +45,7 @@ pub struct Saved {
     pub path: PathBuf,
     /// Small, in its colors on the screen. `None` until it was read, or if it cannot be read.
     pub image: Option<Arc<RenderImage>>,
-    pub read: bool,
+    read: bool,
 }
 
 /// The newest picture of a radio.
@@ -454,7 +454,11 @@ impl Station {
             let picture = div()
                 .relative()
                 .size_full()
-                .child(drawing(640.0, move |b| sample_picture(b, line as f32)))
+                .child(crate::draw::section(
+                    (0.0, 0.0, 640.0, 496.0),
+                    true,
+                    move |b| sample_picture(b, line as f32),
+                ))
                 .child(
                     div()
                         .absolute()
@@ -532,13 +536,23 @@ impl Station {
         }
     }
 
-    /// Whether the picture that is shown is in the folder already.
+    /// Whether what is shown is already in the folder.
     pub fn is_picture_saved(&self) -> bool {
-        let radio = self.current();
-        let live = radio.and_then(|r| self.pictures.live.get(&r.device));
+        let live = self
+            .current()
+            .and_then(|r| self.pictures.live.get(&r.device));
         self.pictures.open.is_some()
             || live
                 .is_some_and(|l| (l.saved.as_ref()).is_some_and(|s| s.1 == l.received.picture.rows))
+    }
+
+    /// The file of the picture that is shown. A new picture is saved for it.
+    pub fn picture_to_share(&mut self) -> Result<PathBuf, String> {
+        if let Some((path, _)) = &self.pictures.open {
+            return Ok(path.clone());
+        }
+        let device = self.picture_device().ok_or("There is no picture yet")?;
+        self.save_picture(device)
     }
 
     pub fn sstv(&self, cx: &mut Context<Self>) -> Stateful<Div> {

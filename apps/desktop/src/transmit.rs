@@ -48,14 +48,14 @@ pub struct Place {
     pub hz: f64,
     pub mode: Mode,
     /// In Hz.
-    width: f64,
+    pub width: f64,
 }
 
 /// The test that is being made, and the one before.
 #[derive(Default)]
 pub struct Tests {
     now: Option<(TestTransmission, Place)>,
-    last: Option<(PathBuf, f64, Place)>,
+    pub last: Option<(PathBuf, f64, Place)>,
     speaks: bool,
     /// Used without a receiver: that of the last test, or what was chosen since.
     alone: Option<Place>,
@@ -235,10 +235,10 @@ impl Station {
                 if !self.tests.speaks {
                     place.mode = Mode::Cw;
                 }
-                self.say(format!(
-                    "Test recorded, {}. Press Listen to receive it",
-                    name(&path)
-                ));
+                self.say(match phone() {
+                    true => "The test is recorded. Touch Play to hear it".into(),
+                    false => format!("Test recorded, {}. Press Listen to receive it", name(&path)),
+                });
                 self.tests.last = Some((path, state.seconds, place));
             }
             Err(e) => self.say(e),
@@ -256,8 +256,8 @@ impl Station {
         })
     }
 
-    /// The button for the voice with the level below it. Also on the screen of QO-100.
-    pub fn speak_controls(&self, cx: &mut Context<Self>) -> Div {
+    /// What the button for the voice says, what is to be known about it, and how loud the voice is.
+    pub fn speak_words(&self) -> (String, &'static str, f32) {
         let state = self.tests.now.as_ref().map(|t| t.0.state());
         let on = self.is_speaking();
         let level = state.as_ref().map_or(0.0, |s| s.level);
@@ -271,13 +271,24 @@ impl Station {
             (true, _) => "Good. Press again to stop.",
             _ => "Records your signal as it would be sent, to listen to it afterwards.",
         };
-        // From -40 dB to full scale.
+        (label, hint, level)
+    }
+
+    /// How loud the voice is, from -40 dB to full scale.
+    pub fn speak_meter(&self, level: f32) -> Div {
         let shown = (20.0 * level.max(1e-4).log10() + 40.0) / 40.0;
         let color = if level > 1.0 {
             hue().transmit
         } else {
             hue().slider
         };
+        self.meter(shown, shown.clamp(0.0, 1.0), color, 9.0)
+    }
+
+    /// The button for the voice with the level below it. Also on the screen of QO-100.
+    pub fn speak_controls(&self, cx: &mut Context<Self>) -> Div {
+        let on = self.is_speaking();
+        let (label, hint, level) = self.speak_words();
         let gain = self.value(Slider::Microphone);
         column()
             .flex_none()
@@ -303,19 +314,24 @@ impl Station {
                     .child(label)
                     .on_click(Self::act(cx, Self::toggle_speaking)),
             )
-            .child(self.meter(shown, shown.clamp(0.0, 1.0), color, 9.0))
+            .child(self.speak_meter(level))
             .child(dim(hint))
             .child(self.slider_row("Mic gain", Slider::Microphone, format!("{gain:.0}%"), cx))
     }
 
+    /// Whether one may send there.
+    pub fn sending_verdict(&self) -> String {
+        match self.qo100_send() {
+            Some(Err(why)) => why.to_string(),
+            Some(Ok(_)) => "Allowed by the QO-100 band plan".into(),
+            None if is_ham(self.sending_place().hz) => "Inside a ham band".into(),
+            None => "Outside the ham bands".into(),
+        }
+    }
+
     pub fn transmit(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         let place = self.sending_place();
-        let verdict = match self.qo100_send() {
-            Some(Err(why)) => why,
-            Some(Ok(_)) => "Allowed by the QO-100 band plan",
-            None if is_ham(place.hz) => "Inside a ham band",
-            None => "Outside the ham bands",
-        };
+        let verdict = self.sending_verdict();
         let mode = place.mode.label();
         let last = self.tests.last.as_ref();
         self.side(

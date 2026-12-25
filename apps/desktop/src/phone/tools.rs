@@ -5,8 +5,7 @@
 use gpui::{AnyElement, Context, div, prelude::*, px};
 
 use super::kit::*;
-use super::{Page, Part, Sheet, parts};
-use crate::ribbon;
+use super::{Page, Sheet};
 use crate::station::*;
 use crate::theme::*;
 
@@ -87,8 +86,8 @@ impl Station {
             tool("play", "Recordings", "Listen to them again")
                 .on_click(Self::act(cx, Self::show_recordings))
                 .into_any_element(),
-            tool("cal", "Schedule", "Record at a time you choose")
-                .on_click(Self::act(cx, Self::show_schedule))
+            tool("cal", "Plan a recording", "At a time you choose")
+                .on_click(Self::act(cx, Self::plan_recording))
                 .into_any_element(),
             self.switch_line("Record the whole band now", RECORDINGS[1], cx),
             caption("Transmit").into_any_element(),
@@ -109,6 +108,7 @@ impl Station {
             "Sync" => self.sync_short().0,
             "Display" => self.option("Theme").into(),
             "Recording" => self.option("Audio format").into(),
+            "Transmit" => self.microphone_name(),
             "Transceiver" => match self.is_on(crate::transceiver::SWITCH) {
                 true => "On".into(),
                 false => "Off".into(),
@@ -160,73 +160,26 @@ impl Station {
         self.rolls("settings", title, content, cx)
     }
 
-    /// One of the tools: its name, its parts and one of them.
-    pub fn tool_page(&mut self, area: (f32, f32), cx: &mut Context<Self>) -> AnyElement {
-        let shown = self.part_shown();
-        let options =
-            flat("functions", "Options").on_click(Self::act(cx, |s| s.open_page(Page::Functions)));
-        let title = self.small_title(self.screen.label(), Some(options), cx);
-        let chips: Vec<_> = parts(self.screen)
-            .iter()
-            .map(|p| {
-                let part = *p;
-                chip(part.label(), part.label(), part == shown).on_click(Self::act(cx, move |s| {
-                    s.phone.parts.insert(s.screen, part);
-                }))
-            })
-            .collect();
-        let listens = match shown {
-            Part::Of(module) => module.follows_receiver(),
-            Part::Signal => true,
-        };
-        let choice = (listens && self.receivers.len() > 1).then(|| self.receiver_choice(cx));
+    /// The spectrum of the radio a tool works with.
+    pub fn spectrum_page(&mut self, area: (f32, f32), cx: &mut Context<Self>) -> AnyElement {
         let above = !self.phone.cramped;
-        let taken = match (above, choice.is_some()) {
-            (false, _) => 0.0,
-            (true, false) => 102.0,
-            (true, true) => 102.0 + tap(28.0),
-        };
-        let area = (area.0, area.1 - taken);
-        let content = match shown {
-            Part::Of(module) => self.part_page(module, area, cx),
-            Part::Signal => self.signal_page(area, cx),
-        };
+        let title = above.then(|| self.small_title("Spectrum", None, cx));
+        let area = (area.0, area.1 - if above { 50.0 } else { 0.0 });
+        let content = self.signal_page(area, cx);
         column()
             .flex_1()
             .min_h_0()
-            .when(above, |d| {
-                let choice = choice.map(|c| row().flex_none().h(px(tap(28.0))).child(c));
-                d.child(title).child(strip("parts", chips)).children(choice)
-            })
-            .child(column().flex_1().min_h_0().child(content))
+            .children(title)
+            .child(content)
             .into_any_element()
     }
 
-    /// What the ribbon has for a tool on a larger screen, one group below the other.
+    /// What the ribbon has for the transceiver on a larger screen, one group below the other.
     pub fn functions_page(&mut self, cx: &mut Context<Self>) -> AnyElement {
-        let name = match self.screen {
-            Screen::Receive => "Transceiver",
-            _ => "Options",
-        };
-        let title = self.small_title(name, None, cx);
-        let tabs = ribbon::tabs(self.screen);
-        let tabs: Vec<_> = tabs
-            .iter()
-            .filter(|t| !ribbon::for_windows(t) && self.screen != Screen::Receive)
-            .map(|t| {
-                let tab = *t;
-                chip(tab, tab, tab == self.tab()).on_click(Self::act(cx, move |s| {
-                    s.tabs.insert(s.screen, tab);
-                }))
-            })
-            .collect();
-        let mut content = Vec::new();
-        if tabs.len() > 1 {
-            content.push(strip("tabs", tabs).into_any_element());
-        }
+        let title = self.small_title("Transceiver", None, cx);
         let groups = self.ribbon_groups(cx);
-        content.extend(groups.into_iter().map(|g| g.into_any_element()));
-        self.rolls("functions", title, content, cx)
+        let groups = groups.into_iter().map(|g| g.into_any_element());
+        self.rolls("functions", title, groups, cx)
     }
 }
 

@@ -175,6 +175,13 @@ impl Station {
             }))
         });
         let places = wrap(places.collect::<Vec<_>>());
+        let picture_mode = self.choice("Picture mode");
+        let picture_modes = crate::panels::choices("Picture mode").iter().enumerate();
+        let picture_modes = picture_modes.map(|(i, name)| {
+            chip(*name, *name, i == picture_mode)
+                .on_click(Self::act(cx, move |s| s.set_choice("Picture mode", i)))
+        });
+        let picture_modes = wrap(picture_modes.collect::<Vec<_>>());
         let volume = self.receiver().map_or(0.0, |r| r.volume);
         let controls = card()
             .id("picture controls")
@@ -194,7 +201,7 @@ impl Station {
                     .text_size(px(small()))
                     .text_color(rgb(hue().text_dim)),
             )
-            .child(self.option_chips("Picture mode", cx))
+            .child(picture_modes)
             .child(self.slide_row("Volume", Slider::Volume, format!("{volume:.0} %"), cx));
         div()
             .flex()
@@ -344,7 +351,7 @@ impl Station {
             }
             None => (BANDS[band].name.to_string(), "No recent reports".into()),
         };
-        let paint = self.propagation_paint();
+        let paint = self.ways_heard(now(), None);
         let x = home.map_or(190.0, |h| h.1 as f32 + 180.0);
         let map = self.globe_view(((x, 80.0), 168.0), Vec::new(), |_, _| {}, paint, cx);
         column()
@@ -476,17 +483,13 @@ impl Station {
             let far = opening.and_then(|o| o.farthest()).map(kilometres);
             line()
                 .id(band.name)
+                .px(px(10.0))
                 .min_h(px(41.0))
                 .py(px(2.0))
                 .gap(px(10.0))
                 .whitespace_nowrap()
                 .cursor_pointer()
-                .when(i == chosen, |d| {
-                    d.bg(rgb(hue().button))
-                        .rounded(px(10.0))
-                        .px(px(10.0))
-                        .mx(px(-10.0))
-                })
+                .when(i == chosen, |d| d.bg(rgb(hue().button)).rounded(px(10.0)))
                 .child(
                     bold(band.name)
                         .flex_none()
@@ -522,6 +525,7 @@ impl Station {
         let broadcast = BROADCAST.iter().map(|(name, low, high, band)| {
             let condition = openings.map(|o| o.bands[*band].condition());
             line()
+                .px(px(10.0))
                 .min_h(px(39.0))
                 .py(px(2.0))
                 .child(
@@ -537,12 +541,11 @@ impl Station {
             .id("bands")
             .flex_1()
             .min_h_0()
-            .px(px(10.0))
-            .mx(px(-10.0))
             .overflow_y_scroll()
             .children(rows.collect::<Vec<_>>())
             .child(
                 self.label("Shortwave broadcast", "Shortwave broadcast", cx)
+                    .px(px(10.0))
                     .pt(px(9.0))
                     .text_size(px(small()))
                     .text_color(rgb(hue().text_dim)),

@@ -120,6 +120,11 @@ impl Tablet {
         (self.page, self.sheet) = (None, None);
         (self.writing, self.contact_map) = (false, false);
     }
+
+    /// Whether the sheet to connect a radio is open.
+    pub fn adds_radio(&self) -> bool {
+        self.sheet == Some(Sheet::AddRadio)
+    }
 }
 
 /// Whether this can be an iPad. On a computer PERFECT_SDR_IPAD=1 shows the layout, to work on it.
@@ -219,8 +224,12 @@ fn columns(count: usize, cells: impl IntoIterator<Item = Stateful<Div>>) -> Div 
             row()
                 .items_stretch()
                 .gap(px(7.0))
-                .children(line.into_iter().map(|c| c.flex_1().min_w_0()))
-                .children((0..empty).map(|_| div().flex_1())),
+                .children(line.into_iter().map(|c| {
+                    // The padding of the cell must not make it wider than an empty one.
+                    let cell = c.flex_1().min_w_0();
+                    div().flex().flex_1().min_w_0().child(cell)
+                }))
+                .children((0..empty).map(|_| div().flex_1().min_w_0())),
         );
     }
     column().flex_none().gap(px(7.0)).children(lines)
@@ -373,13 +382,13 @@ impl Station {
         self.follow_dialog();
         let page = self.tablet.page;
         let content = match (page, self.screen) {
-            (Some(Page::Recordings), _) => self.recordings_page(cx),
+            (Some(Page::Recordings), _) => self.recordings_screen(cx),
             (Some(Page::Settings), _) => self.settings_screen(cx),
             (None, Screen::Receive) => self.listen_screen(cx),
             (None, Screen::Satellites) if self.shows_qo100() => self.qo100_wide(cx),
             (None, Screen::Satellites) => self.satellite_screen(cx),
             (None, Screen::Logbook) => self.logbook_page(cx),
-            (None, Screen::Scan) => self.scan_page(cx),
+            (None, Screen::Scan) => self.scan_wide(cx),
             (None, Screen::Sstv) => self.sstv_page(cx),
             (None, Screen::Propagation) => self.propagation_page(cx),
             (None, Screen::Transmit) => self.transmit_page(cx),
@@ -400,7 +409,7 @@ impl Station {
         let sheet = self.tablet.sheet.and_then(|s| self.shown_sheet(s, cx));
         std::iter::once(frame.into_any_element())
             .chain(sheet)
-            .chain(self.toast())
+            .chain(self.toast(cx))
             .collect()
     }
 
@@ -512,7 +521,7 @@ impl Station {
     }
 
     /// What was just done or went wrong.
-    fn toast(&self) -> Option<AnyElement> {
+    fn toast(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let text = self.notice.as_ref().map(|n| crate::files::short(&n.0));
         let text = text.or_else(|| self.audio_error.clone())?;
         Some(
@@ -524,6 +533,13 @@ impl Station {
                 .justify_center()
                 .child(
                     div()
+                        .id("notice")
+                        .occlude()
+                        .cursor_pointer()
+                        .on_click(Self::act(cx, |s| {
+                            s.notice = None;
+                            s.audio_error = None;
+                        }))
                         .max_w(px(640.0))
                         .px(px(16.0))
                         .py(px(10.0))
@@ -900,7 +916,8 @@ impl Station {
                 box_.top(px(top)).max_h(px(floor - top))
             }
         };
-        let box_ = self.scrolls("sheet", box_, cx);
+        // The list with its bar would take part in the layout otherwise.
+        let box_ = self.scrolls("sheet", box_, cx).absolute();
         let tip = matches!(stands, Stands::Above(_)).then(|| {
             let middle = ((left + right) / 2.0).clamp(x + 24.0, x + width - 24.0);
             canvas(

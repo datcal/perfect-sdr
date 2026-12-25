@@ -4,7 +4,6 @@
 
 use gpui::{Context, Div, Stateful, div, prelude::*, px, rgb};
 
-use super::listen::tile;
 use super::*;
 use crate::panels::GROUPS;
 use crate::phone::ERASE;
@@ -311,14 +310,11 @@ impl Station {
         let more = chip("more colors", format!("{label} {DOWN}"), other);
         colors.push(self.list_button("Colors", more, cx));
         let switches = [
-            "Peak hold",
-            "Persistence",
-            "Band plan",
-            "Signal names",
-            "Level scale",
-            "Navigator",
+            ["Peak hold", "Band plan", "Level scale"],
+            ["Persistence", "Signal names", "Navigator"],
         ]
-        .map(|name| self.switch_row(name, name, cx).min_h(px(42.0)).py(px(0.0)));
+        .map(|names| names.map(|name| self.switch_row(name, name, cx).min_h(px(42.0)).py(px(0.0))));
+        let [first, second] = switches;
         let layouts = [
             (Layout::Stacked, "Stacked"),
             (Layout::SideBySide, "Side by side"),
@@ -345,7 +341,14 @@ impl Station {
             .child(above("Signal and colors"))
             .child(styles)
             .child(wrap(colors))
-            .child(columns(2, switches).gap(px(0.0)))
+            .child(
+                row()
+                    .flex_none()
+                    .items_start()
+                    .gap(px(24.0))
+                    .child(column().flex_1().min_w_0().children(first))
+                    .child(column().flex_1().min_w_0().children(second)),
+            )
             .child(above("Several radios"))
             .child(
                 Self::segments("layouts", layouts, layout, cx, Self::arrange).bg(rgb(hue().panel)),
@@ -363,14 +366,29 @@ impl Station {
 
     pub(super) fn more_sheet(&self, cx: &mut Context<Self>) -> Div {
         let entry = |label: &'static str, picture: &'static str, on: bool| {
-            let color = if on { hue().selected_text } else { hue().text };
-            tile(label, String::new(), on)
+            let (back, color) = match on {
+                true => (hue().selected, hue().selected_text),
+                false => (hue().button, hue().text),
+            };
+            column()
+                .id(label)
+                .relative()
                 .items_center()
+                .justify_center()
                 .gap(px(7.0))
                 .min_h(px(78.0))
-                .when(!on, |d| d.bg(rgb(hue().button)))
+                .rounded(px(12.0))
+                .whitespace_nowrap()
+                .cursor_pointer()
+                .bg(rgb(back))
                 .text_color(rgb(color))
-                .child(icon(picture, 23.0, color).absolute().top(px(16.0)))
+                .child(icon(picture, 23.0, color))
+                .child(
+                    div()
+                        .text_size(px(small()))
+                        .line_height(px(17.0))
+                        .child(label),
+                )
         };
         let plain = |label, picture, run: fn(&mut Self), cx: &mut Context<Self>| {
             entry(label, picture, false).on_click(Self::act(cx, move |s| {

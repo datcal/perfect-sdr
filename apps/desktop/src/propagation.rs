@@ -47,7 +47,7 @@ pub struct Propagation {
     scales: Option<Scales>,
     sun: Vec<Sun>,
     reports: Reports,
-    history: History,
+    pub history: History,
     /// When each of [`File::ALL`] was loaded.
     loaded: [Option<f64>; 5],
     openings: Option<Openings>,
@@ -425,9 +425,13 @@ impl Station {
             })
     }
 
-    /// Draws who is heard and the beacons on a map of the world.
-    pub fn propagation_paint(&self) -> impl Fn(&mut Brush) + use<> {
-        let now = now();
+    /// Draws the ways over which one is heard, and the beacons. `letters` is the size of names if they do not follow
+    /// from the size of the map.
+    pub fn ways_heard(
+        &self,
+        now: f64,
+        letters: Option<f32>,
+    ) -> impl Fn(&mut Brush) + 'static + use<> {
         let band = self.map_band();
         let openings = self.propagation.openings(now);
         let home = self.home_point();
@@ -451,7 +455,7 @@ impl Station {
         let shown = self.is_on("Beacons");
         let names = self.is_on("Names");
         let dark = self.is_on("Night").then(|| orbit::night(now));
-        move |b| {
+        move |b: &mut Brush| {
             b.land(theme().land, None);
             let thin = 1.0 / b.scale;
             let white = clear(hue().text_strong, 0x12);
@@ -493,7 +497,7 @@ impl Station {
                     b.text(
                         beacon.call,
                         (at, y + b.mark(1.7)),
-                        b.letters() * 0.92,
+                        letters.unwrap_or(b.letters() * 0.92),
                         align,
                         color,
                         Some(theme().sea),
@@ -522,7 +526,7 @@ impl Station {
         let band = self.map_band();
         let openings = self.propagation.openings(now);
         let home = self.home_point();
-        let map = section((0.0, 6.0, 360.0, 160.0), false, self.propagation_paint());
+        let map = section((0.0, 6.0, 360.0, 160.0), false, self.ways_heard(now, None));
         let note = match openings {
             Some(o) => {
                 let (count, field) = (o.bands[band].count, o.name());
@@ -571,7 +575,8 @@ impl Station {
     }
 
     /// Below the map: sun and magnetic field in short.
-    fn space_strip(&self, cx: &mut Context<Self>) -> Div {
+    /// The sun and the magnetic field in a few numbers.
+    pub fn space_facts(&self) -> [(&'static str, String); 6] {
         let time = now();
         let p = &self.propagation;
         let (flux, spots) = p.sun_now(time);
@@ -583,7 +588,7 @@ impl Station {
             0 => "None".into(),
             n => format!("R{n} of 5"),
         });
-        let facts = [
+        [
             ("Solar flux", whole(flux)),
             ("Sunspots", whole(spots)),
             ("Kp", one(kp)),
@@ -593,7 +598,12 @@ impl Station {
             ),
             ("Next 24 h up to", one(p.kp_ahead(time))),
             ("Radio blackout", blackout),
-        ];
+        ]
+    }
+
+    fn space_strip(&self, cx: &mut Context<Self>) -> Div {
+        let p = &self.propagation;
+        let facts = self.space_facts();
         // The day only if it was not today.
         let source = p.times()[1].map(|t| match date_at(t) == date() {
             true => format!("NOAA, {} UTC", &clock_at(t)[..5]),

@@ -534,6 +534,7 @@ impl Station {
             self.show_transponder();
             if let Some(back) = self.way_back().filter(|_| came) {
                 let words = match phone() {
+                    _ if self.tablet.on => format!("{} is at the top", back_words(&back)),
                     true => format!("{} is on the page of QO-100", back_words(&back)),
                     false => format!("{} is in the group Go to", back_words(&back)),
                 };

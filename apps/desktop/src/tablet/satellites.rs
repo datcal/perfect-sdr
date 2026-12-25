@@ -268,7 +268,7 @@ impl Station {
                             .flex_none()
                             .justify_between()
                             .pb(px(4.0))
-                            .child(above(format!("Next {} hours", self.hours())))
+                            .child(above(format!("Next {} hours, UTC", self.hours())))
                             .child(
                                 self.label("Record", "Record pass", cx)
                                     .text_size(px(small()))
@@ -554,7 +554,13 @@ impl Station {
                 ("Rises", format!("{}, {}", minute(p.rise), side(p.rise)))
             }
             Some(p) => ("Sets", format!("{}, {}", minute(p.set), side(p.set))),
-            None => ("Orbit data", self.orbit_note(index)),
+            None => {
+                let note = self.orbit_note(index);
+                let day = note
+                    .replace("Orbit data from ", "")
+                    .replace("Old orbit data from ", "Old, ");
+                ("Orbit data", day)
+            }
         };
         let facts = [
             (
@@ -637,7 +643,7 @@ impl Station {
                 let shift =
                     above_us.map(|v| minus(format!(", now {:+.1} kHz", v.doppler(c.down) * 1e3)));
                 let mut words = format!("{}{}", c.name, shift.unwrap_or_default());
-                if !c.up.is_empty() && c.up != "\u{2013}" {
+                if !matches!(c.up, "" | "None" | "\u{2013}") {
                     words = format!("{words}, up {}", c.up);
                 }
                 line()
@@ -653,6 +659,7 @@ impl Station {
             .flex_1()
             .min_w_0()
             .max_h(px(212.0))
+            .pr(px(14.0))
             .overflow_y_scroll()
             .when(upright, |d| d.w_full())
             .children(sending.map(|hz| {
@@ -830,22 +837,11 @@ impl Station {
 
     pub(super) fn qo100_wide(&mut self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let here = self.qo100_downlink().and_then(qo100::segment);
-        let names = [
-            "CW",
-            "Digital",
-            "SSB low",
-            "Digital wide",
-            "SSB high",
-            "Mixed",
-        ];
         let goals: Vec<_> = Self::qo100_goals();
         let current = goals
             .iter()
             .position(|g| here.is_some_and(|h| h.from == g.1.from));
-        let parts = goals
-            .iter()
-            .enumerate()
-            .map(|(i, g)| (i + 1, names.get(i).copied().unwrap_or(g.0)));
+        let parts = goals.iter().enumerate().map(|(i, g)| (i + 1, g.0));
         let parts = std::iter::once((0, "Whole")).chain(parts);
         let segments = Self::segments("parts", parts, current.map(|c| c + 1), cx, |s, i| {
             match i
@@ -875,16 +871,15 @@ impl Station {
                     .text_color(rgb(hue().text_strong)),
             )
             .child(self.radio_button(cx))
+            .children(self.way_back().map(|before| {
+                pill("back", qo100::back_words(&before), true)
+                    .on_click(Self::act(cx, Self::leave_qo100))
+            }))
             .child(div().flex_1())
             .when(!narrow, |d| d.child(segments));
         // On a smaller iPad they get a line of their own.
         let second = narrow.then(|| {
-            let parts = ["Whole"].into_iter().chain(
-                goals
-                    .iter()
-                    .enumerate()
-                    .map(|(i, g)| names.get(i).copied().unwrap_or(g.0)),
-            );
+            let parts = ["Whole"].into_iter().chain(goals.iter().map(|g| g.0));
             let parts = Self::segments(
                 "parts",
                 parts.enumerate(),

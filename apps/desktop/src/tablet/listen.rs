@@ -292,7 +292,8 @@ impl Station {
     /// The frequency in large digits, as wide as there is room.
     pub(super) fn large_digits(&self, width: f32, cx: &mut Context<Self>) -> Div {
         // Nine digits of 24 and two gaps, or up to two digits more.
-        let digits = match self.receiver().map_or(0.0, |r| r.received()) {
+        let hz = (self.receiver()).map_or(0.0, |r| r.frequency + self.shown_offset(r));
+        let digits = match hz {
             hz if hz >= 1e10 => 288.0,
             hz if hz >= 1e9 => 262.0,
             _ => 234.0,

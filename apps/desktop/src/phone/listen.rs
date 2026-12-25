@@ -21,28 +21,6 @@ pub const STEPS: [f64; 6] = [100.0, 1e3, 2.5e3, 5e3, 12.5e3, 25e3];
 const BANDS: usize = GROUPS.len();
 const BEFORE: usize = BANDS + 1;
 
-/// Chips in lines of so many, all with the same width.
-fn chip_grid(chips: Vec<Stateful<Div>>, columns: usize) -> AnyElement {
-    let mut chips = chips.into_iter().peekable();
-    let mut lines = Vec::new();
-    while chips.peek().is_some() {
-        let mut line: Vec<_> = chips.by_ref().take(columns).map(Some).collect();
-        line.resize_with(columns, || None);
-        let line = line.into_iter().map(|c| match c {
-            Some(chip) => chip.flex_1().px(px(0.0)).into_any_element(),
-            None => div().flex_1().into_any_element(),
-        });
-        lines.push(row().gap(px(7.0)).children(line));
-    }
-    column()
-        .flex_none()
-        .px(px(SIDES))
-        .py(px(5.0))
-        .gap(px(7.0))
-        .children(lines)
-        .into_any_element()
-}
-
 impl Station {
     /// Lying on its side, the controls are beside the spectrum.
     pub fn listen_page(&mut self, area: (f32, f32), cx: &mut Context<Self>) -> AnyElement {
@@ -452,20 +430,6 @@ impl Station {
     }
 
     /// A line that adds something.
-    fn plus_line(
-        &self,
-        name: impl Into<SharedString>,
-        cx: &mut Context<Self>,
-        deed: fn(&mut Self),
-    ) -> AnyElement {
-        let name = name.into();
-        entry(name.clone())
-            .child(icon("plus", 18.0, hue().text))
-            .child(name)
-            .on_click(Self::act(cx, deed))
-            .into_any_element()
-    }
-
     /// A frequency that can be chosen.
     fn frequency_line(
         &self,

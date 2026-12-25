@@ -1315,6 +1315,7 @@ impl Station {
             cx.show_system_notification(news);
         }
         self.follow_recordings();
+        self.follow_phone();
         self.follow_pictures(cx);
         self.arrange_windows(cx);
         // Whatever changed, by whichever way, is on the disk within two seconds, also if the app is killed then.
@@ -3063,6 +3064,7 @@ impl Station {
                     match field {
                         _ if FORM.contains(&field) => self.save_contact(),
                         "Memory name" => self.rename_memory(),
+                        crate::phone::NEW | crate::phone::PORT => self.connect_typed(),
                         layouts::NAME => self.save_typed_layout(),
                         _ if schedule::FIELDS.contains(&field) => self.add_typed_plan(),
                         transmit::TEXT => self.send_morse(),
