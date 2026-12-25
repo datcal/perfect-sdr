@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.16.0](https://github.com/datcal/perfect-sdr/compare/v0.15.0...v0.16.0) (2026-12-25)
+
+
+### Features
+
+* **ui:** record at chosen times, aim a dish by ear and show what is hidden ([d0e8145](https://github.com/datcal/perfect-sdr/commit/d0e81452750b68437e27584dbfea610f7b65a320))
+
+
+### Bug Fixes
+
+* **ui:** let sliders in the settings and recordings windows follow the mouse ([5d75140](https://github.com/datcal/perfect-sdr/commit/5d7514058484e187803e8af985c9ad9cc3173bfa))
+
 ## [0.15.0](https://github.com/datcal/perfect-sdr/compare/v0.14.0...v0.15.0) (2026-12-25)
 
 
