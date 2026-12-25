@@ -160,7 +160,10 @@ impl Station {
     pub fn close_up(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         let title = head()
             .child(self.title("Close-up", "Close-up", cx))
-            .child(soft("24 kHz around the receiver"))
+            .child(soft(match self.tablet.on {
+                true => "24 kHz",
+                false => "24 kHz around the receiver",
+            }))
             .child(div().flex_1())
             .children(self.out_button(Module::CloseUp, cx));
         let part = column()

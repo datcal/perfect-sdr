@@ -137,7 +137,7 @@ impl Station {
         let about = match (self.pass_in_view(), self.sky.outlook(index, now)) {
             (Some(p), _) if p.rise <= now => format!("Overhead now, {} left", wait(p.set - now)),
             (Some(p), _) => format!("Rises in {}, up to {:.0}°", wait(p.rise - now), p.highest),
-            (_, Outlook::NoLocation) => "Enter your location to see passes".into(),
+            (_, Outlook::NoLocation) => "Your location is missing".into(),
             (_, Outlook::Fixed(true)) => "Always in view".into(),
             (_, Outlook::Fixed(false)) => "Never in view".into(),
             (_, Outlook::NoData) => self.orbit_note(index),
@@ -243,6 +243,7 @@ impl Station {
         let every = self.switch_row("Record every pass", passes::EVERY, cx);
         let list = column()
             .id("passes list")
+            .pr(px(8.0))
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
@@ -441,6 +442,7 @@ impl Station {
             s.track(i);
             s.tablet.ahead = false;
         };
+        self.tablet.globe(Screen::Satellites).covered = if thumb { 0.0 } else { 236.0 };
         let map = self.globe_view(usual, marks, choose, paint, cx);
         let pane = column()
             .relative()
@@ -900,7 +902,7 @@ impl Station {
             // Upright, all lines of the beacon need this much.
             .map(|d| match upright {
                 true => d.flex_none().h(px(290.0)),
-                false => d.flex_1(),
+                false => d.flex_1().min_h(px(290.0)),
             })
             .child(
                 self.close_up(cx)

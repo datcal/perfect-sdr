@@ -717,7 +717,7 @@ impl Station {
         let rows = match tablet() {
             true => {
                 let keyboard = self.tablet.keyboard.max(self.window.1 * 0.3);
-                let free = self.window.1 - keyboard - 150.0;
+                let free = self.window.1 - keyboard - 140.0;
                 ((free / tap(27.0)) as usize).clamp(3, ROWS)
             }
             false => shown_rows(),

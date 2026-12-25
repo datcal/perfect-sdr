@@ -186,7 +186,8 @@ impl Station {
         let controls = card()
             .id("picture controls")
             .pr(px(18.0))
-            .flex_none()
+            .flex_initial()
+            .min_h_0()
             .overflow_y_scroll()
             .when(upright, |d| d.flex_1())
             .when(self.has_receiver_here(), |d| {
@@ -219,7 +220,8 @@ impl Station {
                     .flex()
                     .flex_1()
                     .min_w_0()
-                    .min_h_0()
+                    // The names in the spectrum need this much.
+                    .min_h(px(240.0))
                     .child(self.panes(cx)),
             )
             .child(controls)
@@ -452,6 +454,7 @@ impl Station {
         });
         let list = column()
             .id("beacons")
+            .pr(px(12.0))
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
@@ -541,6 +544,7 @@ impl Station {
         });
         let list = column()
             .id("bands")
+            .pr(px(12.0))
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()

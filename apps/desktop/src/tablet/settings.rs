@@ -58,6 +58,7 @@ impl Station {
         }
         let list = column()
             .id("settings pages")
+            .pr(px(14.0))
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
@@ -87,6 +88,7 @@ impl Station {
         let note = self.setting_note();
         let page = column()
             .id("settings page")
+            .pr(px(14.0))
             .flex_1()
             .min_h_0()
             .gap(px(4.0))

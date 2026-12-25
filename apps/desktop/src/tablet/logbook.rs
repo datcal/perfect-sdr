@@ -2,7 +2,7 @@
 
 //! The logbook: all contacts as a table, the chosen one with its card and its place on the map beside it.
 
-use gpui::{Context, Div, Stateful, div, prelude::*, px, rgb, uniform_list};
+use gpui::{Context, Div, div, prelude::*, px, rgb, uniform_list};
 
 use super::*;
 use crate::logbook::distance;
@@ -399,7 +399,7 @@ impl Station {
     }
 
     /// The fields of a new contact, or of one that is corrected.
-    fn write_card(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+    fn write_card(&self, cx: &mut Context<Self>) -> Div {
         let changing = self.changing.is_some();
         let there = self.form_fields();
         let editing = self.editing == Some("Call");
@@ -511,15 +511,11 @@ impl Station {
             .child(field("Name", "", cx).flex_grow(2.0).flex_basis(px(10.0)));
         let upright = self.is_upright();
         let narrow = self.window.0 < 1250.0;
-        let card = card()
+        let fields = column()
             .id("write contact")
-            .flex_none()
+            .min_h_0()
+            .gap(px(10.0))
             .overflow_y_scroll()
-            .map(|d| match upright {
-                true => d.w_full().max_h(px(480.0)),
-                false => d.w(px(if narrow { 520.0 } else { 560.0 })),
-            })
-            .child(head)
             .child(call)
             // Its place is kept free, so that the fields stay where they are while one types.
             .when(!changing, |d| {
@@ -541,7 +537,15 @@ impl Station {
             ))
             .child(field("Comment", "", cx))
             .child(columns(2, rest));
-        self.scrolls("write contact", card, cx)
+        // Save stays in sight however far the fields are scrolled.
+        card()
+            .flex_none()
+            .map(|d| match upright {
+                true => d.w_full().max_h(px(480.0)),
+                false => d.w(px(if narrow { 520.0 } else { 560.0 })),
+            })
+            .child(head)
+            .child(self.scrolls("write contact", fields, cx))
     }
 
     /// All contacts on a map that fills the screen.

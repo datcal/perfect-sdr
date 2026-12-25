@@ -141,6 +141,7 @@ impl Station {
         }
         let list = column()
             .id("recordings")
+            .pr(px(8.0))
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()

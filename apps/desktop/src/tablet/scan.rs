@@ -282,6 +282,7 @@ impl Station {
         let empty = rows.is_empty();
         let list = column()
             .id("found rows")
+            .pr(px(8.0))
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()

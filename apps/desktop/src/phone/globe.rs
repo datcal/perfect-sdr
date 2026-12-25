@@ -29,6 +29,8 @@ pub struct Globe {
     scale: Option<f32>,
     /// The middle by itself, and how many degrees the shorter side shows.
     usual: ((f32, f32), f32),
+    /// How many pixels at the bottom are covered. The map can be moved up by so many more.
+    pub covered: f32,
 }
 
 impl Default for Globe {
@@ -37,6 +39,7 @@ impl Default for Globe {
             center: None,
             scale: None,
             usual: ((180.0, 90.0), 70.0),
+            covered: 0.0,
         }
     }
 }
@@ -51,9 +54,10 @@ impl Globe {
         let scale = scale.clamp(least, LARGEST.max(least));
         let (x, y) = self.center.unwrap_or(usual);
         let half = h / scale / 2.0;
-        let y = match BOTTOM - TOP > 2.0 * half {
-            true => y.clamp(TOP + half, BOTTOM - half),
-            false => (TOP + BOTTOM) / 2.0,
+        let bottom = BOTTOM + self.covered / scale;
+        let y = match bottom - TOP > 2.0 * half {
+            true => y.clamp(TOP + half, bottom - half),
+            false => (TOP + bottom) / 2.0,
         };
         ((x.rem_euclid(360.0), y), scale)
     }
@@ -237,6 +241,17 @@ mod tests {
         globe.zoom(AREA, at, 1.7);
         assert!(globe.away(AREA, at, place) < 0.1);
         assert!((globe.view(AREA).1 / scale - 1.7).abs() < 1e-3);
+    }
+
+    #[test]
+    fn what_a_card_covers_can_be_moved_above_it() {
+        let mut globe = Globe {
+            covered: 200.0,
+            ..Default::default()
+        };
+        globe.pan(AREA, (0.0, -10_000.0));
+        let ((_, y), scale) = globe.view(AREA);
+        assert!(((BOTTOM - y) * scale - (AREA.1 / 2.0 - 200.0)).abs() < 0.1);
     }
 
     #[test]
