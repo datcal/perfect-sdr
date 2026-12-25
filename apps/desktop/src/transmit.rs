@@ -44,9 +44,9 @@ const HAM: [(f64, f64); 16] = [
 
 /// Where and how something is sent.
 #[derive(Clone, Copy)]
-struct Place {
-    hz: f64,
-    mode: Mode,
+pub struct Place {
+    pub hz: f64,
+    pub mode: Mode,
     /// In Hz.
     width: f64,
 }
@@ -66,7 +66,7 @@ fn name(path: &Path) -> String {
     name.to_string_lossy().into_owned()
 }
 
-fn is_ham(hz: f64) -> bool {
+pub fn is_ham(hz: f64) -> bool {
     HAM.iter().any(|b| (b.0..=b.1).contains(&(hz / 1e6)))
 }
 
@@ -81,8 +81,20 @@ impl Station {
         self.is_testing() && self.tests.speaks
     }
 
+    /// Seconds and loudness of the test that is being made.
+    pub fn test_now(&self) -> Option<(f64, f32)> {
+        let state = self.tests.now.as_ref()?.0.state();
+        Some((state.seconds, state.level))
+    }
+
+    /// The name of the last test, its length in seconds and where it would have been sent.
+    pub fn last_test(&self) -> Option<(String, f64, Place)> {
+        let (path, seconds, place) = self.tests.last.as_ref()?;
+        Some((name(path), *seconds, *place))
+    }
+
     /// The frequency and the mode of the receiver, or those of FM on 2 m without one.
-    fn sending_place(&self) -> Place {
+    pub fn sending_place(&self) -> Place {
         let uplink = self.qo100_downlink().and_then(|_| self.own_uplink());
         match self.receiver() {
             Some(rx) => Place {

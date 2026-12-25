@@ -41,11 +41,11 @@ const SHOWN: usize = 12;
 const LEAST: f32 = 0.1;
 
 /// A file in the folder of the pictures.
-struct Saved {
-    path: PathBuf,
+pub struct Saved {
+    pub path: PathBuf,
     /// Small, in its colors on the screen. `None` until it was read, or if it cannot be read.
-    image: Option<Arc<RenderImage>>,
-    read: bool,
+    pub image: Option<Arc<RenderImage>>,
+    pub read: bool,
 }
 
 /// The newest picture of a radio.
@@ -61,11 +61,11 @@ pub struct Pictures {
     /// By device.
     live: HashMap<usize, Live>,
     /// The newest first.
-    saved: Vec<Saved>,
+    pub saved: Vec<Saved>,
     /// The saved picture that is shown large.
-    open: Option<(PathBuf, Arc<RenderImage>)>,
+    pub open: Option<(PathBuf, Arc<RenderImage>)>,
     /// A click asked for it, or for the present picture.
-    wanted: Option<Option<PathBuf>>,
+    pub wanted: Option<Option<PathBuf>>,
     /// The folder has to be looked at again.
     changed: bool,
 }
@@ -79,7 +79,7 @@ pub fn mode_from_label(label: &str) -> Option<PictureMode> {
     PictureMode::ALL.into_iter().find(|m| m.label() == label)
 }
 
-fn name(path: &Path) -> &str {
+pub fn name(path: &Path) -> &str {
     path.file_name().and_then(|n| n.to_str()).unwrap_or("")
 }
 
@@ -98,7 +98,7 @@ fn file_name(received: &ReceivedPicture, now: f64) -> String {
 }
 
 /// The time in the name of a file, as `21:04`, with the date if it is not `today`. Other names stay as they are.
-fn time_label(name: &str, today: &str) -> String {
+pub fn time_label(name: &str, today: &str) -> String {
     let digits = |from: usize, to: usize| {
         name.get(from..to)
             .filter(|t| t.bytes().all(|b| b.is_ascii_digit()))
@@ -419,7 +419,7 @@ impl Pictures {
 }
 
 /// A picture as large as it fits.
-fn fitted(image: Arc<RenderImage>) -> AnyElement {
+pub fn fitted(image: Arc<RenderImage>) -> AnyElement {
     img(ImageSource::Render(image))
         .size_full()
         .object_fit(ObjectFit::Contain)
@@ -427,17 +427,17 @@ fn fitted(image: Arc<RenderImage>) -> AnyElement {
 }
 
 /// What the screen says about the picture it shows.
-struct Shown {
-    note: String,
-    title: String,
-    lines: String,
+pub struct Shown {
+    pub note: String,
+    pub title: String,
+    pub lines: String,
     /// 0 to 1.
-    progress: f32,
-    picture: AnyElement,
+    pub progress: f32,
+    pub picture: AnyElement,
 }
 
 impl Station {
-    fn shown_picture(&self) -> Shown {
+    pub fn shown_picture(&self) -> Shown {
         let radio = self.current();
         if let Some((path, image)) = &self.pictures.open {
             let label = time_label(name(path), &date());
@@ -532,6 +532,15 @@ impl Station {
         }
     }
 
+    /// Whether the picture that is shown is in the folder already.
+    pub fn is_picture_saved(&self) -> bool {
+        let radio = self.current();
+        let live = radio.and_then(|r| self.pictures.live.get(&r.device));
+        self.pictures.open.is_some()
+            || live
+                .is_some_and(|l| (l.saved.as_ref()).is_some_and(|s| s.1 == l.received.picture.rows))
+    }
+
     pub fn sstv(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         let inner = self.extent(Part::Picture) - 24.0;
         let shown = self.shown_picture();
@@ -549,13 +558,7 @@ impl Station {
                 .w(relative(shown.progress))
                 .bg(rgb(hue().slider)),
         );
-        let live = self
-            .current()
-            .and_then(|r| self.pictures.live.get(&r.device));
-        let done = self.pictures.open.is_some()
-            || live.is_some_and(|l| {
-                (l.saved.as_ref()).is_some_and(|s| s.1 == l.received.picture.rows)
-            });
+        let done = self.is_picture_saved();
         let today = date();
         // Three in a row, also if there are fewer.
         let rows: Vec<_> = self

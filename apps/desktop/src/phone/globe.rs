@@ -88,10 +88,14 @@ impl Globe {
 impl Station {
     /// Whether the open page is a map.
     fn has_globe(&self) -> bool {
-        self.phone.on && matches!(self.phone.page, Page::SatelliteMap | Page::ContactMap)
+        self.tablet.has_globe(self.screen)
+            || self.phone.on && matches!(self.phone.page, Page::SatelliteMap | Page::ContactMap)
     }
 
     fn globe(&mut self) -> &mut Globe {
+        if self.tablet.on {
+            return self.tablet.globe(self.screen);
+        }
         match self.phone.page {
             Page::ContactMap => &mut self.phone.contact_globe,
             _ => &mut self.phone.satellite_globe,
@@ -114,9 +118,14 @@ impl Station {
         if !self.has_globe() {
             return false;
         }
-        if let Some((area, at)) = self.on_globe(place) {
-            self.globe().zoom(area, at, factor);
+        let Some((area, at)) = self.on_globe(place) else {
+            return true;
+        };
+        // An iPad has a spectrum beside the map.
+        if self.tablet.on && (at.0.abs() * 2.0 > area.0 || at.1.abs() * 2.0 > area.1) {
+            return false;
         }
+        self.globe().zoom(area, at, factor);
         true
     }
 

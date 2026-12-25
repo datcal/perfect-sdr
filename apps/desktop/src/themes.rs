@@ -7,7 +7,7 @@
 //! per thread and can be asked for from any drawing code.
 
 use std::cell::{Cell, RefCell};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::SystemTime;
@@ -617,6 +617,26 @@ pub fn problems() -> Vec<String> {
     THEMES.with_borrow(|t| {
         let files = t.files.values().flat_map(|f| &f.problems);
         files.chain(&t.problems).cloned().collect()
+    })
+}
+
+/// What a theme looks like, without using it.
+pub fn sample(name: &str) -> Theme {
+    thread_local! {
+        static READY: RefCell<HashMap<String, Theme>> = RefCell::default();
+    }
+    READY.with_borrow_mut(|ready| {
+        let make = || {
+            THEMES.with_borrow_mut(|t| {
+                let wish = std::mem::replace(&mut t.wish, name.into());
+                let theme = t.build();
+                t.wish = wish;
+                // What is wrong with the one in use.
+                t.build();
+                theme
+            })
+        };
+        ready.entry(name.into()).or_insert_with(make).clone()
     })
 }
 

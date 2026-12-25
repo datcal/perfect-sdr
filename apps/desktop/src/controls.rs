@@ -705,7 +705,7 @@ impl Station {
                 };
                 cell.on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
                     // A finger touches the whole line, see below.
-                    if phone() {
+                    if touch() {
                         return;
                     }
                     let down = middle.get().is_some_and(|y| event.position().y > y);
@@ -735,7 +735,7 @@ impl Station {
             )
             .children(digits)
             // The digits are too small for a finger.
-            .when(phone(), |d| {
+            .when(touch(), |d| {
                 d.child(
                     div()
                         .id("type a frequency")
@@ -770,69 +770,73 @@ impl Station {
             .section(middle - half, middle + half, 88);
         let filter = (rx.width / rx.mode.widest() * 104.0) as f32;
         let color = radio.color();
-        div().w_full().h(px(66.0)).bg(rgb(theme().plot)).child(
-            canvas(
-                |_, _, _| {},
-                move |bounds: Bounds<Pixels>, (), window, _| {
-                    let at = |x: f32, y: f32| {
-                        point(
-                            bounds.origin.x + bounds.size.width * (x / 262.0),
-                            bounds.origin.y + px(y),
-                        )
-                    };
-                    let line = |from: gpui::Point<Pixels>, w: Pixels, h: Pixels| {
-                        fill(
-                            Bounds {
-                                origin: from,
-                                size: size(w, h),
-                            },
-                            rgb(theme().grid),
-                        )
-                    };
-                    for x in [44.0, 87.0, 131.0, 175.0, 218.0] {
-                        window.paint_quad(line(at(x, 0.0), px(1.0), px(66.0)));
-                    }
-                    for y in [22.0, 44.0] {
-                        window.paint_quad(line(at(0.0, y), bounds.size.width, px(1.0)));
-                    }
-                    let shape = [
-                        (-filter - 7.0, 66.0),
-                        (-filter, 9.0),
-                        (filter, 9.0),
-                        (filter + 7.0, 66.0),
-                    ];
-                    let (mut area, mut outline) =
-                        (PathBuilder::fill(), PathBuilder::stroke(px(1.0)));
-                    for (i, (x, y)) in shape.into_iter().enumerate() {
-                        let p = at((131.0 + x).clamp(0.0, 262.0), y);
-                        if i == 0 {
-                            area.move_to(p);
-                            outline.move_to(p);
-                        } else {
-                            area.line_to(p);
-                            outline.line_to(p);
+        div()
+            .w_full()
+            .h(px(if tablet() { 120.0 } else { 66.0 }))
+            .bg(rgb(theme().plot))
+            .child(
+                canvas(
+                    |_, _, _| {},
+                    move |bounds: Bounds<Pixels>, (), window, _| {
+                        let at = |x: f32, y: f32| {
+                            point(
+                                bounds.origin.x + bounds.size.width * (x / 262.0),
+                                bounds.origin.y + bounds.size.height * (y / 66.0),
+                            )
+                        };
+                        let line = |from: gpui::Point<Pixels>, w: Pixels, h: Pixels| {
+                            fill(
+                                Bounds {
+                                    origin: from,
+                                    size: size(w, h),
+                                },
+                                rgb(theme().grid),
+                            )
+                        };
+                        for x in [44.0, 87.0, 131.0, 175.0, 218.0] {
+                            window.paint_quad(line(at(x, 0.0), px(1.0), bounds.size.height));
                         }
-                    }
-                    area.close();
-                    if let (Ok(area), Ok(outline)) = (area.build(), outline.build()) {
-                        window.paint_path(area, clear(hue().text_strong, 0x21));
-                        window.paint_path(outline, rgb(hue().text_soft));
-                    }
-                    let mut curve = PathBuilder::stroke(px(1.2));
-                    for (i, level) in levels.iter().enumerate() {
-                        let p = at(i as f32 * 3.0 + 1.0, (56.0 - level * 0.8).clamp(3.0, 64.0));
-                        if i == 0 {
-                            curve.move_to(p)
-                        } else {
-                            curve.line_to(p)
+                        for y in [22.0, 44.0] {
+                            window.paint_quad(line(at(0.0, y), bounds.size.width, px(1.0)));
                         }
-                    }
-                    if let Ok(curve) = curve.build() {
-                        window.paint_path(curve, rgb(color));
-                    }
-                },
+                        let shape = [
+                            (-filter - 7.0, 66.0),
+                            (-filter, 9.0),
+                            (filter, 9.0),
+                            (filter + 7.0, 66.0),
+                        ];
+                        let (mut area, mut outline) =
+                            (PathBuilder::fill(), PathBuilder::stroke(px(1.0)));
+                        for (i, (x, y)) in shape.into_iter().enumerate() {
+                            let p = at((131.0 + x).clamp(0.0, 262.0), y);
+                            if i == 0 {
+                                area.move_to(p);
+                                outline.move_to(p);
+                            } else {
+                                area.line_to(p);
+                                outline.line_to(p);
+                            }
+                        }
+                        area.close();
+                        if let (Ok(area), Ok(outline)) = (area.build(), outline.build()) {
+                            window.paint_path(area, clear(hue().text_strong, 0x21));
+                            window.paint_path(outline, rgb(hue().text_soft));
+                        }
+                        let mut curve = PathBuilder::stroke(px(1.2));
+                        for (i, level) in levels.iter().enumerate() {
+                            let p = at(i as f32 * 3.0 + 1.0, (56.0 - level * 0.8).clamp(3.0, 64.0));
+                            if i == 0 {
+                                curve.move_to(p)
+                            } else {
+                                curve.line_to(p)
+                            }
+                        }
+                        if let Ok(curve) = curve.build() {
+                            window.paint_path(curve, rgb(color));
+                        }
+                    },
+                )
+                .size_full(),
             )
-            .size_full(),
-        )
     }
 }

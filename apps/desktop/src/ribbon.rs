@@ -91,7 +91,7 @@ pub const SERVICES: [(&str, f64, Mode); 7] = [
 ];
 
 /// Where SSTV is usual: shortwave in Europe and America, 2 m, and the space station when it sends pictures.
-const PICTURES: [(&str, f64, Mode); 7] = [
+pub const PICTURES: [(&str, f64, Mode); 7] = [
     ("80 m", 3.73, Mode::Lsb),
     ("40 m", 7.165, Mode::Lsb),
     ("20 m", 14.23, Mode::Usb),
@@ -191,7 +191,7 @@ impl Station {
     }
 
     /// One of the ready-made arrangements: controls, table, memories, radios.
-    fn ready_made(&mut self, controls: bool, table: bool, memories: bool, layout: Layout) {
+    pub fn ready_made(&mut self, controls: bool, table: bool, memories: bool, layout: Layout) {
         for (name, on) in [
             ("Controls", controls),
             ("Receivers", table),

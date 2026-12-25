@@ -196,6 +196,7 @@ pub const SATELLITES: [Satellite; 11] = [
 ];
 
 /// One pass over the station. Times are in seconds since 1970.
+#[derive(Clone, Copy)]
 pub struct Pass {
     /// Stays the same when the passes are calculated again.
     pub number: usize,

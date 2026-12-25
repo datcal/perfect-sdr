@@ -34,17 +34,17 @@ const DAY: f64 = 86_400.0;
 const LONGEST: u32 = 24 * 60;
 
 #[derive(Clone, Debug, PartialEq)]
-struct Plan {
+pub struct Plan {
     /// In seconds since 1970.
-    start: f64,
-    minutes: u32,
+    pub start: f64,
+    pub minutes: u32,
     /// On the air, in Hz.
-    frequency: f64,
-    mode: Mode,
+    pub frequency: f64,
+    pub mode: Mode,
     /// One of [`RECORD_CHOICES`].
-    record: &'static str,
+    pub record: &'static str,
     /// One of [`REPEATS`].
-    repeat: &'static str,
+    pub repeat: &'static str,
 }
 
 fn known(all: &[&'static str], wanted: &str) -> Option<&'static str> {
@@ -103,11 +103,11 @@ impl Plan {
         })
     }
 
-    fn when(&self) -> String {
+    pub fn when(&self) -> String {
         format!("{} {} UTC", date_at(self.start), &clock_at(self.start)[..5])
     }
 
-    fn what(&self) -> String {
+    pub fn what(&self) -> String {
         format!("{} MHz {}", mhz(self.frequency), self.mode.label())
     }
 }
@@ -170,7 +170,7 @@ pub struct Schedule {
 }
 
 impl Station {
-    fn plans(&self) -> Vec<Plan> {
+    pub fn plans(&self) -> Vec<Plan> {
         read(self.text(PLANS))
     }
 
@@ -201,7 +201,7 @@ impl Station {
         Ok(words)
     }
 
-    fn delete_plan(&mut self, plan: &Plan) {
+    pub fn delete_plan(&mut self, plan: &Plan) {
         let mut plans = self.plans();
         plans.retain(|p| p != plan);
         self.keep_plans(&plans);

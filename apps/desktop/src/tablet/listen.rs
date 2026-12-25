@@ -1,0 +1,480 @@
+// SPDX-License-Identifier: MPL-2.0
+
+//! The Listen screen: the receivers on top, their radios, and below them everything the chosen receiver can.
+
+use gpui::{Context, Div, Hsla, Stateful, div, prelude::*, px, relative, rgb};
+
+use super::*;
+use crate::screen::{khz, mhz};
+use crate::themes::Meter;
+
+/// Width of the left part of the values, with the frequency.
+const DIALS: f32 = 388.0;
+
+/// The places on the meter in words, from S1 to S9 +60 dB.
+fn strength(part: f32) -> String {
+    const S9: f32 = 0.53;
+    match part {
+        p if p <= S9 => format!("S{:.0}", 1.0 + p / S9 * 8.0),
+        p => format!("S9 +{:.0}", (p - S9) / (1.0 - S9) * 60.0),
+    }
+}
+
+/// What the tiles say.
+pub(super) struct Values {
+    pub filter: String,
+    pub squelch: String,
+    pub gain: String,
+    pub reduction: String,
+    pub blanker: String,
+    pub notch: String,
+}
+
+impl Station {
+    pub(super) fn listen_screen(&mut self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let head = self.listen_head(cx).into_any_element();
+        let panes = column()
+            .flex_1()
+            .min_h_0()
+            .px(px(12.0))
+            .pb(px(10.0))
+            .child(self.panes(cx))
+            .into_any_element();
+        let deck = self.deck(cx).map(IntoElement::into_any_element);
+        [head, panes].into_iter().chain(deck).collect()
+    }
+
+    fn listen_head(&self, cx: &mut Context<Self>) -> Div {
+        // They say less if there are many.
+        let narrow = self.is_upright() || self.receivers.len() > 3;
+        let chips: Vec<_> = self
+            .receivers
+            .iter()
+            .enumerate()
+            .map(|(i, rx)| {
+                let on = i == self.selected();
+                let color = if on { hue().selected_text } else { hue().text };
+                let mut text = mhz(rx.frequency + self.shown_offset(rx));
+                if !narrow || on {
+                    text = format!("{text} {}", rx.mode.label());
+                }
+                let sound = match rx.muted {
+                    true => Some("mute"),
+                    false => self.is_audible(rx).then_some("sound"),
+                };
+                let chip = pill(("receiver", i), "", on)
+                    .children(
+                        self.radio(rx.device)
+                            .map(|r| square(r.color(), 11.0).rounded(px(2.0))),
+                    )
+                    .child(bold((i + 1).to_string()))
+                    .child(text)
+                    .children(sound.map(|picture| icon(picture, 17.0, color)));
+                match on {
+                    true => self.sheet_button("the receiver", Sheet::Radios, chip, cx),
+                    false => chip.on_click(Self::act(cx, move |s| {
+                        if i < s.receivers.len() {
+                            s.select(i);
+                        }
+                    })),
+                }
+            })
+            .collect();
+        let none = chips.is_empty();
+        let add = round("add", "plus", false);
+        let add = match none {
+            true => self.sheet_button("the receiver", Sheet::Radios, add, cx),
+            false => add.on_click(Self::act(cx, |s| s.tablet.open(Sheet::Radios))),
+        };
+        let live = self.is_live();
+        let recording = self.is_on(RECORDINGS[0]);
+        let open = self.tablet.sheet;
+        let sheet = |key: &'static str, picture, sheet: Sheet, cx: &mut Context<Self>| {
+            self.sheet_button(key, sheet, round(key, picture, open == Some(sheet)), cx)
+        };
+        self.head(None)
+            .child(
+                row()
+                    .id("receivers")
+                    .flex_1()
+                    .min_w_0()
+                    .gap(px(8.0))
+                    .overflow_x_scroll()
+                    .children(chips)
+                    .child(add)
+                    .children(self.info("Choose receiver", cx)),
+            )
+            .child(
+                pill("back", "", false)
+                    .child(icon("back", 18.0, hue().text))
+                    .child("10 s")
+                    .on_click(Self::act(cx, |s| {
+                        if s.has_receiver() {
+                            s.jump_back()
+                        }
+                    })),
+            )
+            .when(!live, |d| {
+                d.child(
+                    pill("ahead", "10 s", false)
+                        .child(icon("fwd", 18.0, hue().text))
+                        .on_click(Self::act(cx, Self::jump_ahead)),
+                )
+            })
+            .child(pill("live", "Live", live).on_click(Self::act(cx, |s| {
+                if s.has_receiver() {
+                    s.go_live()
+                }
+            })))
+            .child(sheet("saved", "mem", Sheet::Saved, cx))
+            .child(sheet("view", "color", Sheet::View, cx))
+            .child(sheet("more", "more", Sheet::More, cx))
+            .child(record_button(recording).on_click(Self::act(cx, |s| s.toggle(RECORDINGS[0]))))
+    }
+
+    /// Above the spectrum of a radio.
+    pub fn pane_head(&self, radio: &Radio, cx: &mut Context<Self>) -> Div {
+        let device = radio.device;
+        let listen = self.screen == Screen::Receive;
+        let maximized = listen && self.maximized == Some(device);
+        let info = match radio.problem() {
+            Some(problem) => problem.to_string(),
+            None => match self.recorded(device) {
+                Some(text) => format!("{}, {text}", radio.info()),
+                None => radio.info(),
+            },
+        };
+        let action = |id: &'static str, label: &'static str| {
+            pill(id, label, false)
+                .h(px(34.0))
+                .px(px(12.0))
+                .rounded(px(9.0))
+                .text_size(px(normal() - 1.0))
+        };
+        row()
+            .flex_none()
+            .h(px(44.0))
+            .pl(px(14.0))
+            .pr(px(6.0))
+            .gap(px(9.0))
+            .bg(rgb(hue().panel))
+            .whitespace_nowrap()
+            .overflow_hidden()
+            .child(
+                row()
+                    .id("name")
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
+                    .gap(px(9.0))
+                    .cursor_pointer()
+                    .child(square(radio.color(), 11.0).rounded(px(2.0)))
+                    .child(
+                        bold(radio.name())
+                            .flex_none()
+                            .text_color(rgb(hue().text_strong)),
+                    )
+                    .child(dim(info).min_w_0().truncate().text_size(px(small())))
+                    .on_click(Self::act(cx, move |s| {
+                        // A radio without a receiver gets one there.
+                        let _ = s.select_radio(device);
+                        s.tablet.open(Sheet::Radios);
+                    })),
+            )
+            .children(self.past_label(radio, cx))
+            .children(self.info("Spectrum window", cx))
+            .child(
+                action("wider", "\u{2212}")
+                    .w(px(38.0))
+                    .on_click(Self::act(cx, move |s| s.zoom(device, 1))),
+            )
+            .child(
+                row()
+                    .justify_center()
+                    .min_w(px(58.0))
+                    .text_size(px(small()))
+                    .child(khz(radio.span)),
+            )
+            .child(
+                action("narrower", "+")
+                    .w(px(38.0))
+                    .on_click(Self::act(cx, move |s| s.zoom(device, -1))),
+            )
+            .child(
+                action("run", if radio.running { "Stop" } else { "Start" })
+                    .on_click(Self::act(cx, move |s| {
+                        s.set_running(device, !s.radio(device).is_some_and(|r| r.running))
+                    })),
+            )
+            .when(listen, |d| {
+                d.child(
+                    action("size", "")
+                        .w(px(38.0))
+                        .px(px(0.0))
+                        .gap(px(0.0))
+                        .when(maximized, |d| d.bg(rgb(hue().selected)))
+                        .child(icon(
+                            "full",
+                            18.0,
+                            match maximized {
+                                true => hue().selected_text,
+                                false => hue().text,
+                            },
+                        ))
+                        .on_click(Self::act(cx, move |s| {
+                            s.maximized = (!maximized).then_some(device);
+                        })),
+                )
+            })
+    }
+
+    pub(super) fn values(&self) -> Option<Values> {
+        let rx = self.receiver()?;
+        let switched = |key: &str, text: String| match self.is_on(key) {
+            true => text,
+            false => "Off".into(),
+        };
+        Some(Values {
+            filter: format!("{} kHz", rx.width),
+            squelch: self.squelch_words(),
+            gain: self.gain_words(),
+            reduction: switched(
+                "Reduction",
+                format!("{:.0} dB", self.value(Slider::Reduction) * 0.3),
+            ),
+            blanker: switched("Blanker", format!("{:.0}", self.value(Slider::Blanker))),
+            notch: switched("Notch", self.notch_words()),
+        })
+    }
+
+    pub(super) fn notch_words(&self) -> String {
+        match self.notch_frequency() {
+            0.0 => "Auto".into(),
+            hz => format!("{hz:.0} Hz"),
+        }
+    }
+
+    /// The bar with the level and what it means in numbers, or the meter of the theme.
+    pub(super) fn level_bar(&self) -> Div {
+        let (Some(rx), Some(radio)) = (self.receiver(), self.current()) else {
+            return div();
+        };
+        let level = self.level(rx);
+        let part = self.fraction(level);
+        let meter = match theme().meter {
+            Meter::Bar => self
+                .meter(part, rx.peak, radio.color(), 12.0)
+                .rounded(px(3.0)),
+            _ => self.signal_meter(part, rx.peak, radio.color()),
+        };
+        let unit = if radio.is_sample() { "dBm" } else { "dB" };
+        let [left, middle, right] = match level {
+            Some((db, above)) => [
+                strength(part),
+                minus(format!("{db:.0} {unit}")),
+                format!("SNR {:.0} dB", above.max(0.0)),
+            ],
+            None if radio.running => ["Not received now".into(), String::new(), String::new()],
+            None => ["Stopped".into(), String::new(), String::new()],
+        };
+        column().gap(px(8.0)).child(meter).child(
+            row()
+                .justify_between()
+                .text_size(px(small()))
+                .line_height(px(17.0))
+                .text_color(rgb(hue().text_dim))
+                .child(left)
+                .child(middle)
+                .child(right),
+        )
+    }
+
+    /// The frequency in large digits, as wide as there is room.
+    pub(super) fn large_digits(&self, width: f32, cx: &mut Context<Self>) -> Div {
+        // Nine digits of 24 and two gaps, or up to two digits more.
+        let digits = match self.receiver().map_or(0.0, |r| r.received()) {
+            hz if hz >= 1e10 => 288.0,
+            hz if hz >= 1e9 => 262.0,
+            _ => 234.0,
+        };
+        self.digits(self.selected(), (width / digits).min(1.5), cx)
+    }
+
+    /// Everything that is set often, with its value.
+    fn deck(&self, cx: &mut Context<Self>) -> Option<Div> {
+        let (rx, values) = (self.receiver()?, self.values()?);
+        let upright = self.is_upright();
+        let open = self.tablet.sheet;
+        let step = |id: &'static str, label: &'static str, way: f64, cx: &mut Context<Self>| {
+            pill(id, label, false)
+                .w(px(58.0))
+                .on_click(Self::act(cx, move |s| s.nudge(way)))
+        };
+        let steps = pill("step", format!("{} kHz", self.step / 1e3), false)
+            .flex_1()
+            .on_click(Self::act(cx, |s| s.open_keys(s.selected())));
+        let dials = column()
+            .flex_none()
+            .gap(px(8.0))
+            .when(upright, |d| d.w_full())
+            .when(!upright, |d| d.w(px(DIALS)))
+            .child(
+                self.opens(
+                    "frequency",
+                    self.large_digits(DIALS - 14.0, cx)
+                        .id("frequency")
+                        .relative(),
+                ),
+            )
+            .child(self.level_bar())
+            .child(
+                row()
+                    .gap(px(7.0))
+                    .child(step("down", "\u{2212}", -1.0, cx))
+                    .child(steps)
+                    .child(step("up", "+", 1.0, cx))
+                    .children(self.info("Step, kHz", cx)),
+            );
+        let tiles = [
+            ("Mode", rx.mode.label().to_string(), Sheet::Mode),
+            ("Filter", values.filter, Sheet::Mode),
+            ("Squelch", values.squelch, Sheet::Gain),
+            ("RF gain", values.gain, Sheet::Gain),
+            ("AGC", self.option("AGC").into(), Sheet::Gain),
+            ("Noise reduction", values.reduction, Sheet::Noise),
+            ("Noise blanker", values.blanker, Sheet::Noise),
+            ("Notch", values.notch, Sheet::Noise),
+        ];
+        // Of the values that share a sheet the first stands for it.
+        let first = |name: &str| matches!(name, "Mode" | "Squelch" | "Noise reduction");
+        let tiles = tiles.map(|(name, value, sheet)| {
+            let lit = open == Some(sheet) && first(name);
+            self.sheet_button(name, sheet, tile(name, value, lit), cx)
+        });
+        let ear = rx.output;
+        let index = self.selected();
+        let sound = row()
+            .gap(px(12.0))
+            .child(
+                round("mute", if rx.muted { "mute" } else { "sound" }, rx.muted)
+                    .on_click(Self::act(cx, Self::toggle_mute)),
+            )
+            .child(
+                self.slide_row("", Slider::Volume, format!("{:.0} %", rx.volume), cx)
+                    .flex_1()
+                    .min_w_0(),
+            )
+            .children(self.info("Volume", cx))
+            .child(Self::segments(
+                "ear",
+                [(1, "L"), (0, "Both"), (2, "R")],
+                Some(ear),
+                cx,
+                move |s, ear| {
+                    if index < s.receivers.len() {
+                        s.set_output(index, ear)
+                    }
+                },
+            ))
+            .children(self.info("Out", cx));
+        Some(
+            div()
+                .flex()
+                .flex_none()
+                .mx(px(12.0))
+                .mb(px(12.0))
+                .p(px(14.0))
+                .gap(px(if upright { 12.0 } else { 18.0 }))
+                .when(upright, |d| d.flex_col())
+                .rounded(px(16.0))
+                .bg(rgb(hue().panel))
+                .child(dials)
+                .child(
+                    column()
+                        .flex_1()
+                        .min_w_0()
+                        .gap(px(6.0))
+                        .child(columns(4, tiles).gap(px(8.0)))
+                        .child(sound),
+                ),
+        )
+    }
+
+    /// Starts and stops what is recorded; also below the map of the satellites.
+    pub(super) fn audio_button(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+        record_button(self.is_on(RECORDINGS[0]))
+            .on_click(Self::act(cx, |s| s.toggle(RECORDINGS[0])))
+    }
+}
+
+fn record_button(on: bool) -> Stateful<Div> {
+    let red = if on { 0xffffff } else { hue().transmit_text };
+    pill("record", "", false)
+        .gap(px(6.0))
+        .when(on, |d| d.bg(rgb(hue().transmit)))
+        .text_color(rgb(red))
+        .child(div().flex_none().size(px(11.0)).rounded_full().bg(rgb(red)))
+        .child("REC")
+}
+
+/// A value with its name. A value that is off is less bright.
+pub(super) fn tile(name: &'static str, value: String, on: bool) -> Stateful<Div> {
+    let off = value == "Off";
+    let (back, label, text) = match on {
+        true => (
+            hue().selected,
+            Hsla::from(rgb(hue().selected_text)).opacity(0.7),
+            hue().selected_text,
+        ),
+        false if off => (hue().header, rgb(hue().text_dim).into(), hue().text_faint),
+        false => (hue().header, rgb(hue().text_dim).into(), hue().text_strong),
+    };
+    column()
+        .id(name)
+        .relative()
+        .justify_center()
+        .min_h(px(58.0))
+        .px(px(13.0))
+        .py(px(7.0))
+        .gap(px(2.0))
+        .rounded(px(12.0))
+        .overflow_hidden()
+        .whitespace_nowrap()
+        .cursor_pointer()
+        .bg(rgb(back))
+        .child(
+            div()
+                .text_size(px(12.5))
+                .line_height(px(16.0))
+                .text_color(label)
+                .child(name),
+        )
+        .child(
+            div()
+                .max_w(relative(1.0))
+                .truncate()
+                .text_size(px(normal() + 2.0))
+                .line_height(px(22.0))
+                .when(!off, |d| d.font_weight(BOLD))
+                .text_color(rgb(text))
+                .child(value),
+        )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn says_the_strength() {
+        for (part, text) in [
+            (0.0, "S1"),
+            (0.265, "S5"),
+            (0.53, "S9"),
+            (0.765, "S9 +30"),
+            (1.0, "S9 +60"),
+        ] {
+            assert_eq!(strength(part), text);
+        }
+    }
+}

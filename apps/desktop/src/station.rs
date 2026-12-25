@@ -49,6 +49,7 @@ use crate::search::Search;
 use crate::sound::{self, Output};
 use crate::stay::Stay;
 use crate::sync::{self, Sync};
+use crate::tablet::Tablet;
 use crate::themes::{self, Signal, theme};
 use crate::transceiver::{self, Transceiver};
 use crate::transmit;
@@ -528,6 +529,9 @@ pub enum Slider {
     Main,
     /// In the recording that is played.
     Position,
+    /// How little of the band is shown.
+    Zoom,
+    Speed,
 }
 
 /// The tabs at the top. Each one is a whole screen for one job; the radios keep running when it changes.
@@ -706,6 +710,7 @@ pub struct Station {
 
     pub screen: Screen,
     pub phone: Phone,
+    pub tablet: Tablet,
     /// Last ribbon tab of each screen, "Home" if there is none.
     pub tabs: HashMap<Screen, &'static str>,
     pub layout: Layout,
@@ -973,6 +978,7 @@ impl Station {
             silent: start.mute,
             screen: Screen::Receive,
             phone: Phone::default(),
+            tablet: Tablet::default(),
             tabs: HashMap::new(),
             layout: Layout::Stacked,
             maximized: None,
@@ -1324,7 +1330,7 @@ impl Station {
                 self.write();
             }
         }
-        if self.dialog == Some(Dialog::Radios) && self.ticks.is_multiple_of(40) {
+        if self.opened() == Some(Dialog::Radios) && self.ticks.is_multiple_of(40) {
             self.look_for_sticks();
         }
         if self.ticks.is_multiple_of(2) {
@@ -1818,7 +1824,7 @@ impl Station {
     }
 
     /// Time between two rows of the waterfall.
-    fn row_time(&self) -> Duration {
+    pub fn row_time(&self) -> Duration {
         match self.option("Speed") {
             "Slow" => ROW_TIME * 2,
             "Fast" => ROW_TIME * 2 / 3,
@@ -2326,7 +2332,12 @@ impl Station {
 
     pub fn start_contact(&mut self) {
         self.show_with_receiver(Screen::Logbook);
-        self.edit("Call");
+        if self.tablet.on {
+            self.write_contact();
+            self.tablet.writing = true;
+        } else {
+            self.edit("Call");
+        }
     }
 
     pub fn select(&mut self, index: usize) {
@@ -2611,6 +2622,8 @@ impl Station {
             Slider::Squelch => self.receiver().map_or(0.0, |r| r.squelch),
             Slider::Gain => self.current().map_or(0.0, |r| r.gain),
             Slider::Position => self.played_part(),
+            Slider::Zoom => self.zoom_part(),
+            Slider::Speed => self.speed_part(),
             _ => self.values.get(&slider).copied().unwrap_or(0.0),
         }
     }
@@ -2621,6 +2634,8 @@ impl Station {
         } else {
             self.selected()
         };
+        // On the iPad the moment goes along with the time until it is moved.
+        self.tablet.ahead |= slider == Slider::PassTime;
         match slider {
             Slider::Width => {
                 if let Some(rx) = self.receivers.get_mut(index) {
@@ -2645,6 +2660,8 @@ impl Station {
                 }
             }
             Slider::Position => self.play_from_part(value),
+            Slider::Zoom => self.zoom_to_part(value),
+            Slider::Speed => self.set_speed_part(value),
             _ => {
                 self.values.insert(slider, value);
             }
@@ -3113,6 +3130,7 @@ impl Station {
             if self.hint.take().is_none()
                 && self.menu.take().is_none()
                 && self.popup.take().is_none()
+                && !self.tablet.close()
                 && !(self.dialog.is_none() && self.clear_box())
             {
                 self.dialog = None;

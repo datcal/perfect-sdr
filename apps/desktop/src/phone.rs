@@ -16,15 +16,16 @@ use gpui::{
 use crate::choice::At;
 use crate::orbit::SATELLITES;
 use crate::station::*;
+use crate::tablet;
 use crate::theme::*;
 use crate::windows::{Inside, Module};
 
-mod globe;
+pub mod globe;
 mod kit;
 mod listen;
-mod log;
+pub mod log;
 mod sky;
-mod tools;
+pub mod tools;
 
 use globe::Globe;
 
@@ -157,11 +158,13 @@ fn parts(screen: Screen) -> &'static [Part] {
 
 /// Whether a window of this size is that of a phone.
 pub fn is_phone(size: Size<Pixels>) -> bool {
-    size.width.min(size.height) < px(WIDEST)
+    // Two apps beside each other on an iPad leave as little room as a phone has.
+    let shared = crate::tablet::fits_ipad() && size.width < px(crate::tablet::NARROWEST);
+    size.width.min(size.height) < px(WIDEST) || shared
 }
 
 /// The key that takes the last digit back.
-const ERASE: char = '\u{232b}';
+pub const ERASE: char = '\u{232b}';
 
 /// The bar at the bottom.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -209,6 +212,7 @@ impl Station {
     pub fn close_over(&mut self) {
         self.phone.sheet = None;
         self.close_keys();
+        self.tablet.leave();
     }
 
     fn open_page(&mut self, page: Page) {
@@ -275,6 +279,9 @@ impl Station {
             self.select(index);
         }
         self.entry.clear();
+        if self.tablet.on {
+            return self.tablet.open(tablet::Sheet::Tune);
+        }
         self.phone.keys = true;
     }
 
@@ -283,7 +290,7 @@ impl Station {
         self.entry.clear();
     }
 
-    fn type_digit(&mut self, key: char) {
+    pub fn type_digit(&mut self, key: char) {
         match key {
             ERASE => {
                 self.entry.pop();
@@ -296,7 +303,7 @@ impl Station {
     }
 
     /// Tunes to what was typed, in this unit.
-    fn tune_typed(&mut self, unit: f64) {
+    pub fn tune_typed(&mut self, unit: f64) {
         if let Ok(number) = self.entry.parse::<f64>() {
             self.close_keys();
             self.jump(number * unit);
@@ -322,6 +329,11 @@ impl Station {
 
     /// Switches that show a part of the window on a larger screen open it here. Returns whether it was one.
     pub fn open_part(&mut self, name: &str) -> bool {
+        if self.tablet.on && name == "Memories" {
+            self.show(Screen::Receive);
+            self.tablet.open(tablet::Sheet::Saved);
+            return true;
+        }
         if !self.phone.on {
             return false;
         }

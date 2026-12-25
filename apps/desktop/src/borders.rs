@@ -9,7 +9,7 @@ use gpui::{
 
 use crate::scope::SPECTRUM;
 use crate::station::*;
-use crate::theme::hue;
+use crate::theme::{hue, tablet};
 use crate::windows::Module;
 
 /// Height of everything above and below the boxes.
@@ -198,24 +198,28 @@ impl Station {
     pub fn border(&self, border: Border, cx: &mut Context<Self>) -> Stateful<gpui::Div> {
         let upright = border.upright();
         let held = self.pulled() == Some(border);
+        let (gap, beside, wide) = match tablet() {
+            true => (10.0, 0.0, 10.0),
+            false => (3.0, 4.0, 7.0),
+        };
         let grip = div()
             .id("grip")
             .absolute()
             .when(upright, |d| {
                 d.top_0()
                     .h_full()
-                    .left(px(-4.0))
-                    .w(px(7.0))
+                    .left(px(-beside))
+                    .w(px(wide))
                     .cursor(CursorStyle::ResizeLeftRight)
             })
             .when(!upright, |d| {
                 d.left_0()
                     .w_full()
-                    .top(px(-4.0))
-                    .h(px(7.0))
+                    .top(px(-beside))
+                    .h(px(wide))
                     .cursor(CursorStyle::ResizeUpDown)
             })
-            .hover(|d| d.bg(rgb(hue().mark)))
+            .when(!tablet(), |d| d.hover(|d| d.bg(rgb(hue().mark))))
             .when(held, |d| d.bg(rgb(hue().accent)))
             .on_mouse_down(
                 MouseButton::Left,
@@ -237,8 +241,8 @@ impl Station {
             .id(SharedString::from(format!("border {border:?}")))
             .relative()
             .flex_none()
-            .when(upright, |d| d.w(px(3.0)))
-            .when(!upright, |d| d.h(px(3.0)))
+            .when(upright, |d| d.w(px(gap)))
+            .when(!upright, |d| d.h(px(gap)))
             .child(grip)
     }
 

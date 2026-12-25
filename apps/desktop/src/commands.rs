@@ -1802,6 +1802,9 @@ impl Station {
                 ("none", None),
             ];
             self.dialog = find("window", &name, all, |w| w.0)?.1;
+            if self.dialog.is_none() {
+                self.tablet.leave();
+            }
             self.menu = None;
             self.popup = None;
             if self.dialog == Some(Dialog::Schedule) {
@@ -1928,7 +1931,7 @@ impl Station {
             "transceiver": self.transceiver_state(),
             "screen": self.screen.label(),
             "tab": self.tab(),
-            "window": self.dialog.map(|d| match d {
+            "window": self.opened().map(|d| match d {
                 Dialog::Radios => "radios",
                 Dialog::Settings => "settings",
                 Dialog::Recordings => "recordings",

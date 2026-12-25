@@ -102,7 +102,7 @@ impl Station {
         if wish != self.output.wish {
             audio.play_on(wish.clone());
         }
-        if self.dialog == Some(Dialog::Settings) && self.ticks.is_multiple_of(80) {
+        if self.opened() == Some(Dialog::Settings) && self.ticks.is_multiple_of(80) {
             audio.look();
         }
         let state = audio.state();
