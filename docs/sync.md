@@ -30,11 +30,17 @@ change the same contact or setting, the later change counts. So keep the clocks 
 
 Each device only adds lines to its own files, as [storage.md](storage.md) describes. Sync copies the lines that are missing
 on either side and never removes one. A new contact is sent within seconds. News from other devices is looked for every
-15 seconds in a folder and every 60 seconds on a server or in Google Drive. After errors the breaks grow to 15 minutes.
+15 seconds in a folder and every 60 seconds on a server or in Google Drive. After errors the breaks grow, for a folder to one
+minute and otherwise to 15 minutes.
 
 In a folder there is also `files.txt` with the names of all files. An iPad shows the folders of some network drives as empty,
 but opens every file whose name it knows. It finds the data of the other devices as soon as one of them has written this list,
 which version 0.12.0 and older do not do. If it knows one file of a device, it also looks for the others of that device.
+
+An iPad or iPhone also goes on with the old content of a file on such a drive that another device has changed. It then makes
+the folder `copies`. While that folder is there, every computer with a version from after 0.16.1 keeps the latest state of
+each file in it a second time, under a name that contains the length, and the iPad reads that one. So at least one computer
+with such a version has to sync with the folder. If you no longer use an iPad or iPhone, you can delete `copies`.
 
 A network folder that you open in the file manager of KDE gets a new path after every sign-in. The app asks KDE for it again,
 so it does not have to be chosen again.

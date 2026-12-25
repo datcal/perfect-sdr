@@ -3,15 +3,21 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::time::UNIX_EPOCH;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use perfect_sdr_logbook::write_safely;
 
-use crate::{Remote, is_device_file, looks};
+use crate::{Look, Remote, is_device_file, looks};
 
 /// The names of all files, one in a line. An iPad shows the folders of some network drives as empty, and yet opens every
 /// file there whose name it knows.
 const NAMES: &str = "files.txt";
+/// An iPad makes this folder if it needs it. Then every file is also here, once for each length that it had last. iPadOS
+/// goes on with the old content of a file that another device changed, but it knows the length, and it reads files right
+/// that it has never opened.
+const COPIES: &str = "copies";
+/// Copies of each file.
+const KEPT: usize = 2;
 
 /// A folder that another program copies to the other devices: iCloud Drive, Google Drive, Dropbox, OneDrive, Syncthing,
 /// or one on a server that is mounted.
@@ -24,8 +30,13 @@ pub struct Folder {
     told: BTreeSet<String>,
     /// Whether the system did not list a file that is there.
     pub(crate) blind: bool,
+    /// The copies that this device has written: an iPad cannot list them to clean up.
+    copied: BTreeMap<String, Vec<PathBuf>>,
     #[cfg(test)]
     pub(crate) lists_nothing: bool,
+    /// What was read first, if this device goes on with the old content.
+    #[cfg(test)]
+    pub(crate) old: Option<std::cell::RefCell<BTreeMap<PathBuf, Vec<u8>>>>,
 }
 
 impl Folder {
@@ -37,14 +48,17 @@ impl Folder {
             known: BTreeSet::new(),
             told: BTreeSet::new(),
             blind: false,
+            copied: BTreeMap::new(),
             #[cfg(test)]
             lists_nothing: false,
+            #[cfg(test)]
+            old: None,
         }
     }
 
     /// The names in the list. They come from outside, and a network drive can show a file half written.
     fn listed_names(&self) -> BTreeSet<String> {
-        let text = read_whole(&self.folder.join(NAMES)).unwrap_or_default();
+        let text = self.whole(NAMES).unwrap_or_default();
         let text = String::from_utf8_lossy(&text);
         let fits = |name: &&str| {
             name.split_once('/').is_some_and(|(folder, file)| {
@@ -63,7 +77,108 @@ impl Folder {
         if !self.known.is_subset(&before) {
             let all: Vec<&str> = self.told.iter().map(String::as_str).collect();
             // Without this file everything works as well, except on the devices that need it.
-            let _ = write_safely(&self.folder.join(NAMES), (all.join("\n") + "\n").as_bytes());
+            let _ = self.save(NAMES, (all.join("\n") + "\n").as_bytes());
+        }
+    }
+
+    /// Whether the system can show the old content of a file that another device changed.
+    fn goes_on_with_old(&self) -> bool {
+        #[cfg(test)]
+        if self.old.is_some() {
+            return true;
+        }
+        cfg!(target_os = "ios")
+    }
+
+    fn open(&self, path: &Path) -> std::io::Result<Vec<u8>> {
+        let content = std::fs::read(path)?;
+        #[cfg(test)]
+        if let Some(old) = &self.old {
+            let mut old = old.borrow_mut();
+            return Ok(old.entry(path.into()).or_insert(content).clone());
+        }
+        Ok(content)
+    }
+
+    /// Reads a file to its end. Nothing may be written to a file of another device for that, not even its length: it would
+    /// cut a file that has just grown.
+    fn whole(&self, name: &str) -> std::io::Result<Vec<u8>> {
+        let path = reachable(self.folder.join(name));
+        let content = self.open(&path)?;
+        let length = std::fs::metadata(&path)?.len();
+        if !self.goes_on_with_old() || is_whole(&content, length) {
+            return Ok(content);
+        }
+        let copy = self.copy_of(name, length);
+        // This asks the computers for copies. If it is refused, the message below stays.
+        let _ = std::fs::create_dir_all(self.folder.join(COPIES));
+        look_again(&copy);
+        match self.open(&copy) {
+            Ok(content) if is_whole(&content, length) => Ok(content),
+            _ => Err(std::io::Error::other(
+                "there is more in it than can be read here. It comes when a computer with the newest Perfect SDR syncs with this folder",
+            )),
+        }
+    }
+
+    fn copy_of(&self, name: &str, length: u64) -> PathBuf {
+        let name = format!("{}-{length}", name.replace('/', "-"));
+        self.folder.join(COPIES).join(name)
+    }
+
+    fn save(&mut self, name: &str, content: &[u8]) -> std::io::Result<()> {
+        if self.folder.join(COPIES).is_dir() {
+            // First the copy: whoever sees the new length finds it.
+            let copy = self.copy_of(name, content.len() as u64);
+            write_safely(&copy, content)?;
+            let copied = self.copied.entry(name.into()).or_default();
+            copied.retain(|c| *c != copy);
+            copied.push(copy);
+            if copied.len() > KEPT {
+                let _ = std::fs::remove_file(copied.remove(0));
+            }
+        }
+        write_safely(&self.folder.join(name), content)
+    }
+
+    /// Makes the copies that are missing, also of files from devices with an older version, and removes the old ones.
+    /// What fails here is done in the next round.
+    fn keep_copies(&self, files: &BTreeMap<String, Look>) {
+        let Ok(entries) = std::fs::read_dir(self.folder.join(COPIES)) else {
+            return;
+        };
+        let there: Vec<(String, Option<SystemTime>)> = entries
+            .flatten()
+            .map(|e| {
+                let time = e.metadata().and_then(|d| d.modified()).ok();
+                (e.file_name().to_string_lossy().into_owned(), time)
+            })
+            .collect();
+        let names = std::fs::metadata(self.folder.join(NAMES)).map(|d| d.len());
+        let all = files.iter().map(|(name, look)| (name.as_str(), look.0));
+        for (name, length) in all.chain(names.ok().map(|length| (NAMES, length))) {
+            let copy = self.copy_of(name, length);
+            if !copy.exists()
+                && let Ok(content) = self.open(&self.folder.join(name))
+                && is_whole(&content, length)
+            {
+                let _ = write_safely(&copy, &content);
+            }
+            let start = name.replace('/', "-") + "-";
+            let mut old: Vec<_> = there
+                .iter()
+                .filter(|(file, _)| {
+                    file.strip_prefix(&start)
+                        .is_some_and(|l| l.bytes().all(|b| b.is_ascii_digit()))
+                })
+                .map(|(file, time)| (time, self.folder.join(COPIES).join(file)))
+                .filter(|(_, path)| *path != copy)
+                .collect();
+            old.sort();
+            // The one before may be read right now.
+            for (_, path) in old.iter().rev().skip(KEPT - 1) {
+                let _ = std::fs::remove_file(path);
+            }
         }
     }
 }
@@ -103,6 +218,9 @@ impl Remote for Folder {
             time.map_or(0, |t| t.as_nanos())
         };
         let mut files = looks(&self.folder, folders)?;
+        if !self.goes_on_with_old() {
+            self.keep_copies(&files);
+        }
         #[cfg(test)]
         if self.lists_nothing {
             files.clear();
@@ -146,7 +264,8 @@ impl Remote for Folder {
 
     fn read(&mut self, name: &str) -> Result<Vec<u8>, String> {
         let path = self.folder.join(name);
-        read_whole(&path).map_err(|e| format!("{}: {e}", path.display()))
+        self.whole(name)
+            .map_err(|e| format!("{}: {e}", path.display()))
     }
 
     fn write(&mut self, name: &str, content: &[u8]) -> Result<(), String> {
@@ -154,7 +273,8 @@ impl Remote for Folder {
         let there = reachable(path.clone()).exists();
         // A file that was not listed may have more in it than this device knows. The next round reads it first.
         if self.known.contains(name) || !there {
-            write_safely(&path, content).map_err(|e| format!("{}: {e}", path.display()))?;
+            self.save(name, content)
+                .map_err(|e| format!("{}: {e}", path.display()))?;
         }
         self.known.insert(name.into());
         self.tell_names();
@@ -182,40 +302,9 @@ impl Remote for Folder {
     }
 }
 
-/// Reads a file to its end. If another device changed a file on a network drive, iPadOS goes on with what it knows of the
-/// old one: it ends too early, or the new part is zeros. Under a name that it has not seen yet it reads the new one.
-/// Nothing may be written for that, not even the length: it would cut a file that has just grown.
-fn read_whole(path: &Path) -> std::io::Result<Vec<u8>> {
-    if !cfg!(target_os = "ios") {
-        return std::fs::read(path);
-    }
-    until_whole(|again| {
-        let path = if again {
-            respelled(path)
-        } else {
-            reachable(path.into())
-        };
-        let content = std::fs::read(&path)?;
-        Ok((content, std::fs::metadata(&path)?.len()))
-    })
-}
-
-/// Reads until everything is there. `read` gets whether this is another try, and returns the content and the length that
-/// the file should have.
-pub(crate) fn until_whole(
-    mut read: impl FnMut(bool) -> std::io::Result<(Vec<u8>, u64)>,
-) -> std::io::Result<Vec<u8>> {
-    for turn in 0..8 {
-        if turn > 1 {
-            std::thread::sleep(std::time::Duration::from_millis(250));
-        }
-        let (content, length) = read(turn > 0)?;
-        // What has not arrived yet reads as zeros, which these files never contain.
-        if content.len() as u64 >= length && !content.contains(&0) {
-            return Ok(content);
-        }
-    }
-    Err(std::io::Error::other("only a part of the file can be read"))
+/// What has not arrived yet reads as zeros, which these files never contain.
+fn is_whole(content: &[u8], length: u64) -> bool {
+    content.len() as u64 >= length && !content.contains(&0)
 }
 
 /// If an iPad opens a file on a network drive in the moment in which another device replaces it, the name leads to the

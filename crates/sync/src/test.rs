@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 use perfect_sdr_logbook::{Fields, Store, new_id};
 use serde_json::{Value, json};
 
-use super::folder::{spelled, until_whole};
+use super::folder::spelled;
 use super::*;
 
 const FOLDERS: &[&str] = &["logbook", "settings"];
@@ -196,23 +196,45 @@ fn a_device_that_lists_nothing_leaves_the_files_of_others() {
     assert!(theirs.exists());
 }
 
-/// What an iPad reads after another device has made a file on a network drive longer.
 #[test]
-fn a_file_that_grew_is_read_to_its_end() {
-    let (old, new) = (b"{1}\n".to_vec(), b"{1}\n{2}\n".to_vec());
-    let zeros = b"{1}\n\0\0\0\0".to_vec();
-    let mut reads = [old.clone(), zeros.clone(), new.clone()].into_iter();
-    let mut tries = Vec::new();
-    let content = until_whole(|again| {
-        tries.push(again);
-        Ok((reads.next().unwrap(), 8))
-    });
-    assert_eq!(content.unwrap(), new);
-    // Only the first look is under the usual name.
-    assert_eq!(tries, [false, true, true]);
-    // It never takes a part for the whole, because it would not look again.
-    assert!(until_whole(|_| Ok((old.clone(), 8))).is_err());
-    assert!(until_whole(|_| Ok((zeros.clone(), 8))).is_err());
+fn an_ipad_that_goes_on_with_old_content_gets_the_new_one() {
+    let shared = Device::new("shared");
+    std::fs::create_dir_all(&shared.root).unwrap();
+    let (mut ipad, mut mac) = (Folder::new(&shared.root), Folder::new(&shared.root));
+    ipad.lists_nothing = true;
+    ipad.old = Some(Default::default());
+    let (mut a, mut b) = (Device::new("aaa-1"), Device::new("bbb-2"));
+    a.put("1", "DL0ABC");
+    b.put("2", "TA0XYZ");
+    b.round(&mut mac);
+    let copies = shared.root.join("Perfect SDR/copies");
+    assert!(!copies.exists(), "nobody needs them yet");
+    a.round(&mut ipad);
+    a.round(&mut ipad);
+    assert_eq!(a.calls(), ["DL0ABC", "TA0XYZ"]);
+    // A version without copies wrote this. The device says what is missing, and its own file is sent all the same.
+    let theirs = shared.root.join("Perfect SDR/logbook/bbb-2.jsonl");
+    b.put("3", "THREE");
+    std::fs::copy(b.own(), &theirs).unwrap();
+    a.put("4", "FOUR");
+    assert!(a.copier.round(&mut ipad, FOLDERS).is_err());
+    b.round(&mut mac);
+    assert_eq!(b.calls(), ["DL0ABC", "FOUR", "TA0XYZ", "THREE"]);
+    a.round(&mut ipad);
+    assert_eq!(a.calls(), ["DL0ABC", "FOUR", "TA0XYZ", "THREE"]);
+    // From now on it comes at once, and the old copies go.
+    for n in 5..15 {
+        b.put(&n.to_string(), "MORE");
+        b.round(&mut mac);
+        a.round(&mut ipad);
+        assert_eq!(a.calls().len(), n);
+    }
+    assert_eq!(
+        std::fs::read(&theirs).unwrap(),
+        std::fs::read(b.own()).unwrap()
+    );
+    b.round(&mut mac);
+    assert!(std::fs::read_dir(copies).unwrap().count() <= 6);
 }
 
 #[test]
