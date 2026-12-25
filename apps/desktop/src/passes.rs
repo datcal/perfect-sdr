@@ -219,7 +219,7 @@ impl Station {
             return Err("the frequency is locked".into());
         }
         let followed = self.tracked;
-        self.track(satellite);
+        self.follow(satellite);
         self.tune_to_satellite();
         if !there(self) {
             self.tracked = followed;
@@ -258,7 +258,7 @@ impl Station {
         self.label_recordings(job.device, "");
         let same = self.tracked == job.satellite;
         if same {
-            self.track(job.followed);
+            self.follow(job.followed);
         }
         let satellite = &SATELLITES[job.satellite];
         let receiver = self.receivers.iter().find(|r| r.id == job.receiver);

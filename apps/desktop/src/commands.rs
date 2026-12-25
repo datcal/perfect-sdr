@@ -474,7 +474,7 @@ const TOOLS: &[Tool] = &[
                 "go",
                 "string",
                 "Tunes to a part of QO-100 and shows its transponder: CW, Digital, Digital wide, SSB low, SSB high or Mixed. \
-                 Whole only shows it",
+                 Whole only shows it. Back puts the radio back to how it was before",
             ),
             (
                 "send_as",
@@ -1179,12 +1179,17 @@ impl Station {
                 }
                 if let Some(name) = given.text("go")? {
                     let goals = Self::qo100_goals().into_iter().map(|(n, p)| (n, Some(p)));
-                    let goals = goals.chain([("Whole", None)]);
-                    let goal = find("part", &name, goals, |g| g.0)?.1;
+                    let goals = goals.chain([("Whole", None), ("Back", None)]);
+                    let (name, goal) = find("part", &name, goals, |g| g.0)?;
                     self.on_qo100()?;
                     self.show(Screen::Satellites);
                     match goal {
                         Some(part) => self.go_to_segment(part),
+                        None if name == "Back" => {
+                            self.way_back()
+                                .ok_or("The receiver did not come here from another frequency")?;
+                            self.leave_qo100();
+                        }
                         None => self.show_transponder(),
                     }
                 }
@@ -1661,6 +1666,17 @@ impl Station {
             }
             Some(_) => return Err("action must be add, close or set".into()),
         }
+        // First, because leaving QO-100 brings back the mode from before.
+        if let Some(frequency) = frequency {
+            self.tune(frequency);
+            if self
+                .receiver()
+                .is_some_and(|r| r.frequency != frequency.round())
+            {
+                let reason = self.notice.as_ref().map(|n| n.0.clone());
+                return Err(reason.unwrap_or("The frequency was not set".into()));
+            }
+        }
         if let Some(mode) = mode {
             self.set_mode(mode);
         }
@@ -1676,16 +1692,6 @@ impl Station {
         }
         if let Some(output) = output {
             self.set_output(self.selected(), output);
-        }
-        if let Some(frequency) = frequency {
-            self.tune(frequency);
-            if self
-                .receiver()
-                .is_some_and(|r| r.frequency != frequency.round())
-            {
-                let reason = self.notice.as_ref().map(|n| n.0.clone());
-                return Err(reason.unwrap_or("The frequency was not set".into()));
-            }
         }
         self.sync();
         Ok(())

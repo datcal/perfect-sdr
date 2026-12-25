@@ -423,6 +423,8 @@ pub struct Receiver {
     pub waiting: bool,
     /// Highest recent length of the level bar, 0 to 1.
     pub peak: f32,
+    /// How everything was before it went to QO-100.
+    pub before: Option<qo100::Before>,
 }
 
 impl Receiver {
@@ -442,6 +444,7 @@ impl Receiver {
             muted: false,
             waiting: false,
             peak: 0.0,
+            before: None,
         }
     }
 
@@ -1813,6 +1816,7 @@ impl Station {
                     output: k.output,
                     muted: k.muted,
                     waiting: k.waiting,
+                    before: k.marks.iter().find_map(|m| qo100::Before::parse(m)),
                     ..Receiver::new(k.radio, k.frequency, mode, k.volume)
                 }
             })
@@ -1872,9 +1876,10 @@ impl Station {
                 radio.width = rx.width;
                 radio.mode = rx.mode.demodulation();
             }
+            let span = self.span_to_keep(device);
             if let Some(connected) = self.radios.iter().find(|r| r.device == device) {
                 let radio = &mut self.config.radios[device];
-                (radio.gain, radio.span) = (connected.gain, connected.span);
+                (radio.gain, radio.span) = (connected.gain, span.unwrap_or(connected.span));
             }
         }
     }
@@ -2103,8 +2108,13 @@ impl Station {
             slot,
             source,
             center: frequency,
-            span: match self.config.radios.get(device).map(|r| r.span) {
-                Some(kept) if kept > 0.0 => kept.clamp(SPANS[0], SPANS[SPANS.len() - 1]),
+            span: match self
+                .config
+                .radios
+                .get(device)
+                .map(|r| qo100::kept_span(r.span))
+            {
+                Some(Some(kept)) => kept.clamp(SPANS[0], SPANS[SPANS.len() - 1]),
                 _ => DEVICES[device].span,
             },
             around: Cell::new(frequency),
@@ -2285,6 +2295,7 @@ impl Station {
     pub fn close_receiver(&mut self, index: usize) {
         self.note_radios();
         self.leave_receiver(index);
+        self.end_visit(index);
         self.receivers.remove(index);
         self.sync();
     }
@@ -2317,6 +2328,7 @@ impl Station {
         }
         let frequency = frequency.round();
         let index = self.selected();
+        self.leave_transponder(index, frequency);
         self.receivers[index].frequency = frequency;
         if self.is_in_band(device, frequency, self.receivers[index].mode) {
             self.play_selected();

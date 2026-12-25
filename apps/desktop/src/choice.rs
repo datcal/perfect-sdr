@@ -189,7 +189,11 @@ impl Station {
             .any(|r| r.device == rx.device && r.id != rx.id);
         let plays = several && self.is_audible(rx);
         let screens = Screen::ALL.into_iter().filter(chosen).map(mark);
-        screens.chain(plays.then(|| PLAYS.into())).collect()
+        let before = rx.before.map(|b| b.mark());
+        screens
+            .chain(plays.then(|| PLAYS.into()))
+            .chain(before)
+            .collect()
     }
 
     /// Restores the choices. These were the first of the receivers that are open now.

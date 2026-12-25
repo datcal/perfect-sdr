@@ -68,6 +68,12 @@ pub fn lnb(text: &str) -> Option<f64> {
     (4_500.0..=10_488.0).contains(&mhz).then_some(mhz * 1e6)
 }
 
+/// On the button that leads back.
+pub fn back_words(before: &Before) -> String {
+    let (mhz, mode) = (before.frequency / 1e6, before.mode.label());
+    format!("Back to {mhz:.3} MHz {mode}")
+}
+
 /// What a part of the transponder is for.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Use {
@@ -219,6 +225,63 @@ pub fn dish(place: &Location) -> Dish {
         skew: (left / upwards).atan().to_degrees(),
         distance,
     }
+}
+
+/// What going to QO-100 changes, as it was before. It stays with the receiver until that leaves the transponder.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Before {
+    pub frequency: f64,
+    pub mode: Mode,
+    /// In kHz.
+    pub width: f64,
+    /// Width of the part of the band that was shown, in Hz.
+    pub span: f64,
+    /// The satellite that was followed, by its position in [`SATELLITES`].
+    pub satellite: usize,
+}
+
+/// In the settings file, behind the receiver.
+const BEFORE: &str = "before:";
+
+impl Before {
+    /// One word for the settings file.
+    pub fn mark(&self) -> String {
+        format!(
+            "{BEFORE}{}:{}:{}:{}:{}",
+            self.frequency,
+            self.mode.label(),
+            self.width,
+            self.span,
+            SATELLITES[self.satellite].number
+        )
+    }
+
+    /// Reads that word. What makes no sense is left out.
+    pub fn parse(mark: &str) -> Option<Self> {
+        let words: Vec<&str> = mark.strip_prefix(BEFORE)?.split(':').collect();
+        let [frequency, mode, width, span, satellite] = words[..] else {
+            return None;
+        };
+        let number = |text: &str, least: f64, most: f64| {
+            let n = text.parse::<f64>().ok()?;
+            (least..=most).contains(&n).then_some(n)
+        };
+        let mode = Mode::ALL.into_iter().find(|m| m.label() == mode)?;
+        Some(Self {
+            frequency: number(frequency, 100e3, 6e9)?,
+            mode,
+            width: number(width, 0.2, mode.widest())?,
+            span: number(span, SPANS[0], 100e6)?,
+            satellite: SATELLITES
+                .iter()
+                .position(|s| s.number.to_string() == satellite)?,
+        })
+    }
+}
+
+/// The width of the picture to start with. Up to version 0.16.0 that of QO-100 stayed when the radio had left it.
+pub fn kept_span(span: f64) -> Option<f64> {
+    (span > 0.0 && span != WHOLE).then_some(span)
 }
 
 pub struct Transponder {
@@ -461,10 +524,119 @@ impl Station {
             _ => (part.from, Kind::Voice),
         };
         let hz = self.at_radio(hz);
+        let came = self
+            .receiver()
+            .is_some_and(|r| !self.is_near_transponder(r.frequency));
+        let new = self.remember_before(self.tracked);
         self.jump(hz);
         if self.receiver().is_some_and(|r| r.frequency == hz) {
             self.set_kind(kind);
             self.show_transponder();
+            if let Some(back) = self.way_back().filter(|_| came) {
+                let words = format!("{} is in the group Go to", back_words(&back));
+                self.notice = Some((words, self.ticks));
+            }
+        } else if let Some(rx) = self.receiver_mut().filter(|_| new) {
+            // It could not be tuned, so nothing has changed.
+            rx.before = None;
+        }
+    }
+
+    /// Notes how the selected receiver and its radio are, unless that was done before. Returns whether it is new.
+    fn remember_before(&mut self, satellite: usize) -> bool {
+        let Some(rx) = self.receiver().filter(|r| r.before.is_none()) else {
+            return false;
+        };
+        let (frequency, mode, width) = (rx.frequency, rx.mode, rx.width);
+        let span = self.span_to_keep(rx.device);
+        let Some(span) = span else {
+            return false;
+        };
+        if let Some(rx) = self.receiver_mut() {
+            rx.before = Some(Before {
+                frequency,
+                mode,
+                width,
+                span,
+                satellite,
+            });
+        }
+        true
+    }
+
+    /// How much of the band this radio shows, or did before it went to QO-100.
+    pub fn span_to_keep(&self, device: usize) -> Option<f64> {
+        let mut on = self.receivers.iter().filter(|r| r.device == device);
+        let before = on.find_map(|r| r.before).map(|b| b.span);
+        let radio = self.radio(device)?;
+        // A radio that fell back to a narrower band because of a slow connection may have all of it the next time.
+        let whole = radio.span >= radio.rate();
+        let shown = if whole {
+            SPANS[SPANS.len() - 1]
+        } else {
+            radio.span
+        };
+        Some(before.unwrap_or(shown))
+    }
+
+    fn is_near_transponder(&self, hz: f64) -> bool {
+        self.is_on_qo100() && (hz + self.converter() - BEACON).abs() <= WHOLE
+    }
+
+    /// Forgets what was before QO-100, and shows as much of the band as then once no other receiver is there.
+    pub fn end_visit(&mut self, index: usize) -> Option<Before> {
+        let device = self.receivers.get(index)?.device;
+        let before = self.receivers[index].before.take()?;
+        let mut on = self.receivers.iter().filter(|r| r.device == device);
+        if on.all(|r| r.before.is_none())
+            && let Some(radio) = self.radio_mut(device)
+        {
+            radio.span = before.span.min(radio.rate());
+            radio.fit();
+        }
+        Some(before)
+    }
+
+    /// Before a receiver is tuned: if that leads away from the transponder, mode, filter and picture are as they were.
+    pub fn leave_transponder(&mut self, index: usize, to: f64) {
+        let Some(rx) = self.receivers.get(index) else {
+            return;
+        };
+        if rx.before.is_none() || self.is_near_transponder(to) {
+            return;
+        }
+        // Somewhere else, or if it is none of the transponder, the mode was chosen by hand.
+        let was_there =
+            self.is_near_transponder(rx.frequency) && matches!(rx.mode, Mode::Usb | Mode::Cw);
+        if let Some(before) = self.end_visit(index)
+            && was_there
+            && !self.is_near_transponder(before.frequency)
+        {
+            let rx = &mut self.receivers[index];
+            (rx.mode, rx.width) = (before.mode, before.width);
+        }
+    }
+
+    /// Where the selected receiver was before it went to QO-100.
+    pub fn way_back(&self) -> Option<Before> {
+        let rx = self.receiver()?;
+        rx.before.filter(|b| {
+            self.is_near_transponder(rx.frequency) && !self.is_near_transponder(b.frequency)
+        })
+    }
+
+    /// Puts the radio back to how it was before it went to QO-100.
+    pub fn leave_qo100(&mut self) {
+        let Some(before) = self.way_back() else {
+            return;
+        };
+        self.tune(before.frequency);
+        if self
+            .receiver()
+            .is_some_and(|r| r.frequency == before.frequency)
+        {
+            self.follow(before.satellite);
+            self.unsaved = true;
         }
     }
 
@@ -486,14 +658,20 @@ impl Station {
 
     /// Follows QO-100, with the selected receiver on its transponder.
     pub fn open_qo100(&mut self) {
+        let followed = self.tracked;
         if let Some(it) = (0..SATELLITES.len()).find(|i| is_it(*i)) {
-            self.track(it);
+            self.follow(it);
         }
+        let new = self.qo100_downlink().is_none() && self.remember_before(followed);
         match self.qo100_downlink() {
             Some(_) => self.show_transponder(),
             None => {
                 let voice = plan().iter().find(|p| p.usage == Use::Voice);
                 voice.into_iter().for_each(|p| self.go_to_segment(p));
+                if new && self.qo100_downlink().is_none() {
+                    let index = self.selected();
+                    self.end_visit(index);
+                }
             }
         }
     }
@@ -504,10 +682,14 @@ impl Station {
         };
         let middle = BEACON - self.converter();
         let middle = middle + self.drift_at(device, middle);
-        let Some(radio) = self.radio_mut(device) else {
+        let Some(radio) = self.radio(device) else {
             return;
         };
         let span = WHOLE.min(radio.rate());
+        self.remember_before(self.tracked);
+        let Some(radio) = self.radio_mut(device) else {
+            return;
+        };
         if radio.span != span || (radio.center - middle).abs() > 5e3 {
             radio.span = span;
             self.show_center(device, middle, 1e3);
@@ -769,6 +951,7 @@ impl Station {
         };
         json!({
             "beacon": state,
+            "back_to_hz": self.way_back().map(|b| b.frequency),
             "corrects_drift": self.is_on(LOCK),
             "drift_hz": self.drift(&report).map(f64::round),
             "beacon_above_noise_db": report.beacon_db.map(f32::round),
@@ -845,6 +1028,41 @@ mod tests {
         near(dish(-52.5, 13.0).skew, -north.skew, 0.01);
         near(dish(-52.5, 13.0).azimuth, 180.0 - north.azimuth, 0.01);
         assert!(dish(40.0, -100.0).elevation < 0.0);
+    }
+
+    #[test]
+    fn keeps_what_was_before() {
+        let before = Before {
+            frequency: 99.7e6,
+            mode: Mode::Wfm,
+            width: 180.0,
+            span: 2.4e6,
+            satellite: 0,
+        };
+        assert_eq!(Before::parse(&before.mark()), Some(before));
+        // It is one word behind a receiver in the settings file.
+        assert!(!before.mark().contains(char::is_whitespace));
+        assert_eq!(back_words(&before), "Back to 99.700 MHz WFM");
+        for wrong in [
+            "",
+            "heard",
+            "before:",
+            "before:99700000:WFM:180:2400000",
+            "before:99700000:XYZ:180:2400000:25544",
+            "before:NaN:WFM:180:2400000:25544",
+            "before:99700000:WFM:9999:2400000:25544",
+            "before:99700000:WFM:180:0:25544",
+            "before:99700000:WFM:180:2400000:1",
+        ] {
+            assert_eq!(Before::parse(wrong), None, "{wrong}");
+        }
+    }
+
+    #[test]
+    fn does_not_start_with_the_picture_of_the_transponder() {
+        assert_eq!(kept_span(WHOLE), None);
+        assert_eq!(kept_span(0.0), None);
+        assert!(SPANS.iter().all(|s| kept_span(*s) == Some(*s)));
     }
 
     #[test]

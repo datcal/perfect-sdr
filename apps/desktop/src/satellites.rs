@@ -82,7 +82,15 @@ fn right_text(text: impl Into<gpui::SharedString>) -> Div {
 }
 
 impl Station {
+    /// Follows another satellite because somebody chose it. A radio that went to QO-100 goes back.
     pub fn track(&mut self, satellite: usize) {
+        if !crate::qo100::is_it(satellite) {
+            self.at(crate::choice::At::On(Screen::Satellites), Self::leave_qo100);
+        }
+        self.follow(satellite);
+    }
+
+    pub fn follow(&mut self, satellite: usize) {
         self.tracked = satellite;
         self.was_up = self.sky.is_up(satellite, now());
         if let Outlook::Pass(next) = self.sky.outlook(satellite, now()) {

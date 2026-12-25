@@ -130,7 +130,21 @@ impl Station {
                 move |s| s.go_to_segment(part),
             ))
         });
-        std::iter::once(whole).chain(goals).collect()
+        let goals: Vec<_> = goals.collect();
+        let back = self.way_back().map(|before| {
+            let words = qo100::back_words(&before);
+            button("back", words, true).on_click(self.does(
+                cx,
+                "Go back from QO-100",
+                "Go to",
+                Do,
+                Self::leave_qo100,
+            ))
+        });
+        back.into_iter()
+            .chain(std::iter::once(whole))
+            .chain(goals)
+            .collect()
     }
 
     /// The frequency to tune to at a position in the close-up.
@@ -553,6 +567,10 @@ impl Station {
                         ),
                 )
                 .child(row().id("kinds").gap(px(5.0)).children(kinds))
+                .children(self.way_back().map(|before| {
+                    button("back", qo100::back_words(&before), false)
+                        .on_click(Self::act(cx, Self::leave_qo100))
+                }))
                 .child(self.slider_row("Volume", Slider::Volume, format!("{:.0}%", rx.volume), cx)),
         )
     }

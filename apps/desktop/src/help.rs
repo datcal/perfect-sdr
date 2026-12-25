@@ -930,7 +930,7 @@ const TEXTS: &[(&str, &str)] = &[
     ),
     (
         "Go to",
-        "Tunes to a part of the band plan with the mode that belongs there, and shows the whole transponder.",
+        "Tunes to a part of the band plan with the mode that belongs there, and shows the whole transponder. Back puts frequency, mode, filter and picture back to how they were before.",
     ),
     (
         "Beacon level",
