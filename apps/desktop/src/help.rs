@@ -462,7 +462,7 @@ const TEXTS: &[(&str, &str)] = &[
     ),
     (
         "Orbit data",
-        "How often the orbits are loaded from the internet (celestrak.org). They are kept for the time without a connection, but data older than two weeks makes pass times wrong.",
+        "How often the orbits are loaded from the internet (celestrak.org, or db.satnogs.org when that does not answer). They are kept for the time without a connection, but data older than two weeks makes pass times wrong.",
     ),
     (
         "Lowest pass",

@@ -156,7 +156,8 @@ Tick a pass in the list and it is recorded by itself, from rise to set; **Every 
 The receiver of the Satellites screen is tuned to the satellite and goes back afterwards. **Record as** chooses sound, spectrum or
 both. The app and your desktop remind you before the satellite you follow rises, and before a pass that will be recorded.
 
-The orbits come from [CelesTrak](https://celestrak.org), once a day while the app runs, or as chosen in Settings, Satellites. They are
+The orbits come from [CelesTrak](https://celestrak.org), once a day while the app runs, or as chosen in Settings, Satellites. When
+it does not answer, they come from [SatNOGS DB](https://db.satnogs.org) (CC BY-SA 4.0). They are
 kept in the settings folder, so everything also works without internet, for about two weeks well. Your location is not sent.
 
 ### QO-100

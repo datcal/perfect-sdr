@@ -4,11 +4,13 @@
 //!
 //! They come from CelesTrak, whose rules (https://celestrak.org/usage-policy.php) this follows: only what is needed, as
 //! CSV, not again within two hours, and no more requests after an error. Nothing about the user is sent.
+//!
+//! CelesTrak does not answer every connection. Then they come from the database of SatNOGS (https://db.satnogs.org), as TLE.
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
-use std::time::{Duration, UNIX_EPOCH};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use perfect_sdr_orbit::Orbit;
 use ureq::tls::{RootCerts, TlsConfig};
@@ -19,6 +21,11 @@ use crate::config;
 pub const REFUSED: &str =
     "CelesTrak refuses downloads for two hours, because there were too many from this connection";
 const SOURCE: &str = "https://celestrak.org/NORAD/elements/gp.php";
+const SECOND: &str = "https://db.satnogs.org/api/tle/";
+/// How long CelesTrak is left alone after an error.
+const PAUSE: Duration = Duration::from_secs(2 * 60 * 60);
+/// When CelesTrak failed last.
+static FAILED: Mutex<Option<Instant>> = Mutex::new(None);
 
 fn folder() -> Option<PathBuf> {
     Some(config::folder()?.join("orbits"))
@@ -37,10 +44,25 @@ fn read(folder: &Path, number: u64) -> Option<(Orbit, f64)> {
     Some((orbit, time.as_secs_f64()))
 }
 
+/// Finds a satellite in a table of CelesTrak or in the three lines of a TLE.
 fn pick(text: &str, number: u64) -> Option<Orbit> {
-    Orbit::from_csv(text)
-        .into_iter()
+    let lines: Vec<&str> = text.lines().collect();
+    let tle = match lines[..] {
+        [name, first, second] if first.starts_with("1 ") => Orbit::from_tle(name, first, second),
+        _ => None,
+    };
+    tle.into_iter()
+        .chain(Orbit::from_csv(text))
         .find(|o| o.number == number)
+}
+
+/// The lines of a TLE in an answer of SatNOGS, which is empty for a satellite it does not know.
+fn lines(answer: &str) -> Option<String> {
+    let all: serde_json::Value = serde_json::from_str(answer).ok()?;
+    let line = |name: &str| all.get(0)?.get(name)?.as_str();
+    let name = line("tle0")?;
+    let name = name.strip_prefix("0 ").unwrap_or(name);
+    Some(format!("{name}\n{}\n{}", line("tle1")?, line("tle2")?))
 }
 
 /// Orbits being loaded in a thread of their own.
@@ -52,7 +74,7 @@ impl Download {
         std::thread::spawn(move || {
             let done = folder()
                 .ok_or_else(|| "there is no home folder".to_string())
-                .and_then(|folder| load(SOURCE, &folder, &numbers));
+                .and_then(|folder| load([SOURCE, SECOND], &folder, &numbers, &FAILED));
             // Nobody waits for it any more if the app was closed.
             let _ = sender.send(done);
         });
@@ -95,24 +117,61 @@ pub fn keep(folder: &Path, name: &str, text: &str) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
-/// Loads one satellite after the other and keeps those that arrived, also if a later one fails.
-fn load(source: &str, folder: &Path, numbers: &[u64]) -> Result<(), String> {
+/// What a source has about a satellite; nothing if it does not know it.
+fn ask(agent: &ureq::Agent, url: &str) -> Result<String, String> {
+    match agent
+        .get(url)
+        .config()
+        .timeout_connect(Some(Duration::from_secs(6)))
+        .build()
+        .call()
+    {
+        Ok(mut answer) => answer
+            .body_mut()
+            .read_to_string()
+            .map_err(|e| e.to_string()),
+        // This satellite is not in the catalog any more; the others may be.
+        Err(ureq::Error::StatusCode(404)) => Ok(String::new()),
+        Err(ureq::Error::StatusCode(403)) => Err(REFUSED.into()),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+/// Loads one satellite after the other and keeps those that arrived, also if a later one fails. After an error of the
+/// first source the rest comes from the second one.
+fn load(
+    [first, second]: [&str; 2],
+    folder: &Path,
+    numbers: &[u64],
+    failed: &Mutex<Option<Instant>>,
+) -> Result<(), String> {
     let agent = agent();
     std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;
     let mut missing = Vec::new();
+    let mut failed = failed.lock().unwrap_or_else(|e| e.into_inner());
+    let mut reason = None;
     for number in numbers {
-        let answer = agent
-            .get(format!("{source}?CATNR={number}&FORMAT=csv"))
-            .call();
-        let text = match answer {
-            Ok(mut answer) => answer
-                .body_mut()
-                .read_to_string()
-                .map_err(|e| e.to_string())?,
-            // This satellite is not in the catalog any more; the others may be.
-            Err(ureq::Error::StatusCode(404)) => String::new(),
-            Err(ureq::Error::StatusCode(403)) => return Err(REFUSED.into()),
-            Err(e) => return Err(e.to_string()),
+        let mut text = None;
+        if failed.is_none_or(|at| at.elapsed() > PAUSE) {
+            match ask(&agent, &format!("{first}?CATNR={number}&FORMAT=csv")) {
+                Ok(answer) => text = Some(answer),
+                Err(e) => {
+                    log::info!(target: "satellites", "CelesTrak: {e}. Asking SatNOGS");
+                    *failed = Some(Instant::now());
+                    reason = Some(e);
+                }
+            }
+        }
+        let text = match text {
+            Some(text) => text,
+            None => match ask(
+                &agent,
+                &format!("{second}?norad_cat_id={number}&format=json"),
+            ) {
+                Ok(answer) => lines(&answer).unwrap_or_default(),
+                // What is wrong with the first source says more.
+                Err(e) => return Err(reason.unwrap_or(format!("SatNOGS: {e}"))),
+            },
         };
         if pick(&text, *number).is_none() {
             missing.push(number.to_string());
@@ -184,7 +243,9 @@ mod tests {
             ("200 OK", "No GP data found"),
             ("200 OK", TABLE),
         ]);
-        let result = load(&address, &folder, &[1, 2, 25544]);
+        let nobody = "http://127.0.0.1:1/";
+        let failed = Mutex::new(None);
+        let result = load([&address, nobody], &folder, &[1, 2, 25544], &failed);
         assert_eq!(result, Err("there is none for catalog number 1, 2".into()));
         assert_eq!(
             asked.join().unwrap()[2],
@@ -195,11 +256,42 @@ mod tests {
         // The second satellite is not asked for, and the kept orbit stays.
         let (address, asked) = server(vec![("403 Forbidden", "blocked")]);
         assert_eq!(
-            load(&address, &folder, &[25544, 7530]),
+            load([&address, nobody], &folder, &[25544, 7530], &failed),
             Err(REFUSED.to_string())
         );
         assert_eq!(asked.join().unwrap().len(), 1);
         assert!(read(&folder, 25544).is_some() && read(&folder, 7530).is_none());
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn the_second_source_helps_when_the_first_fails() {
+        const ANSWER: &str = r#"[{"tle0":"0 ISS (ZARYA)",
+            "tle1":"1 25544U 98067A   26357.25255720  .00004839  00000-0  92815-4 0  9994",
+            "tle2":"2 25544  51.6325  84.3206 0006709 158.3556 201.7718 15.49963127601068"}]"#;
+        let folder =
+            std::env::temp_dir().join(format!("perfect-sdr-second-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        let failed = Mutex::new(None);
+        let (first, asked_first) = server(vec![("500 Internal Server Error", "")]);
+        let (second, asked) = server(vec![
+            ("200 OK", ANSWER),
+            ("200 OK", "[]"),
+            ("200 OK", ANSWER),
+        ]);
+        assert_eq!(
+            load([&first, &second], &folder, &[25544, 7], &failed),
+            Err("there is none for catalog number 7".into())
+        );
+        let (orbit, _) = read(&folder, 25544).unwrap();
+        assert_eq!((orbit.number, orbit.name.as_str()), (25544, "ISS (ZARYA)"));
+        // The first source is left alone for a while.
+        assert_eq!(load([&first, &second], &folder, &[25544], &failed), Ok(()));
+        assert_eq!(asked_first.join().unwrap().len(), 1);
+        assert_eq!(
+            asked.join().unwrap()[0],
+            "GET /gp.php?norad_cat_id=25544&format=json HTTP/1.1"
+        );
         std::fs::remove_dir_all(&folder).unwrap();
     }
 }
