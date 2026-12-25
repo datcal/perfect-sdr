@@ -21,7 +21,11 @@ use crate::orbit_data::agent;
 use crate::station::Station;
 
 const LATEST: &str = "https://api.github.com/repos/datcal/perfect-sdr/releases/latest";
-const DOWNLOADS: &str = "https://github.com/datcal/perfect-sdr/releases/download/";
+/// Where downloads may come from: here, and the organization that the project moves to.
+const DOWNLOADS: [&str; 2] = [
+    "https://github.com/datcal/perfect-sdr/releases/download/",
+    "https://github.com/perfect-sdr/perfect-sdr/releases/download/",
+];
 const PAGE: &str = "https://github.com/datcal/perfect-sdr/releases/latest";
 
 /// Whether GitHub is asked for new versions. An app from the App Store gets them from there.
@@ -161,6 +165,12 @@ struct Asset {
     size: u64,
     /// SHA-256 in hexadecimal digits.
     sum: String,
+}
+
+impl Asset {
+    fn is_ours(&self) -> bool {
+        DOWNLOADS.iter().any(|d| self.address.starts_with(d))
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -492,10 +502,7 @@ impl Station {
             .ok_or("No newer version is known. Look for one first")?;
         let what = installed().clone()?;
         // The checksum comes from the same answer, so the file has to be from this project too.
-        if release
-            .asset(what.ending())
-            .is_some_and(|a| !a.address.starts_with(DOWNLOADS))
-        {
+        if release.asset(what.ending()).is_some_and(|a| !a.is_ours()) {
             return Err("The download is not on the page of the project".into());
         }
         let arrived = Arc::new(AtomicU64::new(0));
@@ -607,6 +614,33 @@ mod tests {
         assert_eq!(release.assets.len(), 1);
         assert_eq!(release.assets[0].sum, "ab");
         assert!(Release::parse(r#"{"message": "rate limit"}"#).is_none());
+    }
+
+    #[test]
+    fn takes_downloads_only_from_the_project() {
+        let ours = |address: &str| {
+            let (name, sum) = (String::new(), String::new());
+            let address = address.into();
+            Asset {
+                name,
+                address,
+                size: 1,
+                sum,
+            }
+            .is_ours()
+        };
+        assert!(ours(
+            "https://github.com/datcal/perfect-sdr/releases/download/v1.0.0/a.zip"
+        ));
+        assert!(ours(
+            "https://github.com/perfect-sdr/perfect-sdr/releases/download/v1.0.0/a.zip"
+        ));
+        assert!(!ours(
+            "https://github.com/perfect-sdr/other/releases/download/v1.0.0/a.zip"
+        ));
+        assert!(!ours(
+            "https://github.com.example.org/perfect-sdr/perfect-sdr/releases/download/a.zip"
+        ));
     }
 
     #[cfg(target_os = "linux")]
