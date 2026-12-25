@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MPL-2.0
 # For apps/ios/build.sh: an Xcode project without sources. Xcode only signs the program that cargo has built, because
-# it alone can get the permission of a free Apple account to run an app on an iPad.
+# it alone can get the permission of a free Apple account to run an app on an iPhone or iPad.
 name: PerfectSDR
 options:
   deploymentTarget:
@@ -16,7 +16,7 @@ targets:
       GENERATE_INFOPLIST_FILE: NO
       CODE_SIGN_STYLE: Automatic
       DEVELOPMENT_TEAM: ${TEAM}
-      TARGETED_DEVICE_FAMILY: "2"
+      TARGETED_DEVICE_FAMILY: "1,2"
       ENABLE_USER_SCRIPT_SANDBOXING: NO
     postBuildScripts:
       - name: Copy the program

@@ -289,6 +289,7 @@ impl Station {
             "beacon",
             column()
                 .id("beacon")
+                .when(phone(), |d| d.w_full())
                 .bg(rgb(hue().panel))
                 .overflow_y_scroll()
                 .child(
@@ -345,6 +346,7 @@ impl Station {
             .children(self.out_button(Module::Dish, cx));
         let part = column()
             .id("dish")
+            .when(phone(), |d| d.w_full())
             .bg(rgb(hue().panel))
             .overflow_y_scroll()
             .child(title);

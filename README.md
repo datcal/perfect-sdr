@@ -10,7 +10,7 @@ waterfall, plays FM, AM, SSB and Morse code (CW), and records the sound and the 
 when they pass, and follows their Doppler shift. It receives SSTV pictures and saves them. It keeps a logbook with QSL cards,
 memories and your settings. The Transmit screen makes the signal you would send, from a microphone or as Morse code, and
 records it so that you can hear how you sound. Nothing goes on the air: there is no code for it. Developed on Linux. It also runs on an iPad if you build it
-yourself; the iPhone is next.
+yourself, and there is a layout for the iPhone, which was not tried on a real one yet.
 
 ![The Receive screen with two radios, each with its spectrum and waterfall](docs/receive.png)
 
@@ -64,15 +64,18 @@ For a radio in your network, macOS also asks whether the app may find devices on
 Unpack it and start `perfect-sdr.exe`. It was not tried with a radio yet. Windows warns about it, because it is not signed.
 A stick on USB needs the WinUSB driver, for example from [Zadig](https://zadig.akeo.ie).
 
-### iPad
+### iPad and iPhone
 
-There is no download for the iPad yet. With a Mac, Xcode and [Rust](https://rustup.rs) you can build the app and install it on
-your own iPad with iPadOS 17 or newer. The first lines of [apps/ios/build.sh](apps/ios/build.sh) say how. With a free Apple
+There is no download for them yet. With a Mac, Xcode and [Rust](https://rustup.rs) you can build the app and install it on
+your own iPad or iPhone with iPadOS or iOS 17 or newer. The first lines of [apps/ios/build.sh](apps/ios/build.sh) say how. With a free Apple
 account the app runs for 7 days, then it has to be installed again.
 
 Swipe over the waterfall to move along the band, zoom with two fingers, tap a signal to listen to it, and rest the finger for
-the menu. Recordings and pictures are in the Files app, under On My iPad, Perfect SDR. The radio has to be in the network: on
+the menu. Recordings and pictures are in the Files app, under On My iPad or On My iPhone, Perfect SDR. The radio has to be in the network: on
 USB is not possible, and neither are parts in windows of their own. It was tried on one iPad, an iPad Pro 12.9 of 2020.
+
+A phone shows one screen at a time. The bar at the bottom changes it, and the other screens, the memories and the settings are
+under More. What the ribbon has on a larger screen is under Functions.
 
 ### Updates
 
@@ -379,8 +382,8 @@ The microphone can only be switched on by hand, in the app.
 | `crates/rig` | Frequency and mode of a transceiver, through rigctld or the network port of an Icom. Cannot transmit |
 | `crates/logbook` | Contacts, how they are kept on the disk, and ADIF files |
 | `crates/sync` | Copies those files between devices: a shared folder, WebDAV, Google Drive |
-| `apps/desktop` | The app for computers and the iPad: the GPUI interface and the settings file |
-| `apps/ios` | What only the iPad needs: how the app is built, signed and installed there |
+| `apps/desktop` | The app for computers, the iPad and the iPhone: the GPUI interface and the settings file |
+| `apps/ios` | What only the iPad and the iPhone need: how the app is built, signed and installed there |
 
 The radio receives 2.4 MHz at once if the network carries it (about 5 MB/s), else 1.92 or 0.96 MHz. When the connection was
 good for half a minute it tries more again, and less often each time that fails. Bandwidth in the ribbon

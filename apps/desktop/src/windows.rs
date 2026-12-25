@@ -99,7 +99,7 @@ impl Module {
     const QO100: [Module; 4] = [Module::CloseUp, Module::Beacon, Module::Dish, Module::Talk];
 
     /// Whether it shows or changes the selected receiver. The list of receivers selects by itself.
-    fn follows_receiver(self) -> bool {
+    pub fn follows_receiver(self) -> bool {
         matches!(
             self,
             Module::Controls
@@ -482,7 +482,7 @@ impl Station {
                 self.again.clear();
                 self.touched(None);
                 self.save();
-                self.notice = Some(("An iPad has room for one window only".into(), self.ticks));
+                self.notice = Some(("There is room for one window only here".into(), self.ticks));
             }
             return;
         }
@@ -592,7 +592,16 @@ impl Station {
         run: impl FnOnce(&mut Self) -> T,
     ) -> T {
         let area = window.viewport_size();
-        let area = (f32::from(area.width), f32::from(area.height));
+        self.within_area(inside, (f32::from(area.width), f32::from(area.height)), run)
+    }
+
+    /// The same for a part that has this much room.
+    pub fn within_area<T>(
+        &mut self,
+        inside: Inside,
+        area: (f32, f32),
+        run: impl FnOnce(&mut Self) -> T,
+    ) -> T {
         let main = std::mem::replace(&mut self.window, area);
         self.inside = Some(inside);
         let result = self.at(At::On(inside.module.screen()), run);
@@ -608,6 +617,8 @@ impl Station {
         let h = if inside.bare { h } else { h - BAR };
         Some(match part {
             Part::Receivers | Part::Map | Part::ContactMap => h,
+            // It can be scrolled.
+            Part::Picture | Part::Card if phone() && h > w => w,
             // As large as they fit with what is below the picture.
             Part::Picture => ((h - 250.0) / 0.775 + 24.0).clamp(320.0, w.max(320.0)),
             Part::Card => ((h - 170.0) / 0.643 + 24.0).clamp(320.0, w.max(320.0)),
@@ -654,6 +665,7 @@ impl Station {
         let module = inside.module;
         self.note_window(module, window, cx);
         self.take_picture(Some(module));
+        set_phone(false);
         let (content, choice) = self.within(inside, window, |s| {
             let choice = !inside.bare && module.follows_receiver();
             let choice = choice.then(|| s.receiver_choice(cx));
@@ -690,7 +702,7 @@ impl Station {
             .bg(rgb(hue().panel))
             .text_color(rgb(hue().text))
             .font_family(theme().font.clone())
-            .text_size(px(theme().size))
+            .text_size(px(normal()))
             .line_height(px(18.0))
             .when(!inside.bare, |d| {
                 d.child(self.window_bar(module, window.is_fullscreen(), cx))
@@ -718,7 +730,7 @@ impl Station {
             .into_any_element()
     }
 
-    fn part_content(&mut self, module: Module, cx: &mut Context<Self>) -> AnyElement {
+    pub fn part_content(&mut self, module: Module, cx: &mut Context<Self>) -> AnyElement {
         match module {
             Module::Radio(device) => match self.radio(device) {
                 Some(radio) => self.pane(radio, true, cx).into_any_element(),

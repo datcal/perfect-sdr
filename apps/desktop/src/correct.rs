@@ -143,7 +143,8 @@ impl Station {
             .collect();
         let none = lines.is_empty();
         column()
-            .w(px(420.0))
+            .w_full()
+            .max_w(px(420.0))
             .py(px(4.0))
             .gap(px(4.0))
             .children(lines)

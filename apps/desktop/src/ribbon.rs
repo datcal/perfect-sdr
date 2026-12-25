@@ -37,6 +37,11 @@ pub fn tabs(screen: Screen) -> &'static [&'static str] {
     }
 }
 
+/// Tabs that arrange several parts or windows, which a phone does not have.
+pub fn for_windows(tab: &str) -> bool {
+    matches!(tab, "Windows" | "Layout")
+}
+
 /// Which explanation belongs to the open tab.
 fn explanation(screen: Screen, tab: &str) -> &'static str {
     match (tab, screen) {
@@ -220,6 +225,19 @@ impl Station {
     /// Names of elements must be unique inside the closest parent with an id, or they take each other's clicks.
     pub fn group(&self, name: &'static str, content: Div, cx: &mut Context<Self>) -> Stateful<Div> {
         self.found_group(name);
+        if phone() {
+            return column()
+                .id(SharedString::from(format!("group {name}")))
+                .flex_none()
+                .gap(px(6.0))
+                .px(px(12.0))
+                .pt(px(8.0))
+                .pb(px(12.0))
+                .border_b_1()
+                .border_color(rgb(hue().line))
+                .child(self.label(name, name, cx).text_color(rgb(hue().text_dim)))
+                .child(content.flex_wrap());
+        }
         column()
             .id(SharedString::from(format!("group {name}")))
             .flex_none()
@@ -254,7 +272,7 @@ impl Station {
             .items_center()
             .justify_center()
             .gap(px(6.0))
-            .min_w(px(66.0))
+            .min_w(px(either(78.0, 66.0)))
             .h(px(58.0))
             .px(px(5.0))
             .rounded(px(theme().radius))
@@ -375,6 +393,9 @@ impl Station {
         buttons: Vec<Stateful<Div>>,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
+        if phone() {
+            return self.group(name, row().gap(px(4.0)).children(buttons), cx);
+        }
         let mut columns = Vec::new();
         let mut buttons = buttons.into_iter().peekable();
         while buttons.peek().is_some() {
@@ -604,7 +625,7 @@ impl Station {
                 }
                 button(("use receiver", i), text, i == self.selected())
                     .flex_none()
-                    .h(px(22.0))
+                    .h(px(tap(22.0)))
                     .gap(px(6.0))
                     .children(radio.map(|r| square(r.color(), 9.0)))
                     .children(plays.then(|| icon("sound", 13.0, speaker)))
@@ -632,8 +653,9 @@ impl Station {
             .children(buttons)
     }
 
-    pub fn ribbon(&self, cx: &mut Context<Self>) -> Div {
-        let groups = match self.screen {
+    /// The groups of the open tab.
+    pub fn ribbon_groups(&self, cx: &mut Context<Self>) -> Vec<Stateful<Div>> {
+        match self.screen {
             _ if self.tab() == "Windows" => self.windows_ribbon(cx),
             Screen::Receive => self.receive_ribbon(cx),
             Screen::Satellites => self.satellite_ribbon(cx),
@@ -702,7 +724,11 @@ impl Station {
                 self.modes(cx),
                 self.steps(cx),
             ],
-        };
+        }
+    }
+
+    pub fn ribbon(&self, cx: &mut Context<Self>) -> Div {
+        let groups = self.ribbon_groups(cx);
         // Wider than the window with many receivers.
         let ribbon = row()
             .id("ribbon")

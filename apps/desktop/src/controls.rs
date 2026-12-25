@@ -112,7 +112,7 @@ impl Station {
             .id("headline")
             .flex_1()
             .min_w_0()
-            .h(px(27.0))
+            .h(px(tap(27.0)))
             .px(px(12.0))
             .gap(px(8.0))
             .bg(rgb(hue().section))
@@ -231,6 +231,94 @@ impl Station {
             .scope
             .borrow()
             .colors(number(Slider::Floor), number(Slider::Contrast));
+
+        if phone() {
+            let title = |name: &'static str, value: String, cx: &mut Context<Self>| {
+                row()
+                    .h(px(30.0))
+                    .justify_between()
+                    .child(self.title(name, name, cx))
+                    .child(div().text_color(rgb(hue().text_soft)).child(value))
+            };
+            let part = || {
+                column()
+                    .flex_none()
+                    .px(px(12.0))
+                    .py(px(5.0))
+                    .border_t_1()
+                    .border_color(rgb(hue().line))
+            };
+            let switched = |name: &'static str, slider, value: String, cx: &mut Context<Self>| {
+                row()
+                    .h(px(tap(26.0)))
+                    .gap(px(10.0))
+                    .child(
+                        checkbox(name, self.is_on(name))
+                            .ml(px(-11.0))
+                            .mr(px(-10.0))
+                            .on_click(Self::act(cx, move |s| s.toggle(name))),
+                    )
+                    .child(self.label(name, name, cx).flex_none().w(px(90.0)))
+                    .child(self.slider(slider, cx))
+                    .child(amount(value, 62.0))
+            };
+            let speeds = ["Off", "Fast", "Medium", "Slow"].map(|o| {
+                button(o, o, self.option("AGC") == o)
+                    .flex_1()
+                    .px(px(0.0))
+                    .on_click(Self::act(cx, move |s| s.set_option("AGC", o)))
+            });
+            let notch = match self.notch_frequency() {
+                0.0 => "Auto".into(),
+                hz => format!("{hz:.0} Hz"),
+            };
+            let reduction = format!("{:.0} dB", number(Slider::Reduction) * 0.3);
+            let blanker = format!("{:.0}", number(Slider::Blanker));
+            let floor = format!("{floor:.0} {unit}");
+            let contrast = format!("{contrast:.0} dB");
+            let volume = format!("{:.0} %", rx.volume);
+            return self.scrolls(
+                "controls",
+                panel
+                    .child(
+                        part()
+                            .child(title("Filter", format!("{} kHz", rx.width), cx))
+                            .child(self.filter(rx, radio))
+                            .child(row().child(self.slider(Slider::Width, cx))),
+                    )
+                    .child(
+                        part()
+                            .child(self.slider_row("Volume", Slider::Volume, volume, cx))
+                            .child(self.slider_row("Squelch", Slider::Squelch, squelch, cx))
+                            .child(self.slider_row("RF gain", Slider::Gain, gain, cx)),
+                    )
+                    .child(
+                        part().child(
+                            row()
+                                .gap(px(4.0))
+                                .child(self.label("AGC", "AGC", cx).flex_none().w(px(56.0)))
+                                .children(speeds),
+                        ),
+                    )
+                    .child(
+                        part()
+                            .child(switched("Reduction", Slider::Reduction, reduction, cx))
+                            .child(switched("Blanker", Slider::Blanker, blanker, cx))
+                            .child(switched("Notch", Slider::Notch, notch, cx)),
+                    )
+                    .child(
+                        part()
+                            .child(self.slider_row("Floor", Slider::Floor, floor, cx))
+                            .child(self.slider_row("Contrast", Slider::Contrast, contrast, cx)),
+                    )
+                    .child(
+                        part()
+                            .pb(px(28.0))
+                            .child(self.audio_spectrum(rx, radio, level, cx)),
+                    ),
+                cx,
+            );
+        }
 
         let grid = |buttons: Vec<Stateful<Div>>, columns: usize| {
             let mut buttons = buttons

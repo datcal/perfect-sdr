@@ -27,6 +27,7 @@ mod orbit;
 mod orbit_data;
 mod panels;
 mod passes;
+mod phone;
 mod playback;
 mod print;
 mod propagation;

@@ -1006,6 +1006,7 @@ impl Station {
                     .items_center()
                     .justify_center()
                     .gap(px(10.0))
+                    .px(px(12.0))
                     .child(dim(text))
                     .when(run.is_none(), |d| {
                         d.child(
@@ -1225,7 +1226,7 @@ impl Station {
             row()
                 .w_full()
                 .flex_none()
-                .h(px(27.0))
+                .h(px(tap(27.0)))
                 .px(px(10.0))
                 .gap(px(12.0))
                 .whitespace_nowrap()
@@ -1251,7 +1252,7 @@ impl Station {
                 let mode = f.mode;
                 let small = |id: &'static str, label: &'static str, on: bool| {
                     button(id, label, on)
-                        .h(px(20.0))
+                        .h(px(tap(20.0)))
                         .min_w(px(24.0))
                         .px(px(6.0))
                         .text_size(px(small()))
@@ -1290,19 +1291,26 @@ impl Station {
                     .child(cell(76.0, mhz(hz)).font_weight(MEDIUM))
                     .child(cell(40.0, mode.label().into()))
                     .child(div().flex_1().min_w_0().truncate().child(name))
-                    .child(div().flex_none().w(px(120.0)).child(self.meter(
-                        bar,
-                        ((f.highest + 8.0) / 78.0).clamp(0.01, 1.0),
-                        color,
-                        9.0,
-                    )))
+                    .child(
+                        div()
+                            .flex_none()
+                            .w(px(120.0))
+                            .when(phone(), |d| d.hidden())
+                            .child(self.meter(
+                                bar,
+                                ((f.highest + 8.0) / 78.0).clamp(0.01, 1.0),
+                                color,
+                                9.0,
+                            )),
+                    )
                     .child(right(48.0, format!("{:.0} dB", f.highest)))
-                    .child(right(
-                        72.0,
-                        if now { "Now".into() } else { clock_at(f.last) },
-                    ))
-                    .child(right(72.0, clock_at(f.first)))
-                    .child(right(44.0, f.times.to_string()))
+                    // On a phone what is on the air now is only brighter than the rest.
+                    .when(!phone(), |d| {
+                        let last = if now { "Now".into() } else { clock_at(f.last) };
+                        d.child(right(72.0, last))
+                            .child(right(72.0, clock_at(f.first)))
+                            .child(right(44.0, f.times.to_string()))
+                    })
                     .child(buttons)
                     .on_click(Self::act(cx, move |s| s.hear(hz)))
             })
@@ -1317,11 +1325,13 @@ impl Station {
             )
             .child(cell(40.0, "Mode".into()))
             .child(div().flex_1().min_w_0().child("Name"))
-            .child(cell(120.0, "Level".into()))
-            .child(right(48.0, "Highest".into()))
-            .child(right(72.0, "Last, UTC".into()))
-            .child(right(72.0, "First, UTC".into()))
-            .child(right(44.0, "Times".into()))
+            .when(!phone(), |d| d.child(cell(120.0, "Level".into())))
+            .child(right(48.0, either("Level", "Highest").into()))
+            .when(!phone(), |d| {
+                d.child(right(72.0, "Last, UTC".into()))
+                    .child(right(72.0, "First, UTC".into()))
+                    .child(right(44.0, "Times".into()))
+            })
             .child(
                 row()
                     .flex_none()

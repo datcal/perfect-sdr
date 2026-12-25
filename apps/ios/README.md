@@ -1,31 +1,33 @@
 # Perfect SDR for iPad and iPhone
 
-The iPad app works. It is the same program as on computers, with all its screens, so its code is in
-[`apps/desktop`](../desktop) and the shared crates in [`crates`](../../crates). This folder has what only the iPad needs to
-build and install it:
+The app works on an iPad and has a layout for the iPhone. It is the same program as on computers, with all
+its screens, so its code is in [`apps/desktop`](../desktop) and the shared crates in [`crates`](../../crates). This
+folder has what only these two need to build and install it:
 
 | File | What it does |
 |---|---|
-| [`build.sh`](build.sh) | Builds the app, for the simulator or for your iPad, and installs it there |
+| [`build.sh`](build.sh) | Builds the app, for the simulator or for your iPad or iPhone, and installs it there |
 | [`project.yml`](project.yml) | The Xcode project that signs the app |
-| [`Info.plist`](Info.plist) | What iPadOS has to know about the app, such as its name and the permissions it asks for |
+| [`Info.plist`](Info.plist) | What iPadOS and iOS have to know about the app, such as its name and the permissions it asks for |
 
-What the app asks iPadOS for, such as sound, files and touches, is in [`apps/desktop/src/ios.rs`](../desktop/src/ios.rs).
+What the app asks the system for, such as sound, files and touches, is in [`apps/desktop/src/ios.rs`](../desktop/src/ios.rs).
+The layout for the iPhone is in [`apps/desktop/src/phone.rs`](../desktop/src/phone.rs). It shows one screen at a time, and is
+used in every window whose shorter side is less than 500 points.
 
 ## Build it
 
 You need a Mac with Xcode and [Rust](https://rustup.rs). The first lines of [`build.sh`](build.sh) list the rest.
 
 ```sh
-apps/ios/build.sh simulator      # for the iPad simulator
-apps/ios/build.sh TEAM DEVICE    # for your own iPad
+apps/ios/build.sh simulator      # for the simulator
+apps/ios/build.sh TEAM DEVICE    # for your own iPad or iPhone
 ```
 
-What works and what an iPad cannot do is in the [README](../../README.md#ipad).
+What works and what an iPad cannot do is in the [README](../../README.md#ipad-and-iphone).
 
 ## Not there yet
 
-- The iPhone. The app needs a layout for a small screen first.
+- A test on a real iPhone.
 - A download. Until then everyone has to build the app.
 
 ## Rules

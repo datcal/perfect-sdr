@@ -255,7 +255,7 @@ impl Station {
             })
             .collect();
         column()
-            .w(px(380.0))
+            .w(px(either(390.0, 380.0)))
             .py(px(4.0))
             .gap(px(3.0))
             .children(lines)

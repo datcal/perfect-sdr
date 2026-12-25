@@ -223,7 +223,7 @@ fn kilometres(km: f64) -> String {
 fn line() -> Div {
     row()
         .flex_none()
-        .h(px(27.0))
+        .h(px(tap(27.0)))
         .px(px(6.0))
         .gap(px(8.0))
         .whitespace_nowrap()
@@ -646,7 +646,7 @@ impl Station {
                     .child(
                         div()
                             .flex_none()
-                            .w(px(120.0))
+                            .w(px(either(48.0, 120.0)))
                             .h(px(18.0))
                             .child(hours(bars)),
                     )
@@ -676,7 +676,7 @@ impl Station {
                             .child(right(56.0, "Reports"))
                             .child(right(74.0, "Farthest"))
                             .child(div().flex_1())
-                            .child(right(120.0, "Last 24 hours")),
+                            .child(either(right(48.0, "24 h"), right(120.0, "Last 24 hours"))),
                     )
                     .children(rows),
             )
@@ -812,7 +812,7 @@ impl Station {
                 let listening = self.receiver().is_some_and(|r| r.frequency == *hz);
                 let reached = self.reaches(*hz);
                 let listen = button(*band, if reached { "Listen" } else { "Too low" }, listening)
-                    .h(px(21.0))
+                    .h(px(tap(21.0)))
                     .w(px(62.0))
                     .when(!reached, |d| d.opacity(0.45))
                     .on_click(Self::act(cx, move |s| {

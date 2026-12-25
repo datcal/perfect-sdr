@@ -351,7 +351,7 @@ impl Station {
             let length = found.seconds.map_or("Cannot be played".into(), time_text);
             row()
                 .flex_none()
-                .h(px(34.0))
+                .h(px(either(52.0, 34.0)))
                 .gap(px(10.0))
                 .border_b_1()
                 .border_color(rgb(hue().line))
@@ -365,7 +365,7 @@ impl Station {
                 )
                 .child(
                     row()
-                        .w(px(110.0))
+                        .w(px(either(74.0, 110.0)))
                         .flex_none()
                         .justify_end()
                         .text_color(rgb(hue().text_soft))
@@ -373,6 +373,7 @@ impl Station {
                 )
                 .child(
                     row()
+                        .when(phone(), |d| d.hidden())
                         .w(px(70.0))
                         .flex_none()
                         .justify_end()
@@ -454,6 +455,7 @@ impl Station {
                 .child(div().truncate().children(self.playing_title()))
                 .child(
                     row()
+                        .when(phone(), |d| d.flex_wrap())
                         .gap(px(8.0))
                         .child(press("Back 10 s", false, Self::play_back, cx))
                         .child(press(play, false, Self::toggle_playing, cx).w(px(58.0)))

@@ -4,7 +4,7 @@
 
 use gpui::{
     Context, Div, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point,
-    SharedString, Stateful, Window, div, prelude::*, px, rgb, rgba,
+    SharedString, Stateful, Window, div, prelude::*, px, relative, rgb, rgba,
 };
 
 use perfect_sdr_engine::usb;
@@ -14,6 +14,7 @@ use crate::help;
 use crate::journal;
 use crate::orbit;
 use crate::passes;
+use crate::phone::{NO_PAGE, back_button};
 use crate::qo100;
 use crate::records::FileWish;
 use crate::rewind;
@@ -418,6 +419,14 @@ const LOG_KEYS: &str = if cfg!(target_os = "macos") {
     "Ctrl L"
 };
 
+/// Width of a control in the settings, all there is on a phone.
+fn wide(width: f32) -> gpui::DefiniteLength {
+    match phone() {
+        true => relative(1.0),
+        false => px(width).into(),
+    }
+}
+
 impl Station {
     /// Where the grid locator is, so that a wrong letter is noticed.
     fn position_words(&self) -> String {
@@ -510,6 +519,28 @@ impl Station {
             Dialog::Layouts => ("Layouts", None, self.layout_list(cx).flex_none()),
             Dialog::Question => ("Please confirm", None, self.question_box(cx).flex_none()),
         };
+        // A question stays a small window. Everything else fills a phone.
+        let fills = phone() && dialog != Dialog::Question;
+        let title = match self.page {
+            page if fills && dialog == Dialog::Settings && page != NO_PAGE => page,
+            _ => title,
+        };
+        let back = fills && dialog == Dialog::Settings && self.page != NO_PAGE;
+        let content = match height {
+            None if fills => column().flex_1().min_h_0().child(
+                self.scrolls(
+                    title,
+                    div()
+                        .id("dialog content")
+                        .flex_1()
+                        .min_h_0()
+                        .overflow_y_scroll()
+                        .child(content),
+                    cx,
+                ),
+            ),
+            _ => content,
+        };
         let window = column()
             .id("dialog")
             .occlude()
@@ -519,9 +550,12 @@ impl Station {
                 MouseButton::Left,
                 cx.listener(|this, _: &MouseUpEvent, _, _| this.released()),
             )
-            .w(px(700.0))
-            // As high as its rows, unless the content changes while it is open.
-            .when_some(height, |d, h| d.h(h))
+            .map(|d| match (fills, phone()) {
+                (true, _) => d.size_full(),
+                (_, true) => d.w(relative(0.92)),
+                // As high as its rows, unless the content changes while it is open.
+                _ => d.w(px(700.0)).when_some(height, |d, h| d.h(h)),
+            })
             .bg(rgb(hue().panel))
             .border_1()
             .border_color(rgb(hue().edge))
@@ -530,11 +564,19 @@ impl Station {
                 row()
                     .flex_none()
                     .justify_between()
-                    .h(px(32.0))
-                    .pl(px(14.0))
+                    .h(px(either(48.0, 32.0)))
+                    .pl(px(if back { 0.0 } else { 14.0 }))
                     .pr(px(4.0))
                     .bg(rgb(hue().header))
-                    .child(self.title(title, title, cx))
+                    .child(
+                        row()
+                            .children(back.then(|| {
+                                back_button("all settings").on_click(Self::act(cx, |s| {
+                                    s.page = NO_PAGE;
+                                }))
+                            }))
+                            .child(self.title(title, title, cx)),
+                    )
                     .child(close("close dialog").on_click(Self::act(cx, |s| {
                         s.dialog = None;
                         s.question = None;
@@ -561,7 +603,11 @@ impl Station {
         .flex()
         .items_center()
         .justify_center()
-        .bg(rgba(0x0000008c))
+        .map(|d| match fills {
+            // Also behind the clock and the mark at the bottom.
+            true => d.bg(rgb(hue().header)),
+            false => d.bg(rgba(0x0000008c)),
+        })
         .child(window)
     }
 
@@ -606,6 +652,27 @@ impl Station {
                 .child(can.flex_1())
                 .child(action.w(px(96.0)))
         };
+        // On a phone the columns stand in two lines.
+        let line = |color: Option<u32>, cells: [Div; 5]| {
+            if !phone() {
+                return line(color, cells);
+            }
+            let [name, connection, range, _, action] = cells;
+            row()
+                .w_full()
+                .gap(px(12.0))
+                .child(row().flex_none().children(color.map(|c| square(c, 12.0))))
+                .child(
+                    column()
+                        .flex_1()
+                        .min_w_0()
+                        .gap(px(3.0))
+                        .child(name)
+                        .child(connection)
+                        .child(range.text_color(rgb(hue().text_dim))),
+                )
+                .child(action.flex_none().w(px(112.0)))
+        };
         let text = |t: &'static str| div().child(t);
         let head = line(
             None,
@@ -620,7 +687,13 @@ impl Station {
         let button = |id: (&'static str, usize), on: bool| {
             button(id, if on { "Disconnect" } else { "Connect" }, on).w_full()
         };
-        let bordered = |line: Div| line.h(px(38.0)).border_t_1().border_color(rgb(hue().line));
+        let bordered = |line: Div| {
+            let line = match phone() {
+                true => line.py(px(10.0)),
+                false => line.h(px(38.0)),
+            };
+            line.border_t_1().border_color(rgb(hue().line))
+        };
 
         let is_usb = |i: usize| usb::is_address(self.address(i));
         let used =
@@ -699,7 +772,13 @@ impl Station {
             .px(px(14.0))
             .py(px(12.0))
             .gap(px(12.0))
-            .child(column().child(head.h(px(26.0)).text_color(rgb(hue().text_dim))).children(rows))
+            .child(
+                column()
+                    .when(!phone(), |d| {
+                        d.child(head.h(px(26.0)).text_color(rgb(hue().text_dim)))
+                    })
+                    .children(rows),
+            )
             .child(dim(
                 "Connect up to four radios. Each one gets its own spectrum, and any receiver can listen on any of them. \
                  Radios that are connected when the app is closed are there again at the next start.",
@@ -718,7 +797,8 @@ impl Station {
         let pages = PAGES.map(|page| {
             row()
                 .id(page)
-                .h(px(30.0))
+                .h(px(either(48.0, 30.0)))
+                .when(phone(), |d| d.border_b_1().border_color(rgb(hue().line)))
                 .px(px(11.0))
                 .rounded(px(theme().radius))
                 .cursor_pointer()
@@ -727,10 +807,27 @@ impl Station {
                 .child(page)
                 .on_click(Self::act(cx, move |s| s.page = page))
         });
+        if phone() && self.page == NO_PAGE {
+            return column().child(
+                self.scrolls(
+                    "settings pages",
+                    column()
+                        .id("settings pages")
+                        .flex_1()
+                        .min_h_0()
+                        .overflow_y_scroll()
+                        .px(px(8.0))
+                        .children(pages),
+                    cx,
+                ),
+            );
+        }
         let way = self.way(self.page);
         let rows: Vec<_> = items(self.page, way)
             .into_iter()
             .map(|(name, item)| {
+                // Too wide to stand beside its name on a phone.
+                let below = phone() && !matches!(item, Item::Heading | Item::Check);
                 let control = match item {
                     Item::Heading => {
                         return row()
@@ -741,14 +838,16 @@ impl Station {
                             .font_weight(MEDIUM)
                             .child(name);
                     }
-                    Item::Text(empty) => div().w(px(230.0)).child(self.field(name, empty, cx)),
+                    Item::Text(empty) => div().w(wide(230.0)).child(self.field(name, empty, cx)),
                     Item::Check => div().child(
                         checkbox(name, self.is_on(name))
                             .on_click(Self::act(cx, move |s| s.toggle(name))),
                     ),
                     Item::State(words, deed) => row()
-                        .justify_end()
-                        .max_w(px(330.0))
+                        .map(|d| match phone() {
+                            true => d.w_full().justify_between(),
+                            false => d.justify_end().max_w(px(330.0)),
+                        })
                         .gap(px(10.0))
                         .child(
                             div()
@@ -762,7 +861,7 @@ impl Station {
                                 .on_click(Self::act(cx, run))
                         })),
                     Item::Slide(slider) => row()
-                        .w(px(300.0))
+                        .w(wide(300.0))
                         .gap(px(10.0))
                         .child(self.slider(slider, cx))
                         .child(
@@ -793,8 +892,7 @@ impl Station {
                             .collect();
                         row()
                             .flex_wrap()
-                            .justify_end()
-                            .max_w(px(425.0))
+                            .when(!phone(), |d| d.justify_end().max_w(px(425.0)))
                             .gap(px(5.0))
                             .children(buttons)
                     }
@@ -802,12 +900,15 @@ impl Station {
                 row()
                     .id(SharedString::from(format!("row {name}")))
                     .flex_none()
-                    .min_h(px(40.0))
+                    .min_h(px(either(48.0, 40.0)))
                     .py(px(3.0))
                     .gap(px(12.0))
                     .border_b_1()
                     .border_color(rgb(hue().line))
-                    .child(self.label(name, name, cx).flex_1())
+                    .when(below, |d| {
+                        d.flex_col().items_start().py(px(9.0)).gap(px(7.0))
+                    })
+                    .child(self.label(name, name, cx).when(!below, |d| d.flex_1()))
                     .child(control)
             })
             .collect();
@@ -876,7 +977,7 @@ impl Station {
         };
         row()
             .items_stretch()
-            .child(
+            .children((!phone()).then(|| {
                 column()
                     .flex_none()
                     .w(px(132.0))
@@ -884,8 +985,8 @@ impl Station {
                     .gap(px(2.0))
                     .border_r_1()
                     .border_color(rgb(hue().line))
-                    .children(pages),
-            )
+                    .children(pages)
+            }))
             .child(
                 self.scrolls(
                     self.page,
@@ -931,7 +1032,8 @@ impl Station {
             position,
             time,
         } = menu;
-        let height = if time.is_some() { 182.0 } else { 158.0 };
+        let entries = if time.is_some() { 6.0 } else { 5.0 };
+        let height = 38.0 + entries * tap(24.0);
         let (x, y) = Self::inside(position, 200.0, height, window);
         let entry = |name: &'static str| flat(name, name).w_full();
         let content = column()
@@ -1069,13 +1171,13 @@ impl Station {
         } else {
             rows
         };
-        let (x, y) = Self::inside(
-            popup.position,
-            150.0,
-            rows.len() as f32 * 24.0 + 8.0,
-            window,
-        );
+        // A long list scrolls on a phone.
+        let room = f32::from(window.viewport_size().height) - 120.0;
+        let height = (rows.len() as f32 * tap(24.0) + 8.0).min(either(room, f32::MAX));
+        let (x, y) = Self::inside(popup.position, 150.0, height, window);
         let content = column()
+            .id("list")
+            .when(phone(), |d| d.h(px(height)).overflow_y_scroll())
             .occlude()
             .absolute()
             .left(x)

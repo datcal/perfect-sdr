@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MPL-2.0
-# Builds the app for an iPad, on a Mac with Xcode. Prints the path of the finished app.
+# Builds the app for an iPad or iPhone, on a Mac with Xcode. Prints the path of the finished app.
 #
-#   apps/ios/build.sh simulator        for the iPad simulator
-#   apps/ios/build.sh TEAM DEVICE      for an iPad that is connected, and installs it there
+#   apps/ios/build.sh simulator        for the simulator
+#   apps/ios/build.sh TEAM DEVICE      for an iPad or iPhone that is connected, and installs it there
 #
 # TEAM is the ID of the Apple team in Xcode, DEVICE the one that "xcrun devicectl list devices" shows. A free Apple
 # account is enough, but then the app runs for 7 days and has to be installed again.
-# Needs: rustup target add aarch64-apple-ios aarch64-apple-ios-sim, and for a real iPad: brew install xcodegen
+# Needs: rustup target add aarch64-apple-ios aarch64-apple-ios-sim, and for a real device: brew install xcodegen
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 

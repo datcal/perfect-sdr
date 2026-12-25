@@ -41,14 +41,19 @@ fn contact_line(cells: [Div; 13]) -> Div {
     const WIDTHS: [f32; 13] = [
         92.0, 52.0, 98.0, 74.0, 60.0, 92.0, 60.0, 50.0, 80.0, 70.0, 56.0, 84.0, 90.0,
     ];
+    // What tells contacts apart. The card of the contact has the rest.
+    const ON_PHONE: [f32; 13] = [
+        92.0, 0.0, 98.0, 0.0, 60.0, 0.0, 50.0, 0.0, 0.0, 0.0, 0.0, 0.0, 84.0,
+    ];
     let cells = cells
         .into_iter()
-        .zip(WIDTHS)
+        .zip(either(ON_PHONE, WIDTHS))
+        .filter(|(_, width)| *width > 0.0)
         .map(|(cell, width)| cell.w(px(width)).min_w(px(width * 0.6)).overflow_hidden());
     row()
         .w_full()
         .flex_none()
-        .h(px(28.0))
+        .h(px(tap(28.0)))
         .pl(px(6.0))
         .whitespace_nowrap()
         .children(cells)
@@ -73,7 +78,7 @@ impl Station {
         row()
             .id(name)
             .w_full()
-            .h(px(27.0))
+            .h(px(tap(27.0)))
             .px(px(8.0))
             .rounded(px(theme().radius))
             .border_1()
@@ -175,7 +180,7 @@ impl Station {
             )
     }
 
-    fn new_contact(&self, cx: &mut Context<Self>) -> Div {
+    pub fn new_contact(&self, cx: &mut Context<Self>) -> Div {
         let changing = self.changing.is_some();
         let radio = self.receiver().map_or("No receiver".into(), |r| {
             format!(
@@ -191,9 +196,9 @@ impl Station {
                 .child(self.field(name, "", cx))
         };
         let fields = [
-            field("Callsign", "Call").w(px(150.0)),
-            field("Sent", "Sent").w(px(56.0)),
-            field("Received", "Received").w(px(70.0)),
+            field("Callsign", "Call").w(px(either(190.0, 150.0))),
+            field("Sent", "Sent").w(px(either(76.0, 56.0))),
+            field("Received", "Received").w(px(either(76.0, 70.0))),
             field("Name", "Name").w(px(140.0)),
             field("Grid", "Grid").w(px(84.0)),
             field("Satellite", "Satellite").w(px(84.0)),
@@ -203,19 +208,20 @@ impl Station {
         let details = changing.then(|| {
             [
                 field("Date", "Date").w(px(92.0)),
-                field("UTC", "UTC").w(px(56.0)),
+                field("UTC", "UTC").w(px(either(76.0, 56.0))),
             ]
         });
         let by_hand = changing || !self.has_receiver_here();
         let tuned = by_hand.then(|| {
             [
                 field("MHz", "MHz").w(px(92.0)),
-                field("Mode", "Mode").w(px(56.0)),
+                field("Mode", "Mode").w(px(either(76.0, 56.0))),
             ]
         });
         row()
             .flex_none()
             .items_end()
+            .when(phone(), |d| d.flex_wrap())
             .gap(px(10.0))
             .px(px(12.0))
             .pt(px(8.0))
@@ -228,10 +234,10 @@ impl Station {
                 d.child(
                     column()
                         .flex_none()
-                        .w(px(170.0))
+                        .w(px(either(250.0, 170.0)))
                         .whitespace_nowrap()
                         .child(dim("From radio").line_height(px(19.0)))
-                        .child(row().h(px(27.0)).child(radio)),
+                        .child(row().h(px(tap(27.0))).child(radio)),
                 )
             })
             .child(
@@ -250,7 +256,7 @@ impl Station {
             .children(self.info("New contact", cx))
     }
 
-    fn contact_list(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+    pub fn contact_list(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         let shown = self.contacts_shown();
         let call = self.text("Call");
         let before = self
@@ -310,11 +316,12 @@ impl Station {
                     .gap(px(12.0))
                     .px(px(12.0))
                     .py(px(8.0))
-                    .child(div().w(px(230.0)).child(self.field(
-                        "Search",
-                        "Search call, name, grid",
-                        cx,
-                    )))
+                    .child(
+                        div()
+                            .w(px(either(190.0, 230.0)))
+                            .flex_none()
+                            .child(self.field("Search", "Search call, name, grid", cx)),
+                    )
                     .child(
                         self.label(note, "Contact list", cx)
                             .text_color(rgb(hue().text_soft)),
@@ -367,7 +374,10 @@ impl Station {
         .border_color(rgb(hue().line))
         .cursor_pointer()
         .when(i == self.contact, |d| d.bg(rgb(hue().row_selected)))
-        .on_click(Self::act(cx, move |s| s.contact = i))
+        .on_click(Self::act(cx, move |s| {
+            s.contact = i;
+            s.show_card();
+        }))
     }
 
     pub fn contact_card(&self, cx: &mut Context<Self>) -> Stateful<Div> {

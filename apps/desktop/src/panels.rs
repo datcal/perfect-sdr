@@ -122,7 +122,7 @@ impl Station {
                     right(mhz(m.frequency)),
                 )
                 .id(("memory", i))
-                .h(px(28.0))
+                .h(px(tap(28.0)))
                 .border_t_1()
                 .border_color(rgb(hue().line))
                 .cursor_pointer()

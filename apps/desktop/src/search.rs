@@ -41,6 +41,11 @@ pub const KEYS: &str = if cfg!(target_os = "macos") {
 /// Rows that are seen at once.
 const ROWS: usize = 11;
 
+/// Hits that are shown at once. On a phone the keyboard takes half of the height.
+fn shown_rows() -> usize {
+    either(7, ROWS)
+}
+
 /// Sliders that belong to the selected receiver or its radio, which [`SLIDERS`] leaves out.
 const RECEIVER_SLIDERS: [(&str, Slider); 4] = [
     ("Volume", Slider::Volume),
@@ -199,7 +204,7 @@ impl Search {
         self.chosen = row.min(self.hits.len().saturating_sub(1));
         self.top = self
             .top
-            .clamp((self.chosen + 1).saturating_sub(ROWS), self.chosen);
+            .clamp((self.chosen + 1).saturating_sub(shown_rows()), self.chosen);
     }
 }
 
@@ -658,8 +663,8 @@ impl Station {
             "enter" => self.run_chosen(),
             "down" => search.choose(if row == last { 0 } else { row + 1 }),
             "up" => search.choose(if row == 0 { last } else { row - 1 }),
-            "pagedown" => search.choose(row + ROWS),
-            "pageup" => search.choose(row.saturating_sub(ROWS)),
+            "pagedown" => search.choose(row + shown_rows()),
+            "pageup" => search.choose(row.saturating_sub(shown_rows())),
             "backspace" => {
                 search.text.pop();
                 search.look();
@@ -722,7 +727,12 @@ impl Station {
                 d.child(dim("Function, setting or frequency").pl(px(3.0)))
             });
 
-        let rows = search.hits.iter().enumerate().skip(search.top).take(ROWS);
+        let rows = search
+            .hits
+            .iter()
+            .enumerate()
+            .skip(search.top)
+            .take(shown_rows());
         let rows: Vec<_> = rows
             .map(|(i, function)| {
                 let on = i == search.chosen;
@@ -733,7 +743,7 @@ impl Station {
                 row()
                     .id(("hit", i))
                     .flex_none()
-                    .h(px(27.0))
+                    .h(px(tap(27.0)))
                     .px(px(14.0))
                     .gap(px(12.0))
                     .whitespace_nowrap()
@@ -780,7 +790,7 @@ impl Station {
         let box_ = column()
             .id("search")
             .occlude()
-            .mt(px(84.0))
+            .mt(px(either(52.0, 84.0)))
             .w(px(640.0))
             .max_w(relative(0.96))
             .bg(rgb(hue().panel))
@@ -792,16 +802,16 @@ impl Station {
             .child(
                 column()
                     .id("hits")
-                    .h(px(27.0 * ROWS as f32))
+                    .h(px(tap(27.0) * shown_rows() as f32))
                     .overflow_hidden()
                     .children(rows)
                     .on_scroll(cx.listener(|this, event: &ScrollEvent, _, cx| {
                         cx.stop_propagation();
                         let steps = this.scroll_steps(&event.delta) as isize;
-                        let last = this.search.hits.len().saturating_sub(ROWS);
+                        let last = this.search.hits.len().saturating_sub(shown_rows());
                         let top = this.search.top.saturating_add_signed(-steps * 3).min(last);
                         this.search.top = top;
-                        this.search.chosen = this.search.chosen.clamp(top, top + ROWS - 1);
+                        this.search.chosen = this.search.chosen.clamp(top, top + shown_rows() - 1);
                         cx.notify();
                     })),
             )

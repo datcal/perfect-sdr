@@ -209,7 +209,7 @@ impl Station {
                 .child(div_text(format!("{seconds:.0} s ago")).text_color(rgb(hue().text_strong)))
                 .child(
                     button("live", "Back to live", true)
-                        .h(px(20.0))
+                        .h(px(tap(20.0)))
                         .on_click(Self::act(cx, move |s| s.rewind(device, None))),
                 )
                 .children(self.info("Live", cx)),

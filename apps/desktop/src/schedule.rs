@@ -377,7 +377,8 @@ impl Station {
             };
             row()
                 .flex_none()
-                .h(px(34.0))
+                .when(!phone(), |d| d.h(px(34.0)))
+                .when(phone(), |d| d.flex_wrap().py(px(6.0)))
                 .gap(px(10.0))
                 .border_b_1()
                 .border_color(rgb(hue().line))
@@ -425,6 +426,7 @@ impl Station {
                 })
                 .collect();
             row()
+                .when(phone(), |d| d.flex_wrap())
                 .gap(px(5.0))
                 .child(self.label(label, key, cx).w(px(90.0)).flex_none())
                 .children(buttons)
@@ -445,7 +447,7 @@ impl Station {
                     cx,
                 ),
             )
-            .child(row().items_end().gap(px(10.0)).children(fields))
+            .child(row().when(phone(), |d| d.flex_wrap()).items_end().gap(px(10.0)).children(fields))
             .children(choices)
             .child(
                 row()

@@ -12,6 +12,7 @@ use gpui::{
 use crate::borders::{Border, Part};
 use crate::choice::At;
 use crate::files;
+use crate::phone::is_phone;
 use crate::sample;
 use crate::scope::Look;
 use crate::station::*;
@@ -19,7 +20,7 @@ use crate::theme::*;
 use crate::themes::Frame;
 use crate::windows::{Module, screen_key};
 
-fn khz(hz: f64) -> String {
+pub fn khz(hz: f64) -> String {
     if hz >= 1e6 {
         // Three digits at most, and none that says nothing.
         format!("{} MHz", (hz / 1e3).round() / 1e3)
@@ -42,8 +43,11 @@ impl Station {
     fn main_window(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Stateful<Div> {
         let size = window.viewport_size();
         let mut insets = window.insets().safe_area;
-        // The mark at the bottom of an iPad would cover the messages in the status bar.
-        let mark = insets.bottom.min(px(12.0));
+        let phone = is_phone(size);
+        self.phone.on = phone;
+        set_phone(phone);
+        // The mark at the bottom of an iPad would cover the messages in the status bar, that of a phone the screens.
+        let mark = insets.bottom.min(px(either(22.0, 12.0)));
         let keyboard = window.insets().ime.bottom;
         // Behind what covers the screen nothing has to move.
         let covered = self.dialog.is_some() || self.search.is_open();
@@ -59,7 +63,27 @@ impl Station {
         );
         self.take_picture(None);
         self.note_main_window(window, cx);
+        if phone {
+            self.window.0 -= f32::from(insets.left + insets.right);
+        }
         let menus = self.front.is_none();
+        let typing = keyboard > mark && !covered;
+        let content: Vec<AnyElement> = match phone {
+            true => vec![self.phone_screen(insets, typing, cx)],
+            false => vec![
+                self.top_bar(size.width, cx).into_any_element(),
+                self.ribbon_tabs(cx).into_any_element(),
+                self.ribbon(cx).into_any_element(),
+                row()
+                    .items_stretch()
+                    .flex_1()
+                    .min_h_0()
+                    .py(px(3.0))
+                    .children(self.content(cx))
+                    .into_any_element(),
+                self.status_bar().into_any_element(),
+            ],
+        };
         let search = self.search_window(menus, window, cx);
         div()
             .id("station")
@@ -90,25 +114,14 @@ impl Station {
             .when(theme().frame == Frame::Wood, |d| d.px(px(RAIL)))
             .text_color(rgb(hue().text))
             .font_family(theme().font.clone())
-            .text_size(px(theme().size))
-            .line_height(px(18.0))
+            .text_size(px(normal()))
+            .line_height(px(either(20.0, 18.0)))
             .children(grain())
             .child(self.touches(cx))
             // The clock and the battery of an iPad lie over the window, and so does its keyboard.
             .pt(insets.top)
             .pb(insets.bottom)
-            .child(self.top_bar(window.viewport_size().width, cx))
-            .child(self.ribbon_tabs(cx))
-            .child(self.ribbon(cx))
-            .child(
-                row()
-                    .items_stretch()
-                    .flex_1()
-                    .min_h_0()
-                    .py(px(3.0))
-                    .children(self.content(cx)),
-            )
-            .child(self.status_bar())
+            .children(content)
             .children(rails())
             .children(self.popup.map(|popup| self.list(popup, window, cx)))
             .children(
@@ -116,10 +129,17 @@ impl Station {
                     .filter(|_| menus)
                     .map(|menu| self.context_menu(menu, window, cx)),
             )
-            .children(
-                self.dialog
-                    .map(|dialog| self.dialog_window(dialog, cx).pb(keyboard)),
-            )
+            .children(self.dialog.map(|dialog| {
+                let window = self.dialog_window(dialog, cx);
+                match phone {
+                    false => window.pb(keyboard),
+                    true => window
+                        .pt(insets.top)
+                        .pb(keyboard.max(mark))
+                        .pl(insets.left)
+                        .pr(insets.right),
+                }
+            }))
             .children(
                 self.hint
                     .filter(|_| menus)
@@ -251,7 +271,7 @@ impl Station {
             .relative()
             .flex_1()
             .min_w_0()
-            .h(px(18.0))
+            .h(px(either(39.0, 18.0)))
             .cursor(CursorStyle::ResizeLeftRight)
             .child(
                 canvas(
@@ -264,9 +284,13 @@ impl Station {
                             origin: point(from, y + px(top)),
                             size: size(width, px(height)),
                         };
-                        window.paint_quad(fill(bar(x, 7.5, w, 3.0), rgb(hue().well)));
-                        window.paint_quad(fill(bar(x, 7.5, w * value, 3.0), rgb(hue().slider)));
-                        let thumb = bar(x + (w - px(9.0)) * value, 1.5, px(9.0), 15.0);
+                        let whole = f32::from(bounds.size.height);
+                        let line = (whole - 3.0) / 2.0;
+                        window.paint_quad(fill(bar(x, line, w, 3.0), rgb(hue().well)));
+                        window.paint_quad(fill(bar(x, line, w * value, 3.0), rgb(hue().slider)));
+                        let (wide, high) = either((14.0, 26.0), (9.0, 15.0));
+                        let left = x + (w - px(wide)) * value;
+                        let thumb = bar(left, (whole - high) / 2.0, px(wide), high);
                         window.paint_quad(fill(thumb, rgb(hue().thumb)).corner_radii(px(1.0)));
                     },
                 )
@@ -294,11 +318,11 @@ impl Station {
         cx: &mut Context<Self>,
     ) -> Div {
         row()
-            .h(px(26.0))
+            .h(px(either(39.0, 26.0)))
             .gap(px(10.0))
             .child(
                 div()
-                    .w(px(92.0))
+                    .w(px(either(104.0, 92.0)))
                     .flex_none()
                     .child(self.label(name, name, cx)),
             )
@@ -306,7 +330,7 @@ impl Station {
             .child(
                 row()
                     .justify_end()
-                    .w(px(62.0))
+                    .w(px(either(76.0, 62.0)))
                     .flex_none()
                     .whitespace_nowrap()
                     .text_color(rgb(hue().text_soft))

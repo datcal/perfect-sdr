@@ -2,6 +2,8 @@
 
 //! The plain building blocks of every screen, in the colors and shapes of the theme.
 
+use std::cell::Cell;
+
 use gpui::{
     Background, Bounds, Div, ElementId, FontWeight, PathBuilder, Pixels, SharedString, Stateful,
     canvas, div, fill, linear_color_stop, linear_gradient, point, prelude::*, px, rgb, size, svg,
@@ -21,9 +23,37 @@ pub fn clear(color: u32, opacity: u32) -> gpui::Rgba {
     gpui::rgba(color << 8 | opacity)
 }
 
+thread_local! {
+    static PHONE: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Whether what is drawn has to fit on a phone. The window decides it before it draws, see `phone.rs`.
+pub fn phone() -> bool {
+    PHONE.get()
+}
+
+pub fn set_phone(on: bool) {
+    PHONE.set(on);
+}
+
+/// Height of something to press. A finger on a phone needs more than a mouse.
+pub fn tap(height: f32) -> f32 {
+    if phone() { 44.0 } else { height }
+}
+
+/// The first on a phone, the second everywhere else.
+pub fn either<T>(on_phone: T, elsewhere: T) -> T {
+    if phone() { on_phone } else { elsewhere }
+}
+
+/// Size of most texts.
+pub fn normal() -> f32 {
+    theme().size + either(2.0, 0.0)
+}
+
 /// Size of labels and scales.
 pub fn small() -> f32 {
-    theme().size - 1.0
+    normal() - either(2.0, 1.0)
 }
 
 /// From the first color at the top to the second.
@@ -74,7 +104,7 @@ pub fn button(id: impl Into<ElementId>, label: impl Into<SharedString>, on: bool
         .flex()
         .items_center()
         .justify_center()
-        .h(px(27.0))
+        .h(px(tap(27.0)))
         .min_w(px(44.0))
         .px(px(9.0))
         .rounded(px(theme().button_radius))
@@ -93,8 +123,8 @@ pub fn flat(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Statefu
         .id(id)
         .flex()
         .items_center()
-        .h(px(24.0))
-        .px(px(7.0))
+        .h(px(tap(24.0)))
+        .px(px(either(12.0, 7.0)))
         .rounded(px(theme().radius))
         .whitespace_nowrap()
         .cursor_pointer()
@@ -109,8 +139,8 @@ pub fn close(id: impl Into<ElementId>) -> Stateful<Div> {
         .flex_none()
         .items_center()
         .justify_center()
-        .w(px(26.0))
-        .h(px(24.0))
+        .w(px(tap(26.0)))
+        .h(px(tap(24.0)))
         .rounded(px(theme().radius))
         .cursor_pointer()
         .hover(|d| d.bg(rgb(hue().button_hover)))
@@ -122,19 +152,28 @@ pub fn checkbox(id: impl Into<ElementId>, on: bool) -> Stateful<Div> {
         true => (hue().accent, hue().accent),
         false => (hue().mark, hue().input),
     };
+    let square = div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(px(either(22.0, 14.0)))
+        .rounded(px(theme().radius.min(3.0)))
+        .border_1()
+        .border_color(rgb(line))
+        .bg(rgb(back))
+        .when(on, |d| {
+            d.child(icon("check", either(18.0, 12.0), hue().accent_text))
+        });
     div()
         .id(id)
         .flex()
         .flex_none()
         .items_center()
         .justify_center()
-        .size(px(14.0))
-        .rounded(px(theme().radius.min(3.0)))
-        .border_1()
-        .border_color(rgb(line))
-        .bg(rgb(back))
+        .size(px(tap(14.0)))
         .cursor_pointer()
-        .when(on, |d| d.child(icon("check", 12.0, hue().accent_text)))
+        .child(square)
 }
 
 /// Color of a radio.

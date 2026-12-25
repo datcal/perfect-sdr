@@ -70,7 +70,7 @@ fn sign(size: f32) -> Div {
 fn headline() -> Div {
     row()
         .flex_none()
-        .h(px(28.0))
+        .h(px(tap(28.0)))
         .px(px(10.0))
         .gap(px(8.0))
         .bg(rgb(hue().header))
@@ -372,7 +372,10 @@ impl Station {
         } else {
             headline()
                 .gap(px(22.0))
-                .overflow_hidden()
+                .map(|d| match phone() {
+                    true => d.h_auto().flex_wrap().gap_y(px(4.0)).py(px(8.0)),
+                    false => d.overflow_hidden(),
+                })
                 .children(facts.map(|(name, value)| {
                     row().flex_none().gap(px(4.0)).child(dim(name)).child(value)
                 }))
@@ -493,7 +496,7 @@ impl Station {
             let [name, down, up, mode] = cells;
             row()
                 .w_full()
-                .h(px(28.0))
+                .h(px(tap(28.0)))
                 .px(px(6.0))
                 .whitespace_nowrap()
                 .child(name.flex_1())
@@ -564,7 +567,7 @@ impl Station {
                         .children(rows)
                         .child(
                             row()
-                                .h(px(28.0))
+                                .h(px(tap(28.0)))
                                 .mt(px(4.0))
                                 .px(px(6.0))
                                 .justify_between()
@@ -575,7 +578,7 @@ impl Station {
                         )
                         .children(sending.map(|hz| {
                             row()
-                                .h(px(28.0))
+                                .h(px(tap(28.0)))
                                 .px(px(6.0))
                                 .justify_between()
                                 .child(dim("Send on"))
@@ -665,7 +668,9 @@ impl Station {
             .child(
                 headline()
                     .pr(px(4.0))
-                    .child(self.title("Selected pass", "Selected pass", cx))
+                    .when(!phone(), |d| {
+                        d.child(self.title("Selected pass", "Selected pass", cx))
+                    })
                     .child(div().text_color(rgb(hue().text_soft)).child(format!(
                         "{}, {} to {}",
                         satellite.name,
@@ -679,7 +684,7 @@ impl Station {
                             if tracked {
                                 "Tracking"
                             } else {
-                                "Track this satellite"
+                                either("Track", "Track this satellite")
                             },
                         )
                         .on_click(Self::act(cx, move |s| s.track(index))),
@@ -889,10 +894,23 @@ impl Station {
         let now = now();
         let line = |cells: [Div; 7]| {
             let [name, rise, wait, highest, length, path, record] = cells;
+            if phone() {
+                return row()
+                    .w_full()
+                    .flex_none()
+                    .h(px(tap(28.0)))
+                    .pl(px(2.0))
+                    .whitespace_nowrap()
+                    .child(name.flex_1().min_w_0().truncate())
+                    .child(rise.w(px(56.0)))
+                    .child(wait.w(px(76.0)))
+                    .child(highest.w(px(62.0)))
+                    .child(record.w(px(66.0)));
+            }
             row()
                 .w_full()
                 .flex_none()
-                .h(px(28.0))
+                .h(px(tap(28.0)))
                 .px(px(6.0))
                 .whitespace_nowrap()
                 .child(name.w(px(131.0)))

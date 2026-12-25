@@ -34,6 +34,7 @@ use crate::mcp;
 use crate::measure::Measuring;
 use crate::orbit::{SATELLITES, Sky};
 use crate::passes::{self, Watch};
+use crate::phone::Phone;
 use crate::playback::Player;
 use crate::propagation::Propagation;
 use crate::qo100::{self, Transponder};
@@ -674,6 +675,7 @@ pub struct Station {
     pub silent: bool,
 
     pub screen: Screen,
+    pub phone: Phone,
     /// Last ribbon tab of each screen, "Home" if there is none.
     pub tabs: HashMap<Screen, &'static str>,
     pub layout: Layout,
@@ -935,6 +937,7 @@ impl Station {
             player: Player::default(),
             silent: start.mute,
             screen: Screen::Receive,
+            phone: Phone::default(),
             tabs: HashMap::new(),
             layout: Layout::Stacked,
             maximized: None,
@@ -1470,6 +1473,9 @@ impl Station {
     }
 
     pub fn toggle(&mut self, name: &'static str) {
+        if self.open_part(name) {
+            return;
+        }
         let on = !self.is_on(name);
         if let Some(index) = RECORDINGS.iter().position(|r| *r == name) {
             if on {
@@ -1797,6 +1803,7 @@ impl Station {
 
     pub fn show(&mut self, screen: Screen) {
         self.screen = screen;
+        self.leave_page();
         self.popup = None;
         self.menu = None;
         self.hint = None;
@@ -2451,6 +2458,7 @@ impl Station {
 
     /// Tunes and sets the mode, unless the frequency cannot be reached.
     pub fn jump_with(&mut self, frequency: f64, mode: Mode) {
+        self.leave_page();
         self.jump(frequency);
         if self.receiver().is_some_and(|r| r.frequency == frequency) {
             self.set_mode(mode);
@@ -2512,7 +2520,7 @@ impl Station {
     /// Radios on the screen and in how many columns.
     pub fn arrangement(&self) -> (Vec<&Radio>, usize) {
         let here = |r: &&Radio| !self.is_out(Module::Radio(r.device));
-        if self.screen != Screen::Receive {
+        if self.screen != Screen::Receive || self.phone.on {
             return (self.current().into_iter().filter(here).collect(), 1);
         }
         let shown: Vec<&Radio> = match (self.maximized, self.layout) {
@@ -2979,6 +2987,7 @@ impl Station {
     // Keyboard
 
     pub fn edit(&mut self, field: &'static str) {
+        self.show_field(field);
         self.editing = Some(field);
         self.wants_keyboard = true;
     }

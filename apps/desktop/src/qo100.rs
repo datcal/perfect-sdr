@@ -891,7 +891,7 @@ impl Station {
         let siren = report.is_some_and(|r| r.siren.is_some());
         let line = |label: Div, value: String, strong: bool| {
             row()
-                .h(px(28.0))
+                .h(px(tap(28.0)))
                 .px(px(6.0))
                 .justify_between()
                 .border_t_1()
