@@ -896,8 +896,12 @@ impl Station {
         let details = row()
             .items_stretch()
             .gap(px(10.0))
-            .flex_1()
             .min_h_0()
+            // Upright, all lines of the beacon need this much.
+            .map(|d| match upright {
+                true => d.flex_none().h(px(290.0)),
+                false => d.flex_1(),
+            })
             .child(
                 self.close_up(cx)
                     .relative()

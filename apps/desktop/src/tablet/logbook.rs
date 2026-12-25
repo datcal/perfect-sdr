@@ -198,6 +198,9 @@ impl Station {
             (0, _) => Some(
                 "No contacts yet. Write the first one, or import an ADIF file from another logbook under the three dots.",
             ),
+            (_, 0) if self.tablet.writing && self.text("Search").trim().is_empty() => {
+                Some("No earlier contact with this callsign.")
+            }
             (_, 0) => Some("No contact fits the search and what is chosen above."),
             _ => None,
         };

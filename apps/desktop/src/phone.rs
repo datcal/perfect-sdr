@@ -60,8 +60,8 @@ pub struct Phone {
     picker: Option<&'static str>,
     /// The radio that was asked for last, until it answers.
     connecting: Option<usize>,
-    /// The sample signals made room for it, and come back if it does not answer.
-    instead_of_samples: bool,
+    /// How the sample signals stood that made room for it. They come back if it does not answer.
+    instead_of_samples: Option<Layout>,
     /// The contact that has a page now. Its place in the list may change.
     contact: Option<String>,
     satellite_globe: Globe,

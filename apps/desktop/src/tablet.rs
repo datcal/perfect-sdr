@@ -351,6 +351,18 @@ fn corners(radius: f32, back: u32, outline: Option<u32>) -> Div {
         }))
 }
 
+/// The values below the signal, and the sheet that each of them opens.
+const VALUES: [(&str, Sheet); 8] = [
+    ("Mode", Sheet::Mode),
+    ("Filter", Sheet::Mode),
+    ("Squelch", Sheet::Gain),
+    ("RF gain", Sheet::Gain),
+    ("AGC", Sheet::Gain),
+    ("Noise reduction", Sheet::Noise),
+    ("Noise blanker", Sheet::Noise),
+    ("Notch", Sheet::Noise),
+];
+
 /// Where a sheet stands beside what opened it.
 #[derive(Clone, Copy, PartialEq)]
 enum Stands {
@@ -960,6 +972,10 @@ impl Station {
             .w(px(22.0))
             .h(px(10.0))
         });
+        let above = match stands {
+            Stands::Above(key) => Some(key),
+            _ => None,
+        };
         Self::cover("sheet cover", cx, |s| {
             if s.tablet.adds_radio() {
                 s.give_up();
@@ -968,6 +984,31 @@ impl Station {
             s.editing = None;
             s.entry.clear();
         })
+        // Touching another value goes there without closing it first.
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |this, event: &gpui::MouseDownEvent, _, cx| {
+                let places = this.places.borrow();
+                let touched = VALUES.iter().find(|(key, _)| {
+                    let place = places.get(&Place::Opener(key));
+                    place.is_some_and(|p| p.contains(&event.position))
+                });
+                let Some(&(key, sheet)) =
+                    touched.filter(|(key, _)| above.is_some_and(|above| above != *key))
+                else {
+                    return;
+                };
+                // The same touch closes the sheet that is open.
+                let station = cx.entity();
+                cx.defer(move |cx| {
+                    station.update(cx, |s, cx| {
+                        s.tablet.sheet = Some(sheet);
+                        s.tablet.opener = key;
+                        cx.notify();
+                    })
+                });
+            }),
+        )
         .when(stands == Stands::Middle, |d| d.bg(rgba(0x00000077)))
         .child(box_)
         .children(tip)
