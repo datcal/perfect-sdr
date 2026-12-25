@@ -7,3 +7,6 @@
 
 Take the pictures in the simulator of an iPhone Pro Max and of a 13-inch iPad, with `xcrun simctl io booted screenshot`.
 Use only the sample radios and a made-up callsign and place.
+
+To send them, prepare a version first, then give [`app_store.py`](app_store.py) the folder that `build.js` has made:
+`apps/ios/store/app_store.py pictures FOLDER`. A picture that is already there is not sent again.
