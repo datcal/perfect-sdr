@@ -8,6 +8,7 @@ folder has what only these two need to build and install it:
 |---|---|
 | [`build.sh`](build.sh) | Builds the app, for the simulator or for your iPad or iPhone, and installs it there |
 | [`project.yml`](project.yml) | The Xcode project that signs the app |
+| [`Assets.xcassets`](Assets.xcassets) | The app icon, for the normal, dark and tinted home screen |
 | [`Info.plist`](Info.plist) | What iPadOS and iOS have to know about the app, such as its name and the permissions it asks for |
 
 What the app asks the system for, such as sound, files and touches, is in [`apps/desktop/src/ios.rs`](../desktop/src/ios.rs).
