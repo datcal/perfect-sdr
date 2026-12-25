@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.20.0](https://github.com/perfect-sdr/perfect-sdr/compare/v0.19.1...v0.20.0) (2026-12-25)
+
+
+### Features
+
+* send error reports to the developer if the person wants it ([c5d8015](https://github.com/perfect-sdr/perfect-sdr/commit/c5d8015ca4bdd247c1cf32fd487d032f756dddc8))
+
 ## [0.19.1](https://github.com/datcal/perfect-sdr/compare/v0.19.0...v0.19.1) (2026-12-25)
 
 
