@@ -425,6 +425,7 @@ impl Station {
             return;
         }
         let changed = self.changing.clone();
+        let by_hand = !self.has_receiver_here();
         let through = self.shows_qo100() && self.qo100_downlink().is_some();
         if changed.is_none() && through && self.text("Satellite").is_empty() {
             self.texts.insert("Satellite", "QO-100".into());
@@ -453,6 +454,8 @@ impl Station {
                 if self.text("UTC").trim() != entry.time() {
                     entry.set_time(self.text("UTC"))?;
                 }
+            }
+            if changed.is_some() || by_hand {
                 let mhz = self.text("MHz").trim().replace(',', ".");
                 if mhz != entry.mhz() {
                     let number = mhz.parse::<f64>().ok();
@@ -472,10 +475,29 @@ impl Station {
         }
     }
 
+    pub fn has_receiver_here(&self) -> bool {
+        self.receiver().is_some()
+    }
+
+    /// The fields that are there now. Frequency and mode are typed if no radio knows them.
+    pub fn form_fields(&self) -> Vec<&'static str> {
+        let by_hand = self.changing.is_some() || !self.has_receiver_here();
+        let there = |field: &&str| match *field {
+            "Date" | "UTC" => self.changing.is_some(),
+            "MHz" | "Mode" => by_hand,
+            _ => true,
+        };
+        FORM.into_iter().filter(there).collect()
+    }
+
     /// Empties the fields for the next contact.
     pub fn clear_form(&mut self) {
-        self.changing = None;
+        // Without a radio the next contact is mostly on the same band.
+        let stays = self.changing.take().is_none() && !self.has_receiver_here();
         for field in FORM {
+            if stays && matches!(field, "MHz" | "Mode") {
+                continue;
+            }
             let text = match field {
                 "Sent" | "Received" => "59",
                 _ => "",

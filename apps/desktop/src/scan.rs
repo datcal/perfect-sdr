@@ -927,22 +927,26 @@ impl Station {
             cx,
         ));
         parts.extend([HEARD, WAIT, CARE].map(|name| self.scan_choice(name, cx)));
-        column()
-            .id("scan controls")
-            .flex_none()
-            .bg(rgb(hue().panel))
-            .overflow_y_scroll()
-            .px(px(12.0))
-            .py(px(10.0))
-            .gap(px(12.0))
-            .child(
-                row()
-                    .flex_none()
-                    .justify_between()
-                    .child(dim("Changes count at once"))
-                    .children(self.out_button(Module::ScanControls, cx)),
-            )
-            .children(parts)
+        self.scrolls(
+            "scan controls",
+            column()
+                .id("scan controls")
+                .flex_none()
+                .bg(rgb(hue().panel))
+                .overflow_y_scroll()
+                .px(px(12.0))
+                .py(px(10.0))
+                .gap(px(12.0))
+                .child(
+                    row()
+                        .flex_none()
+                        .justify_between()
+                        .child(dim("Changes count at once"))
+                        .children(self.out_button(Module::ScanControls, cx)),
+                )
+                .children(parts),
+            cx,
+        )
     }
 
     /// The whole band as one spectrum and waterfall.
@@ -1335,16 +1339,20 @@ impl Station {
             .bg(rgb(hue().panel))
             .child(head)
             .child(
-                column()
-                    .id("found rows")
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .children(rows)
-                    .when(empty, |d| {
-                        let text = "Signals are listed here as soon as they are found.";
-                        d.child(dim(text).px(px(10.0)).py(px(8.0)))
-                    }),
+                self.scrolls(
+                    "found rows",
+                    column()
+                        .id("found rows")
+                        .flex_1()
+                        .min_h_0()
+                        .overflow_y_scroll()
+                        .children(rows)
+                        .when(empty, |d| {
+                            let text = "Signals are listed here as soon as they are found.";
+                            d.child(dim(text).px(px(10.0)).py(px(8.0)))
+                        }),
+                    cx,
+                ),
             )
     }
 

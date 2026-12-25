@@ -215,7 +215,7 @@ const TOOLS: &[Tool] = &[
             (
                 "window",
                 "string",
-                "radios, settings, recordings, layouts or none",
+                "radios, settings, recordings, schedule, layouts or none",
             ),
             ("page", "string", "Page of the settings"),
             (
@@ -303,6 +303,31 @@ const TOOLS: &[Tool] = &[
                 "Opens this one and plays it: a name from the list, or the path of a WAV or FLAC file",
             ),
             ("seconds", "number", "Goes to this moment of the recording"),
+        ],
+    ),
+    tool(
+        "schedule",
+        false,
+        "Lists, adds and deletes recordings that begin at a chosen time. The app has to run then, with a radio. The \
+         receiver of the Receive screen is tuned for it and goes back afterwards.",
+        &[
+            ("action", "string", "list (default), add or delete"),
+            ("number", "integer", "For delete: its number in the list"),
+            ("date", "string", "UTC date, as 2026-12-24. Default: today"),
+            ("time", "string", "UTC time of the start, as 21:47"),
+            ("minutes", "integer", "1 to 1440, default 60"),
+            (
+                "frequency_hz",
+                "number",
+                "In Hz. Default: that of the receiver",
+            ),
+            (
+                "mode",
+                "string",
+                "WFM, NFM, AM, USB, LSB or CW. Default: that of the receiver",
+            ),
+            ("record", "string", "Sound (default), Spectrum or Both"),
+            ("repeat", "string", "Once (default), Daily or Weekly"),
         ],
     ),
     tool(
@@ -665,7 +690,8 @@ const CHANGED_CONTACT: &[(&str, &str, &str)] = contact_arguments!(
 );
 
 /// The switches that are off at the start; [`ON`] has the others.
-const OFF: [&str; 25] = [
+const OFF: [&str; 26] = [
+    qo100::AIM,
     journal::SWITCH,
     transceiver::SWITCH,
     "Peak hold",
@@ -1083,6 +1109,23 @@ impl Station {
                 let (action, file) = (given.text("action")?, given.text("file")?);
                 let seconds = given.number("seconds")?;
                 return self.playback_command(action.as_deref(), file.as_deref(), seconds);
+            }
+            "schedule" => {
+                let mode = match given.text("mode")? {
+                    Some(name) => Some(find("mode", &name, Mode::ALL, |m| m.label())?),
+                    None => None,
+                };
+                let action = given.text("action")?;
+                return self.schedule_command(
+                    action.as_deref(),
+                    given.whole("number")?,
+                    (given.text("date")?, given.text("time")?),
+                    given.whole("minutes")?,
+                    given.number("frequency_hz")?,
+                    mode,
+                    given.text("record")?,
+                    given.text("repeat")?,
+                );
             }
             "rewind" => {
                 let device = self.connected(given.text("radio")?)?;
@@ -1748,12 +1791,16 @@ impl Station {
                 ("radios", Some(Dialog::Radios)),
                 ("settings", Some(Dialog::Settings)),
                 ("recordings", Some(Dialog::Recordings)),
+                ("schedule", Some(Dialog::Schedule)),
                 ("layouts", Some(Dialog::Layouts)),
                 ("none", None),
             ];
             self.dialog = find("window", &name, all, |w| w.0)?.1;
             self.menu = None;
             self.popup = None;
+            if self.dialog == Some(Dialog::Schedule) {
+                self.show_schedule();
+            }
         }
         if let Some(name) = given.text("layout")? {
             if self.use_layout(&name).is_err() {
@@ -1870,6 +1917,7 @@ impl Station {
             "receivers": receivers,
             "recordings": recordings,
             "playing": self.playback_state(),
+            "schedule": self.schedule_state(),
             "sstv": self.picture_state(),
             "transceiver": self.transceiver_state(),
             "screen": self.screen.label(),
@@ -1878,6 +1926,7 @@ impl Station {
                 Dialog::Radios => "radios",
                 Dialog::Settings => "settings",
                 Dialog::Recordings => "recordings",
+                Dialog::Schedule => "schedule",
                 Dialog::Layouts => "layouts",
                 Dialog::Question => "question",
             }),

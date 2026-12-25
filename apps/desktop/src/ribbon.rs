@@ -632,7 +632,7 @@ impl Station {
             .children(buttons)
     }
 
-    pub fn ribbon(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+    pub fn ribbon(&self, cx: &mut Context<Self>) -> Div {
         let groups = match self.screen {
             _ if self.tab() == "Windows" => self.windows_ribbon(cx),
             Screen::Receive => self.receive_ribbon(cx),
@@ -704,7 +704,7 @@ impl Station {
             ],
         };
         // Wider than the window with many receivers.
-        row()
+        let ribbon = row()
             .id("ribbon")
             .items_stretch()
             .flex_none()
@@ -715,7 +715,8 @@ impl Station {
             .children(grain())
             .border_b_1()
             .border_color(rgb(hue().edge))
-            .children(groups)
+            .children(groups);
+        self.with_arrows(ribbon, cx)
     }
 
     fn receive_ribbon(&self, cx: &mut Context<Self>) -> Vec<Stateful<Div>> {
@@ -981,12 +982,7 @@ impl Station {
                 ),
                 self.pictures(
                     "By itself",
-                    vec![(
-                        "Schedule",
-                        "cal",
-                        "Schedule",
-                        Do(|s| s.open_settings("Recording")),
-                    )],
+                    vec![("Schedule", "cal", "Schedule", Do(Self::show_schedule))],
                     cx,
                 ),
             ],
@@ -1244,6 +1240,22 @@ impl Station {
                                     Switch("Beacon level"),
                                 ),
                                 ("Details", "dsp", "Details", Switch("Details")),
+                            ],
+                            cx,
+                        ),
+                        self.pictures(
+                            "Dish",
+                            vec![
+                                (qo100::AIM, "sound", qo100::AIM, Switch(qo100::AIM)),
+                                (
+                                    "LNB",
+                                    "dish",
+                                    qo100::LNB,
+                                    Do(|s| {
+                                        s.open_settings("Satellites");
+                                        s.edit(qo100::LNB);
+                                    }),
+                                ),
                             ],
                             cx,
                         ),

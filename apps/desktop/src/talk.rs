@@ -271,48 +271,52 @@ impl Station {
                 None,
             );
         });
-        column()
-            .id("beacon")
-            .bg(rgb(hue().panel))
-            .overflow_y_scroll()
-            .child(
-                head()
-                    .child(self.title("Beacon", qo100::LOCK, cx))
-                    .child(div().flex_1())
-                    .child(
-                        flat("lock", if on { "Lock is on" } else { "Lock is off" })
-                            .on_click(Self::act(cx, |s| s.toggle(qo100::LOCK))),
-                    )
-                    .children(self.out_button(Module::Beacon, cx)),
-            )
-            .child(
-                body()
-                    .gap_0()
-                    .child(line(
-                        div().child("Middle beacon"),
-                        format!("{:.3} MHz", qo100::BEACON / 1e6),
-                    ))
-                    .children(self.beacon_lines(cx).into_iter().take(3))
-                    .child(div().mt(px(4.0)).h(px(54.0)).child(graph))
-                    .child(
-                        row()
-                            .px(px(6.0))
-                            .justify_between()
-                            .text_size(px(small()))
-                            .text_color(rgb(hue().text_dim))
-                            .child("30 min ago")
-                            .child("Now"),
-                    )
-                    .child(
-                        line(
-                            self.label("LNB", qo100::LNB, cx),
-                            format!("{} MHz", self.converter() / 1e6),
+        self.scrolls(
+            "beacon",
+            column()
+                .id("beacon")
+                .bg(rgb(hue().panel))
+                .overflow_y_scroll()
+                .child(
+                    head()
+                        .child(self.title("Beacon", qo100::LOCK, cx))
+                        .child(div().flex_1())
+                        .child(
+                            flat("lock", if on { "Lock is on" } else { "Lock is off" })
+                                .on_click(Self::act(cx, |s| s.toggle(qo100::LOCK))),
                         )
-                        .id("lnb")
-                        .cursor_pointer()
-                        .on_click(Self::act(cx, |s| s.open_settings("Satellites"))),
-                    ),
-            )
+                        .children(self.out_button(Module::Beacon, cx)),
+                )
+                .child(
+                    body()
+                        .gap_0()
+                        .child(line(
+                            div().child("Middle beacon"),
+                            format!("{:.3} MHz", qo100::BEACON / 1e6),
+                        ))
+                        .children(self.beacon_lines(cx).into_iter().take(3))
+                        .child(div().mt(px(4.0)).h(px(54.0)).child(graph))
+                        .child(
+                            row()
+                                .px(px(6.0))
+                                .justify_between()
+                                .text_size(px(small()))
+                                .text_color(rgb(hue().text_dim))
+                                .child("30 min ago")
+                                .child("Now"),
+                        )
+                        .child(
+                            line(
+                                self.label("LNB", qo100::LNB, cx),
+                                format!("{} MHz", self.converter() / 1e6),
+                            )
+                            .id("lnb")
+                            .cursor_pointer()
+                            .on_click(Self::act(cx, |s| s.open_settings("Satellites"))),
+                        ),
+                ),
+            cx,
+        )
     }
 
     /// Where the dish has to look, for the place of the station.
@@ -433,6 +437,15 @@ impl Station {
                         .child(value("LNB skew", to.skew.abs())),
                 )
                 .child(div().mt(px(4.0)).child(words))
+                .child(
+                    row()
+                        .gap(px(8.0))
+                        .child(
+                            button("aim", qo100::AIM, self.is_on(qo100::AIM))
+                                .on_click(Self::act(cx, |s| s.toggle(qo100::AIM))),
+                        )
+                        .children(self.info(qo100::AIM, cx)),
+                )
                 .child(dim(format!(
                     "{:.0} km away. Azimuth from true north.",
                     to.distance
@@ -443,18 +456,22 @@ impl Station {
     /// The right side: receive, compare, send, log.
     pub fn talk(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         let here = self.qo100_downlink();
-        column()
-            .id("talk")
-            .flex_none()
-            .w(px(self.extent(Part::Talk)))
-            .bg(rgb(hue().panel))
-            .overflow_y_scroll()
-            .child(self.listening(here, cx))
-            .when(here.is_some(), |d| {
-                d.child(self.compared(cx))
-                    .child(self.sending(cx))
-                    .child(self.quick_log(cx))
-            })
+        self.scrolls(
+            "talk",
+            column()
+                .id("talk")
+                .flex_none()
+                .w(px(self.extent(Part::Talk)))
+                .bg(rgb(hue().panel))
+                .overflow_y_scroll()
+                .child(self.listening(here, cx))
+                .when(here.is_some(), |d| {
+                    d.child(self.compared(cx))
+                        .child(self.sending(cx))
+                        .child(self.quick_log(cx))
+                }),
+            cx,
+        )
     }
 
     fn listening(&self, here: Option<f64>, cx: &mut Context<Self>) -> Div {

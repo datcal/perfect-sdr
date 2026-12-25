@@ -41,7 +41,9 @@ use crate::records::{Ask, Contact, FileWish, Memory, Records};
 use crate::rewind;
 use crate::sample;
 use crate::scan::Scan;
+use crate::schedule::{self, Schedule};
 use crate::scope::{Aim, Mark, Palette, ROW_TIME, Scope};
+use crate::scroll::Scrolled;
 use crate::search::Search;
 use crate::sound::{self, Output};
 use crate::sync::{self, Sync};
@@ -543,6 +545,8 @@ pub enum Dialog {
     Settings,
     /// What can be played.
     Recordings,
+    /// What is recorded at chosen times.
+    Schedule,
     /// Saved arrangements.
     Layouts,
     /// Asks before something is deleted, see [`Station::question`].
@@ -744,6 +748,8 @@ pub struct Station {
     pub pass: usize,
     /// Numbers of the passes with a tick for recording.
     pub watch: Watch,
+    pub schedule: Schedule,
+    pub scrolled: Scrolled,
 
     /// Frequency being typed, in MHz.
     pub entry: String,
@@ -813,6 +819,8 @@ enum Drag {
     Axis(usize),
     /// The seconds beside the waterfall of this device, from this height and with this moment at the top.
     Time(usize, Pixels, Instant),
+    /// The bar beside a list, from this height and with the list scrolled this far.
+    Scroll(&'static str, Pixels, Pixels),
     /// A box to measure in, see `measure.rs`.
     Box,
 }
@@ -874,6 +882,11 @@ impl Station {
                 ("Grid locator", String::new()),
                 ("Height, m", String::new()),
                 (passes::TICKS, String::new()),
+                (schedule::PLANS, String::new()),
+                (schedule::DATE, String::new()),
+                (schedule::START, String::new()),
+                (schedule::LENGTH, String::new()),
+                (schedule::FREQUENCY, String::new()),
                 (layouts::NAME, String::new()),
                 (sound::SPEAKER, String::new()),
                 (sound::SPEAKER_NAME, String::new()),
@@ -948,6 +961,9 @@ impl Station {
                 ("Map band", "20 m"),
                 (passes::REMIND, "10 min"),
                 (passes::RECORD_AS, "Sound"),
+                (schedule::MODE, "NFM"),
+                (schedule::RECORD, "Sound"),
+                (schedule::REPEAT, "Once"),
                 ("Audio format", "FLAC"),
                 (rewind::KEEP, "1 min"),
                 (rewind::LEAD, "5 s"),
@@ -995,6 +1011,8 @@ impl Station {
             was_up: true,
             pass: 0,
             watch: Watch::default(),
+            schedule: Schedule::default(),
+            scrolled: Scrolled::default(),
             entry: String::new(),
             places: Rc::default(),
             measuring: Measuring::default(),
@@ -1322,6 +1340,7 @@ impl Station {
         self.correct_doppler(now);
         if self.ticks.is_multiple_of(40) {
             self.follow_passes();
+            self.follow_schedule();
         }
     }
 
@@ -2797,6 +2816,10 @@ impl Station {
         }
     }
 
+    pub fn hold_bar(&mut self, name: &'static str, y: Pixels) {
+        self.dragging = Some(Drag::Scroll(name, y, self.scroll_place(name)));
+    }
+
     pub fn open_menu(&mut self, device: usize, position: Point<Pixels>) {
         if let Some(frequency) = self.frequency_at(device, position) {
             let radio = self.radio(device);
@@ -2827,6 +2850,7 @@ impl Station {
         match drag {
             Drag::Slider(slider) => self.slide(slider, position),
             Drag::Box => self.pull_box(position),
+            Drag::Scroll(name, from, place) => self.pull_bar(name, place, position.y - from),
             Drag::Level(_, from, floor) => {
                 let moved = f32::from(position.y - from);
                 self.set_value(
@@ -2905,6 +2929,7 @@ impl Station {
     fn edit_key(&mut self, field: &'static str, event: &KeyDownEvent, cx: &mut Context<Self>) {
         let key = &event.keystroke;
         self.unsaved = true;
+        let there = self.form_fields();
         let text = self.texts.entry(field).or_default();
         let mut typed = None;
         if key.modifiers.secondary(cx) {
@@ -2919,6 +2944,7 @@ impl Station {
                         _ if FORM.contains(&field) => self.log_contact(),
                         "Memory name" => self.rename_memory(),
                         layouts::NAME => self.save_typed_layout(),
+                        _ if schedule::FIELDS.contains(&field) => self.add_typed_plan(),
                         transmit::TEXT => self.send_morse(),
                         _ if let Some(device) = ADDRESSES.iter().position(|a| *a == field) => {
                             self.connect(device)
@@ -2928,10 +2954,15 @@ impl Station {
                     return;
                 }
                 "tab" if let Some(place) = FORM.iter().position(|f| *f == field) => {
-                    // The last four are only there while a contact is changed.
-                    let count = if self.changing.is_some() { 11 } else { 7 };
+                    let place = there.iter().position(|f| *f == FORM[place]).unwrap_or(0);
+                    let count = there.len();
                     let step = if key.modifiers.shift { count - 1 } else { 1 };
-                    self.editing = Some(FORM[(place + step) % count]);
+                    self.editing = Some(there[(place + step) % count]);
+                }
+                "tab" if let Some(place) = schedule::FIELDS.iter().position(|f| *f == field) => {
+                    let count = schedule::FIELDS.len();
+                    let step = if key.modifiers.shift { count - 1 } else { 1 };
+                    self.editing = Some(schedule::FIELDS[(place + step) % count]);
                 }
                 "escape" if self.changing.is_some() && FORM.contains(&field) => {
                     self.editing = None;

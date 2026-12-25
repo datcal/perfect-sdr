@@ -199,11 +199,16 @@ impl Station {
             field("Satellite", "Satellite").w(px(84.0)),
             field("Comment", "Comment").flex_1().min_w(px(60.0)),
         ];
-        // A new contact takes these from the radio and the clock.
+        // A new contact takes these from the clock and, if there is one, from the radio.
         let details = changing.then(|| {
             [
                 field("Date", "Date").w(px(92.0)),
                 field("UTC", "UTC").w(px(56.0)),
+            ]
+        });
+        let by_hand = changing || !self.has_receiver_here();
+        let tuned = by_hand.then(|| {
+            [
                 field("MHz", "MHz").w(px(92.0)),
                 field("Mode", "Mode").w(px(56.0)),
             ]
@@ -218,7 +223,8 @@ impl Station {
             .bg(rgb(hue().panel))
             .children(fields)
             .children(details.into_iter().flatten())
-            .when(!changing, |d| {
+            .children(tuned.into_iter().flatten())
+            .when(!by_hand, |d| {
                 d.child(
                     column()
                         .flex_none()
@@ -379,68 +385,72 @@ impl Station {
             .collect();
         let (sent, received) = (c.card_sent, c.card == "Received");
         let (id, same) = (c.id.clone(), c.id.clone());
-        column()
-            .id("card")
-            .flex_1()
-            .min_h_0()
-            .overflow_y_scroll()
-            .bg(rgb(hue().panel))
-            .px(px(12.0))
-            .py(px(10.0))
-            .gap(px(8.0))
-            .child(
-                row()
-                    .flex_none()
-                    .justify_between()
-                    .child(
-                        self.title(c.call.clone(), "Selected contact", cx)
-                            .text_size(px(17.0))
-                            .line_height(px(20.0)),
-                    )
-                    .gap(px(8.0))
-                    .child(div().flex_1())
-                    .child(div().text_color(rgb(hue().text_soft)).child(who.join(", ")))
-                    .children(self.out_button(Module::Card, cx)),
-            )
-            .child(self.card_picture(c))
-            .child(
-                self.title("Card design", "Card design", cx)
-                    .flex_none()
-                    .h(px(24.0)),
-            )
-            .child(self.choose("Card design", cx))
-            .child(
-                row()
-                    .flex_none()
-                    .gap(px(5.0))
-                    .child(
-                        button("save", "Save as picture", false)
-                            .on_click(Self::act(cx, Self::save_selected_card)),
-                    )
-                    .child(
-                        button(
-                            "sent",
-                            if sent {
-                                "Marked as sent"
-                            } else {
-                                "Mark as sent"
-                            },
-                            sent,
+        self.scrolls(
+            "card",
+            column()
+                .id("card")
+                .flex_1()
+                .min_h_0()
+                .overflow_y_scroll()
+                .bg(rgb(hue().panel))
+                .px(px(12.0))
+                .py(px(10.0))
+                .gap(px(8.0))
+                .child(
+                    row()
+                        .flex_none()
+                        .justify_between()
+                        .child(
+                            self.title(c.call.clone(), "Selected contact", cx)
+                                .text_size(px(17.0))
+                                .line_height(px(20.0)),
                         )
-                        .on_click(Self::act(cx, move |s| {
-                            s.alter(&id, |c, today| c.set_card_sent(!sent, today))
-                        })),
-                    )
-                    .child(
-                        button("received", "Card received", received).on_click(Self::act(
-                            cx,
-                            move |s| {
-                                s.alter(&same, |c, today| c.set_card_received(!received, today))
-                            },
-                        )),
-                    )
-                    .children(self.info("Card actions", cx)),
-            )
+                        .gap(px(8.0))
+                        .child(div().flex_1())
+                        .child(div().text_color(rgb(hue().text_soft)).child(who.join(", ")))
+                        .children(self.out_button(Module::Card, cx)),
+                )
+                .child(self.card_picture(c))
+                .child(
+                    self.title("Card design", "Card design", cx)
+                        .flex_none()
+                        .h(px(24.0)),
+                )
+                .child(self.choose("Card design", cx))
+                .child(
+                    row()
+                        .flex_none()
+                        .gap(px(5.0))
+                        .child(
+                            button("save", "Save as picture", false)
+                                .on_click(Self::act(cx, Self::save_selected_card)),
+                        )
+                        .child(
+                            button(
+                                "sent",
+                                if sent {
+                                    "Marked as sent"
+                                } else {
+                                    "Mark as sent"
+                                },
+                                sent,
+                            )
+                            .on_click(Self::act(cx, move |s| {
+                                s.alter(&id, |c, today| c.set_card_sent(!sent, today))
+                            })),
+                        )
+                        .child(
+                            button("received", "Card received", received).on_click(Self::act(
+                                cx,
+                                move |s| {
+                                    s.alter(&same, |c, today| c.set_card_received(!received, today))
+                                },
+                            )),
+                        )
+                        .children(self.info("Card actions", cx)),
+                ),
+            cx,
+        )
     }
 
     fn card_picture(&self, c: &Contact) -> Div {

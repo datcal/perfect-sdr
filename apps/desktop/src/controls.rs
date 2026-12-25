@@ -310,68 +310,72 @@ impl Station {
         let blanker_row = switched("Blanker", Slider::Blanker, blanker.clone(), cx);
         let notch_row = switched("Notch", Slider::Notch, notch.clone(), cx);
 
-        panel
-            .child(
-                column()
-                    .flex_none()
-                    .px(px(12.0))
-                    .py(px(6.0))
-                    .gap(px(7.0))
-                    .child(
-                        column()
-                            .child(head)
-                            .child(self.digits(self.selected(), 1.0, cx)),
-                    )
-                    .child(
-                        column().child(s_meter).child(
-                            row().justify_between().mt(px(3.0)).child(strength).child(
-                                self.label(snr, "Signal level", cx)
-                                    .text_color(rgb(hue().text_dim)),
+        self.scrolls(
+            "controls",
+            panel
+                .child(
+                    column()
+                        .flex_none()
+                        .px(px(12.0))
+                        .py(px(6.0))
+                        .gap(px(7.0))
+                        .child(
+                            column()
+                                .child(head)
+                                .child(self.digits(self.selected(), 1.0, cx)),
+                        )
+                        .child(
+                            column().child(s_meter).child(
+                                row().justify_between().mt(px(3.0)).child(strength).child(
+                                    self.label(snr, "Signal level", cx)
+                                        .text_color(rgb(hue().text_dim)),
+                                ),
                             ),
-                        ),
-                    )
-                    .child(volume)
-                    .child(self.audio_spectrum(rx, radio, level, cx)),
-            )
-            .child(self.fold(
-                "Mode",
-                "Mode",
-                rx.mode.label().into(),
-                grid(modes.into(), 3),
-                cx,
-            ))
-            .child(self.fold("Filter", "Filter", format!("{} kHz", rx.width), filter, cx))
-            .child(self.fold(
-                "AGC",
-                "AGC",
-                self.option("AGC").into(),
-                grid(speeds.into(), 4),
-                cx,
-            ))
-            .child(self.fold("RF gain", "RF gain", gain, gain_row, cx))
-            .child(self.fold("Squelch", "Squelch", squelch, squelch_row, cx))
-            .child(self.fold(
-                "Noise reduction",
-                "Reduction",
-                state("Reduction", reduction),
-                reduction_row,
-                cx,
-            ))
-            .child(self.fold(
-                "Noise blanker",
-                "Blanker",
-                state("Blanker", blanker),
-                blanker_row,
-                cx,
-            ))
-            .child(self.fold("Notch", "Notch", state("Notch", notch), notch_row, cx))
-            .child(self.fold(
-                "Waterfall",
-                "Waterfall",
-                self.option("Colors").into(),
-                waterfall,
-                cx,
-            ))
+                        )
+                        .child(volume)
+                        .child(self.audio_spectrum(rx, radio, level, cx)),
+                )
+                .child(self.fold(
+                    "Mode",
+                    "Mode",
+                    rx.mode.label().into(),
+                    grid(modes.into(), 3),
+                    cx,
+                ))
+                .child(self.fold("Filter", "Filter", format!("{} kHz", rx.width), filter, cx))
+                .child(self.fold(
+                    "AGC",
+                    "AGC",
+                    self.option("AGC").into(),
+                    grid(speeds.into(), 4),
+                    cx,
+                ))
+                .child(self.fold("RF gain", "RF gain", gain, gain_row, cx))
+                .child(self.fold("Squelch", "Squelch", squelch, squelch_row, cx))
+                .child(self.fold(
+                    "Noise reduction",
+                    "Reduction",
+                    state("Reduction", reduction),
+                    reduction_row,
+                    cx,
+                ))
+                .child(self.fold(
+                    "Noise blanker",
+                    "Blanker",
+                    state("Blanker", blanker),
+                    blanker_row,
+                    cx,
+                ))
+                .child(self.fold("Notch", "Notch", state("Notch", notch), notch_row, cx))
+                .child(self.fold(
+                    "Waterfall",
+                    "Waterfall",
+                    self.option("Colors").into(),
+                    waterfall,
+                    cx,
+                )),
+            cx,
+        )
     }
 
     /// What is heard, by tone. Made up for the sample radios.

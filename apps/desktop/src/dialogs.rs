@@ -17,6 +17,7 @@ use crate::passes;
 use crate::qo100;
 use crate::records::FileWish;
 use crate::rewind;
+use crate::schedule;
 use crate::screen::mhz;
 use crate::search;
 use crate::sound;
@@ -199,6 +200,12 @@ pub fn items(page: &str, way: &str) -> Vec<(&'static str, Item)> {
                 (rewind::KEEP, Options),
                 (passes::EVERY, Check),
                 (passes::RECORD_AS, Options),
+                (
+                    "Schedule",
+                    State(Station::schedule_words, |_| {
+                        Some(("Open", Station::show_schedule))
+                    }),
+                ),
             ]
         }
         "Transmit" => vec![
@@ -499,6 +506,7 @@ impl Station {
                 Some(px(520.0)),
                 self.recording_list(cx).flex_1().min_h_0(),
             ),
+            Dialog::Schedule => ("Schedule", None, self.schedule_list(cx).flex_none()),
             Dialog::Layouts => ("Layouts", None, self.layout_list(cx).flex_none()),
             Dialog::Question => ("Please confirm", None, self.question_box(cx).flex_none()),
         };
@@ -879,15 +887,19 @@ impl Station {
                     .children(pages),
             )
             .child(
-                column()
-                    .id("settings page")
-                    .flex_1()
-                    .min_w_0()
-                    .overflow_y_scroll()
-                    .px(px(16.0))
-                    .py(px(8.0))
-                    .children(rows)
-                    .when(!note.is_empty(), |d| d.child(dim(note).pt(px(10.0)))),
+                self.scrolls(
+                    self.page,
+                    column()
+                        .id("settings page")
+                        .flex_1()
+                        .min_w_0()
+                        .overflow_y_scroll()
+                        .px(px(16.0))
+                        .py(px(8.0))
+                        .children(rows)
+                        .when(!note.is_empty(), |d| d.child(dim(note).pt(px(10.0)))),
+                    cx,
+                ),
             )
     }
 
@@ -1015,7 +1027,9 @@ impl Station {
             "Resolution" => &["Low", "Medium", "High"],
             "Window" => &["Hann", "Blackman-Harris", "Flat top"],
             passes::REMIND => &["Off", "2 min", "5 min", "10 min", "30 min"],
-            passes::RECORD_AS => passes::RECORD_CHOICES,
+            passes::RECORD_AS | schedule::RECORD => passes::RECORD_CHOICES,
+            schedule::REPEAT => schedule::REPEATS,
+            schedule::MODE => return Mode::ALL.map(|m| m.label()).to_vec(),
             _ => return crate::scan::entries(name),
         };
         choices.to_vec()

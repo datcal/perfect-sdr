@@ -13,6 +13,7 @@ use perfect_sdr_engine::{BeaconLock, SpectrumFrame, TransponderReport};
 use perfect_sdr_orbit::Location;
 use serde_json::{Value, json};
 
+use crate::choice::At;
 use crate::orbit::SATELLITES;
 use crate::scope::{Air, Scope};
 use crate::station::*;
@@ -21,6 +22,8 @@ use crate::windows::Module;
 
 /// The switch.
 pub const LOCK: &str = "Beacon lock";
+/// Makes the strength of the beacon audible while the dish is turned.
+pub const AIM: &str = "Aim by sound";
 /// The text field with the frequency of the oscillator in the converter, in MHz, and what most of them have.
 pub const LNB: &str = "LNB, MHz";
 pub const USUAL_LNB: &str = "9750";
@@ -528,6 +531,15 @@ impl Station {
             (report.over_beacon_db, report.siren) = (None, None);
         }
         Some(report)
+    }
+
+    /// What is played while the dish is turned: how far the beacon is above the noise in dB, 0 while it is not found.
+    pub fn aim_level(&self) -> Option<f32> {
+        if !self.is_on(AIM) || !self.is_on_qo100() {
+            return None;
+        }
+        let report = self.seen_at(At::On(self.talking_screen()), Self::selected_report)?;
+        Some(report.beacon_db.unwrap_or(0.0))
     }
 
     /// Drift of converter and radio in Hz, also the last one while the beacon is gone.

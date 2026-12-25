@@ -22,7 +22,7 @@ pub use device::Device;
 use device::Host;
 pub(crate) use microphone::Microphone;
 pub use tone::Sound;
-use tone::{Test, Tone};
+use tone::{Aim, Test, Tone};
 
 /// How often it is looked whether speakers came or went.
 const LOOK: Duration = Duration::from_secs(2);
@@ -197,6 +197,7 @@ struct Mixer {
     tap: Option<Producer<f32>>,
     tone: Tone,
     test: Option<Test>,
+    aim: Option<Aim>,
     rate: u32,
     /// Samples of each radio that are kept against gaps.
     reserve: usize,
@@ -232,6 +233,7 @@ impl Mixer {
             tap: None,
             tone: Tone::new(sound, AUDIO_RATE),
             test: None,
+            aim: None,
             rate: AUDIO_RATE,
             reserve: Delay::default().fill(),
             peaks: [0.0; 2],
@@ -245,6 +247,7 @@ impl Mixer {
             // One file cannot have two sample rates, so the recording ends here.
             self.tap = None;
             self.test = None;
+            self.aim = None;
             self.tone = Tone::new(self.tone.sound(), rate);
         }
         (self.rate, self.reserve) = (rate, reserve);
@@ -261,6 +264,11 @@ impl Mixer {
         output.fill(0.0);
         for radio in &mut self.radios {
             radio.mix_into(output, channels, self.reserve);
+        }
+        if let Some(aim) = &mut self.aim
+            && !aim.mix_into(output, channels)
+        {
+            self.aim = None;
         }
         self.tone.process(output, channels);
         if let Some(test) = &mut self.test
@@ -402,6 +410,16 @@ impl AudioOutput {
     pub fn test(&self) {
         let mut mixer = lock(&self.mixer);
         mixer.test = Some(Test::new(mixer.rate));
+    }
+
+    /// Plays a tone that is the higher the more dB these are, until it gets `None`.
+    pub fn aim(&self, level: Option<f32>) {
+        let mut mixer = lock(&self.mixer);
+        let rate = mixer.rate;
+        match &mut mixer.aim {
+            Some(aim) => aim.set(level),
+            None => mixer.aim = level.map(|l| Aim::new(rate, l)),
+        }
     }
 
     /// Plays this radio too, in both ears until the returned [`Side`] says otherwise.

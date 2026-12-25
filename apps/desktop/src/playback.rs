@@ -386,7 +386,7 @@ impl Station {
             .py(px(10.0))
             .gap(px(8.0))
             .child(
-                column()
+                self.scrolls("recordings", column()
                     .id("recordings")
                     .flex_1()
                     .min_h_0()
@@ -396,7 +396,7 @@ impl Station {
                         d.child(dim(
                             "There are no recordings yet. Record sound or spectrum in the tab Recording first.",
                         ))
-                    }),
+                    }), cx),
             )
             .children(self.tape_controls(cx))
             .child(

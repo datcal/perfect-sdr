@@ -518,58 +518,66 @@ impl Station {
             "Another frequency".into()
         };
         let sending = self.send_frequency().filter(|_| self.is_on("Follow send"));
-        column()
-            .id("frequencies")
-            .flex_none()
-            .w(px(self.extent(Part::Frequencies)))
-            .bg(rgb(hue().panel))
-            .overflow_y_scroll()
-            .child(
-                headline()
-                    .child(self.title(format!("{} frequencies", satellite.name), "Frequencies", cx))
-                    .child(div().flex_1())
-                    .children(self.out_button(Module::Frequencies, cx)),
-            )
-            .child(
-                column()
-                    .flex_none()
-                    .px(px(10.0))
-                    .pt(px(4.0))
-                    .child(
-                        line([
-                            text("Use"),
-                            right_text("Down"),
-                            right_text("Up"),
-                            right_text("Mode"),
-                        ])
-                        .text_color(rgb(hue().text_dim)),
-                    )
-                    .children(rows)
-                    .child(
-                        row()
-                            .h(px(28.0))
-                            .mt(px(4.0))
-                            .px(px(6.0))
-                            .justify_between()
-                            .border_t_1()
-                            .border_color(rgb(hue().line))
-                            .child(dim("Listening on"))
-                            .child(div().font_weight(MEDIUM).child(listening)),
-                    )
-                    .children(sending.map(|hz| {
-                        row()
-                            .h(px(28.0))
-                            .px(px(6.0))
-                            .justify_between()
-                            .child(dim("Send on"))
-                            .child(
-                                div()
-                                    .font_weight(MEDIUM)
-                                    .child(format!("{:.4} MHz", hz / 1e6)),
-                            )
-                    }))
-                    .children(self.beacon_lines(cx)),
-            )
+        self.scrolls(
+            "frequencies",
+            column()
+                .id("frequencies")
+                .flex_none()
+                .w(px(self.extent(Part::Frequencies)))
+                .bg(rgb(hue().panel))
+                .overflow_y_scroll()
+                .child(
+                    headline()
+                        .child(self.title(
+                            format!("{} frequencies", satellite.name),
+                            "Frequencies",
+                            cx,
+                        ))
+                        .child(div().flex_1())
+                        .children(self.out_button(Module::Frequencies, cx)),
+                )
+                .child(
+                    column()
+                        .flex_none()
+                        .px(px(10.0))
+                        .pt(px(4.0))
+                        .child(
+                            line([
+                                text("Use"),
+                                right_text("Down"),
+                                right_text("Up"),
+                                right_text("Mode"),
+                            ])
+                            .text_color(rgb(hue().text_dim)),
+                        )
+                        .children(rows)
+                        .child(
+                            row()
+                                .h(px(28.0))
+                                .mt(px(4.0))
+                                .px(px(6.0))
+                                .justify_between()
+                                .border_t_1()
+                                .border_color(rgb(hue().line))
+                                .child(dim("Listening on"))
+                                .child(div().font_weight(MEDIUM).child(listening)),
+                        )
+                        .children(sending.map(|hz| {
+                            row()
+                                .h(px(28.0))
+                                .px(px(6.0))
+                                .justify_between()
+                                .child(dim("Send on"))
+                                .child(
+                                    div()
+                                        .font_weight(MEDIUM)
+                                        .child(format!("{:.4} MHz", hz / 1e6)),
+                                )
+                        }))
+                        .children(self.beacon_lines(cx)),
+                ),
+            cx,
+        )
     }
 
     /// The right part: one pass on a map, all passes as hills and as a table.
@@ -937,13 +945,17 @@ impl Station {
                 .on_click(Self::act(cx, move |s| s.pass = i))
             })
             .collect();
-        column()
-            .id("passes")
-            .flex_1()
-            .min_h_0()
-            .px(px(10.0))
-            .overflow_y_scroll()
-            .child(head.text_color(rgb(hue().text_dim)))
-            .children(rows)
+        self.scrolls(
+            "passes",
+            column()
+                .id("passes")
+                .flex_1()
+                .min_h_0()
+                .px(px(10.0))
+                .overflow_y_scroll()
+                .child(head.text_color(rgb(hue().text_dim)))
+                .children(rows),
+            cx,
+        )
     }
 }

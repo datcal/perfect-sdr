@@ -59,6 +59,7 @@ const MENUS: [(&str, &[Line]); 8] = [
         "File",
         &[
             Do("Open recording\u{2026}", "cmd-o", Station::show_recordings),
+            Do("Schedule recordings\u{2026}", "", Station::show_schedule),
             Do("Show recordings in Finder", "", |s| {
                 s.open_recordings = true
             }),

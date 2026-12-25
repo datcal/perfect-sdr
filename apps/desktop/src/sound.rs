@@ -95,6 +95,7 @@ impl Station {
     pub fn follow_sound(&mut self) {
         let (wish, sound) = (self.wish(), self.sound());
         let Some(audio) = &self.audio else { return };
+        audio.aim(self.aim_level());
         if sound != self.output.sound {
             audio.set_sound(sound);
         }

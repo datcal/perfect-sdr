@@ -11,11 +11,14 @@ use crate::commands::{LAYOUTS, SLIDERS, switches};
 use crate::layouts;
 use crate::orbit::SATELLITES;
 use crate::panels::CHOICES;
+use crate::qo100;
+use crate::schedule;
 use crate::station::*;
 use crate::sync;
 
 /// Switches that start the same way every time, so that nothing is recorded or opened to others by itself.
-const NEVER: [&str; 4] = [
+const NEVER: [&str; 5] = [
+    qo100::AIM,
     "Record audio",
     "Record spectrum",
     "Repeat",
@@ -46,6 +49,8 @@ fn is_kept(name: &str) -> bool {
         && !ADDRESSES.contains(&name)
         && !sync::SECRETS.contains(&name)
         && name != layouts::NAME
+        && name != schedule::MODE
+        && !schedule::FIELDS.contains(&name)
         && name != "Moment in the pass"
 }
 

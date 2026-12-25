@@ -35,26 +35,30 @@ impl Station {
         note: impl Into<SharedString>,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        column()
-            .id(id)
-            .flex_none()
-            .w(px(self.extent(part)))
-            .bg(rgb(hue().panel))
-            .overflow_y_scroll()
-            .px(px(12.0))
-            .py(px(10.0))
-            .gap(px(9.0))
-            .child(
-                row()
-                    .flex_none()
-                    .justify_between()
-                    .gap(px(8.0))
-                    .text_size(px(small()))
-                    .line_height(px(15.0))
-                    .text_color(rgb(hue().text_soft))
-                    .child(div().min_w_0().child(note.into()))
-                    .children(Module::at(part).and_then(|m| self.out_button(m, cx))),
-            )
+        self.scrolls(
+            id,
+            column()
+                .id(id)
+                .flex_none()
+                .w(px(self.extent(part)))
+                .bg(rgb(hue().panel))
+                .overflow_y_scroll()
+                .px(px(12.0))
+                .py(px(10.0))
+                .gap(px(9.0))
+                .child(
+                    row()
+                        .flex_none()
+                        .justify_between()
+                        .gap(px(8.0))
+                        .text_size(px(small()))
+                        .line_height(px(15.0))
+                        .text_color(rgb(hue().text_soft))
+                        .child(div().min_w_0().child(note.into()))
+                        .children(Module::at(part).and_then(|m| self.out_button(m, cx))),
+                ),
+            cx,
+        )
     }
 
     pub fn choice(&self, name: &'static str) -> usize {

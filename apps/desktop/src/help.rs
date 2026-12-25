@@ -828,7 +828,42 @@ const TEXTS: &[(&str, &str)] = &[
     ("Forward 10 s", "Jumps ahead ten seconds."),
     ("Repeat", "Starts the recording again when it ends."),
     ("By itself", "Recordings that start without you."),
-    ("Schedule", "Records at times you choose."),
+    (
+        "Schedule",
+        "Records at times you choose, once, every day or every week. The app has to run then, with a radio. The receiver of the Receive screen is tuned for it and goes back afterwards.",
+    ),
+    (
+        "Scheduled date",
+        "The day of the recording in UTC, such as 2026-12-24.",
+    ),
+    (
+        "Scheduled start",
+        "When the recording begins, in UTC, such as 19:30.",
+    ),
+    (
+        "Scheduled minutes",
+        "How long it records, up to 1440 minutes, which is a day.",
+    ),
+    (
+        "Scheduled MHz",
+        "The frequency on the air. Your radio has to reach it.",
+    ),
+    (
+        "Scheduled mode",
+        "The mode the receiver uses while it records.",
+    ),
+    (
+        "Scheduled recording",
+        "Sound is what you would hear. Spectrum is the whole band around it, to tune and hear later, about 10 MB per second.",
+    ),
+    (
+        "Repeat the schedule",
+        "Once, or again every day or every week at the same time, such as for a net.",
+    ),
+    (
+        "Aim by sound",
+        "Plays a tone that rises as the beacon gets stronger, so you can turn the dish without looking at the screen. It stays low while the beacon is not found.",
+    ),
     (
         "Amateur, MHz",
         "Ham bands. The button tunes to a common calling frequency.",

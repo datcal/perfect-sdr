@@ -1044,7 +1044,7 @@ impl Station {
                 .on_click(Self::act(cx, move |s| s.select(i)))
             })
             .collect();
-        div()
+        self.scrolls("receivers", div()
             .id("receivers")
             .flex()
             .flex_col()
@@ -1060,7 +1060,7 @@ impl Station {
                 };
                 d.child(dim(text).p(px(8.0)))
             })
-            .children(rows)
+            .children(rows), cx)
     }
 
     fn status_bar(&self) -> Div {

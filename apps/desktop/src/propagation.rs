@@ -705,13 +705,17 @@ impl Station {
                 .children(self.out_button(Module::Broadcast, cx)),
             )
             .child(
-                column()
-                    .id("broadcast")
-                    .flex_1()
-                    .min_h_0()
-                    .px(px(6.0))
-                    .overflow_y_scroll()
-                    .children(rows),
+                self.scrolls(
+                    "broadcast",
+                    column()
+                        .id("broadcast")
+                        .flex_1()
+                        .min_h_0()
+                        .px(px(6.0))
+                        .overflow_y_scroll()
+                        .children(rows),
+                    cx,
+                ),
             )
     }
 
@@ -839,23 +843,27 @@ impl Station {
                     .children(self.out_button(Module::Beacons, cx)),
             )
             .child(
-                column()
-                    .id("beacons")
-                    .flex_1()
-                    .min_h_0()
-                    .px(px(6.0))
-                    .overflow_y_scroll()
-                    .child(
-                        line()
-                            .text_color(rgb(hue().text_dim))
-                            .child(div().w(px(36.0)).child("Band"))
-                            .child(right(50.0, "MHz"))
-                            .child(div().w(px(62.0)).child("Callsign"))
-                            .child(div().flex_1().child("Place"))
-                            .child(right(72.0, "Distance"))
-                            .child(div().w(px(62.0))),
-                    )
-                    .children(rows),
+                self.scrolls(
+                    "beacons",
+                    column()
+                        .id("beacons")
+                        .flex_1()
+                        .min_h_0()
+                        .px(px(6.0))
+                        .overflow_y_scroll()
+                        .child(
+                            line()
+                                .text_color(rgb(hue().text_dim))
+                                .child(div().w(px(36.0)).child("Band"))
+                                .child(right(50.0, "MHz"))
+                                .child(div().w(px(62.0)).child("Callsign"))
+                                .child(div().flex_1().child("Place"))
+                                .child(right(72.0, "Distance"))
+                                .child(div().w(px(62.0))),
+                        )
+                        .children(rows),
+                    cx,
+                ),
             )
     }
 }

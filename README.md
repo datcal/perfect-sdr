@@ -167,7 +167,8 @@ plan with the mode that belongs there; a click or typing a frequency such as 104
   moves the receiver along. It needs about two seconds and finds the beacon up to 800 kHz beside its place.
 - **Signal here** compares the station you hear with the beacon. Nobody may be stronger than that, which is also what the dashed
   line in the spectrum shows.
-- **Dish** tells where to point it from your grid locator, and how far to turn the LNB.
+- **Dish** tells where to point it from your grid locator, and how far to turn the LNB. **Aim by sound** plays a tone that rises as
+  the beacon gets stronger, so you can turn the dish without looking at the screen.
 - **Send** shows the send frequency for your own transmitter and whether the
   [band plan](https://amsat-dl.org/en/p4-a-nb-transponder-bandplan-and-operating-guidelines) allows your mode there. Speak a test
   records your signal, as on the Transmit screen. The app cannot send on the air.
@@ -225,7 +226,7 @@ window in `Perfect SDR` in your pictures folder; so far only on Linux.
 ### Logbook, memories and QSL cards
 
 Type a callsign in the Logbook screen and press Enter: date, time, frequency and mode are filled in, and the contact is on
-the disk before the fields are empty again. Import and Export exchange contacts with other logbooks as ADIF files (`.adi`);
+the disk before the fields are empty again. Without a radio, frequency and mode are typed beside them. Import and Export exchange contacts with other logbooks as ADIF files (`.adi`);
 fields that the app does not show are kept, and contacts that are there already are left out. Contacts through a satellite
 are saved with the frequency you heard, since the app does not know the one you sent on.
 
@@ -280,6 +281,9 @@ Sentry, it can send errors there too. That is off by default, and the app knows 
   everything the radio receives as a WAV file with I and Q, about 10 MB per second at 2.4 MHz; when the radio moves to another
   part of the band, a new file begins. The files are in `Perfect SDR` in the music folder, which can be changed in Settings,
   Recording. Above 4 GB they are RF64 files, which not every program reads.
+- **Schedule** in the tab Recording records at a time you choose, once, every day or every week: enter date and start in UTC, how
+  long, the frequency and the mode, and press Add. The app has to run then, with a radio. The receiver of the Receive screen is
+  tuned for it and goes back afterwards.
 
 ### Measuring and identifying signals
 
@@ -398,7 +402,7 @@ the radios keep playing when the screen changes. In `apps/desktop/src`, `station
 do. `screen.rs` draws the window and puts the screens together from `ribbon.rs`, `controls.rs`, `satellites.rs`,
 `propagation.rs`, `logbook.rs`, `scan.rs`, `sstv.rs`, `rewind.rs`, `transmit.rs`, `panels.rs` and `dialogs.rs`, with the movable borders from `borders.rs`. `scope.rs` is the spectrum with its waterfall, `measure.rs` the box to measure in it, `draw.rs` holds the drawing tools
 and the world map, and `sample.rs` makes up signals. `update.rs` replaces the app with a newer version. `orbit.rs` knows the satellites and
-their passes, `qo100.rs` follows the beacon of QO-100 and knows its band plan (`assets/qo100-band-plan.txt`), `talk.rs` draws its screen, `passes.rs` records passes and reminds of them, and `orbit_data.rs` loads and keeps their orbits; `propagation_data.rs` does the same for shortwave conditions. `windows.rs` gives parts their own
+their passes, `qo100.rs` follows the beacon of QO-100 and knows its band plan (`assets/qo100-band-plan.txt`), `talk.rs` draws its screen, `passes.rs` records passes and reminds of them, `schedule.rs` records at chosen times, and `orbit_data.rs` loads and keeps their orbits; `propagation_data.rs` does the same for shortwave conditions. `windows.rs` gives parts their own
 windows. `records.rs` keeps contacts and memories, `keep.rs` the controls, and `card.rs` draws QSL cards for files and `print.rs` puts them on pages. `layouts.rs` keeps arrangements of the window by name. `themes.rs` reads the themes in `themes`, and drawing code asks it for colors by what they are for. `mcp.rs` is the server for other programs and `commands.rs` what they can do; a test there checks that every
 switch and option is known. `search.rs` is the search of Ctrl+K. It asks the ribbon, the settings and the lists in
 `commands.rs` what there is, so new buttons made with `pictures` or `choices` and new settings are found without further

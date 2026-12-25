@@ -131,6 +131,60 @@ impl Tone {
     }
 }
 
+/// A steady tone whose pitch says how strong something is, to turn a dish by ear.
+pub(super) struct Aim {
+    rate: f32,
+    /// In dB, 0 while there is nothing.
+    level: f32,
+    /// Follows the wanted pitch and loudness, so that nothing clicks.
+    hz: f32,
+    volume: f32,
+    phase: f32,
+    ending: bool,
+}
+
+impl Aim {
+    const LOWEST: f32 = 220.0;
+
+    pub fn new(rate: u32, level: f32) -> Self {
+        Self {
+            rate: rate as f32,
+            level,
+            hz: Self::pitch(level),
+            volume: 0.0,
+            phase: 0.0,
+            ending: false,
+        }
+    }
+
+    /// One octave for every 8 dB, up to 24 dB, so that half a decibel is heard.
+    fn pitch(level: f32) -> f32 {
+        Self::LOWEST * (level.clamp(0.0, 24.0) / 8.0).exp2()
+    }
+
+    /// `None` lets it fade out.
+    pub fn set(&mut self, level: Option<f32>) {
+        self.ending = level.is_none();
+        self.level = level.unwrap_or(self.level);
+    }
+
+    /// Adds it to the output; `false` once it has faded out.
+    pub fn mix_into(&mut self, output: &mut [f32], channels: usize) -> bool {
+        let wanted = if self.ending { 0.0 } else { 0.1 };
+        let hz = Self::pitch(self.level);
+        // About a twentieth of a second.
+        let step = 20.0 / self.rate;
+        for frame in output.chunks_exact_mut(channels) {
+            self.volume += (wanted - self.volume) * step;
+            self.hz += (hz - self.hz) * step;
+            self.phase = (self.phase + self.hz / self.rate).fract();
+            let x = self.volume * (TAU * self.phase).sin();
+            frame.iter_mut().take(2).for_each(|out| *out += x);
+        }
+        !self.ending || self.volume > 1e-4
+    }
+}
+
 /// Two notes, the first on the left and the second on the right, to hear which speaker is which.
 pub(super) struct Test {
     rate: f32,
@@ -222,6 +276,29 @@ mod tests {
         };
         assert!(near(left_of(mono, 1000.0, sides), [0.1875, 0.1875]));
         assert!(near(left_of(Sound::default(), 1000.0, sides), sides));
+    }
+
+    #[test]
+    fn the_tone_rises_with_the_beacon() {
+        // Crossings of zero in a second, once it has settled.
+        let pitch = |aim: &mut Aim| {
+            let mut output = vec![0.0; RATE as usize * 2];
+            assert!(aim.mix_into(&mut output, 2));
+            let mut output = vec![0.0; RATE as usize * 2];
+            aim.mix_into(&mut output, 2);
+            let left: Vec<f32> = output.iter().step_by(2).copied().collect();
+            left.windows(2)
+                .filter(|w| w[0] < 0.0 && w[1] >= 0.0)
+                .count() as i32
+        };
+        let mut aim = Aim::new(RATE, 0.0);
+        assert!((pitch(&mut aim) - 220).abs() < 3);
+        aim.set(Some(8.0));
+        assert!((pitch(&mut aim) - 440).abs() < 3);
+        aim.set(Some(16.0));
+        assert!((pitch(&mut aim) - 880).abs() < 3);
+        aim.set(None);
+        assert!(!aim.mix_into(&mut vec![0.0; RATE as usize * 2], 2));
     }
 
     #[test]
