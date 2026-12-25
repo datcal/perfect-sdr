@@ -208,3 +208,18 @@ jobs:
           cat SHA256SUMS.txt
           gh release upload "$TAG" --clobber -- *
           gh release edit "$TAG" --draft=false --latest
+
+  # In a run of its own, so that the downloads neither wait for the App Store nor fail with it.
+  ios:
+    name: Start the iPhone and iPad app
+    needs: [version, publish]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.version.outputs.tag }}
+        run: gh workflow run ios.yml --ref main -f tag="$TAG"
