@@ -20,7 +20,7 @@
       {"file": "satellites.png", "title": "Know when the ISS comes over", "sub": "Passes and Doppler shift for your place"},
       {"file": "sstv.png", "title": "Receive pictures by radio", "sub": "SSTV pictures are kept as they arrive"},
       {"file": "logbook.png", "title": "Every contact in your log", "sub": "With ADIF files and QSL cards"},
-      {"file": "tools.png", "title": "See which bands are open", "sub": "Propagation worldwide, for your place"}
+      {"file": "propagation.png", "title": "See which bands are open", "sub": "Propagation worldwide, for your place"}
     ]
   }
 }
