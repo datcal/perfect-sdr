@@ -1,5 +1,32 @@
 # Changelog
 
+## [0.17.0](https://github.com/datcal/perfect-sdr/compare/v0.16.1...v0.17.0) (2026-12-25)
+
+
+### Features
+
+* **ios:** a layout for the iPhone ([678df7c](https://github.com/datcal/perfect-sdr/commit/678df7cd5d8fe97d998d275aefa8e8cad33dcb73))
+* **ios:** give the iPhone pages of its own to listen, for satellites and for the logbook ([b80367e](https://github.com/datcal/perfect-sdr/commit/b80367e024ad555beac3035046db2e9b17699f43))
+* **ios:** give tools, settings and radios pages of their own on the phone ([babf13e](https://github.com/datcal/perfect-sdr/commit/babf13ed597b1a5b14aa1629be23f2fdf8205375))
+* **ios:** make the Receive screen easier to use on the iPhone ([4b3037b](https://github.com/datcal/perfect-sdr/commit/4b3037b7c483566589cfc84907eaeebc0d5d5bcf))
+
+
+### Bug Fixes
+
+* **ios:** a longer slider for recordings on the iPhone ([260a57d](https://github.com/datcal/perfect-sdr/commit/260a57d2e0a7b28cbd7a1e5a343cbcf7d610685e))
+* **ios:** keep the typed field above the iPad keyboard ([0e2e2ea](https://github.com/datcal/perfect-sdr/commit/0e2e2eaef81bffeac3b68d460725420af484a544))
+* **ios:** keep the typed field above the iPhone keyboard ([a1c397a](https://github.com/datcal/perfect-sdr/commit/a1c397ad5e14bfffd98f6fe3d29ef38c76279c52))
+* **ios:** paste into every text field ([cfc328c](https://github.com/datcal/perfect-sdr/commit/cfc328cb4415ef1ed78bd01de682f01b02308cb9))
+* **ios:** room for names and comments on the iPhone ([c531cd8](https://github.com/datcal/perfect-sdr/commit/c531cd8293f0c4db7bd27c2d6055d20be317f5aa))
+* **ios:** room for the dish picture on the iPhone ([4c27a91](https://github.com/datcal/perfect-sdr/commit/4c27a91cfa92c109699ac801d83fdf8d9b832770))
+* **satellites:** load orbits from SatNOGS when CelesTrak does not answer ([b061fd0](https://github.com/datcal/perfect-sdr/commit/b061fd0bbe87c33012984608c119944d96ce9fc7))
+* **settings:** keep a damaged settings file ([429e3a0](https://github.com/datcal/perfect-sdr/commit/429e3a05840d4976d6c3f76529271937346e7523))
+* **sstv:** keep a picture that is unfinished when the window closes ([bb058fc](https://github.com/datcal/perfect-sdr/commit/bb058fc785063be34b4396a4784dfe289445cc10))
+* **sync:** never change the files of other devices from an iPad ([f781d7c](https://github.com/datcal/perfect-sdr/commit/f781d7c23a8521d841674c3e97ec409836dacafb))
+* **sync:** show an iPad what other devices add on a network drive ([595ffe5](https://github.com/datcal/perfect-sdr/commit/595ffe5a0861d20da24b80d4a362d19dc561094a))
+* **ui:** cut off the name of a radio where it has no room ([29a82a9](https://github.com/datcal/perfect-sdr/commit/29a82a9d99cdc03d1a50a17b870ead94e8e4112d))
+* **ui:** keep the frequency from before a scan and record the rest of a time ([742e727](https://github.com/datcal/perfect-sdr/commit/742e7277674913c8f4b060c6d654a9b055ad818e))
+
 ## [0.16.1](https://github.com/datcal/perfect-sdr/compare/v0.16.0...v0.16.1) (2026-12-25)
 
 
