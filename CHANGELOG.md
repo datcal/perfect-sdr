@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.19.0](https://github.com/datcal/perfect-sdr/compare/v0.18.1...v0.19.0) (2026-12-25)
+
+
+### Features
+
+* **ios:** give the app its icon on iPhone and iPad ([11b418a](https://github.com/datcal/perfect-sdr/commit/11b418a51d27952a82fd2116686689aba7bc2a59))
+* try the app with sample signals, and prepare the App Store ([568f57b](https://github.com/datcal/perfect-sdr/commit/568f57bbbe622487d33a2e8d59fc22cd0232bf6d))
+
+
+### Bug Fixes
+
+* **app:** say that the sample signals are being made ([0d93aaf](https://github.com/datcal/perfect-sdr/commit/0d93aafd2ce66aba4634d76f91a72af38b986f0e))
+* **ios:** find the icon when Xcode builds elsewhere ([0bc0e70](https://github.com/datcal/perfect-sdr/commit/0bc0e707c72a5544977ddd8a2f6d7a789db8eff7))
+
 ## [0.18.1](https://github.com/datcal/perfect-sdr/compare/v0.18.0...v0.18.1) (2026-12-25)
 
 
