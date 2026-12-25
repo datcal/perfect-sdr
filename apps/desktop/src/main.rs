@@ -48,6 +48,7 @@ mod sound;
 mod sstv;
 mod start;
 mod station;
+mod stay;
 mod sync;
 mod talk;
 mod theme;

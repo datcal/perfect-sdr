@@ -1044,10 +1044,10 @@ impl Station {
             })
         };
         let rows: Vec<_> = if name == "History" {
-            let tune = |(i, hz): (usize, &f64)| {
-                let hz = *hz;
-                entry(i, format!("{} MHz", mhz(hz)).into(), false)
-                    .on_click(Self::act(cx, move |s| s.jump(hz)))
+            let tune = |(i, past): (usize, &(f64, Mode, f64))| {
+                let past = *past;
+                entry(i, format!("{} MHz", mhz(past.0)).into(), false)
+                    .on_click(Self::act(cx, move |s| s.go_back_to(past)))
             };
             self.history.iter().enumerate().map(tune).collect()
         } else {

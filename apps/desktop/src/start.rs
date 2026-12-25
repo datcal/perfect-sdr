@@ -57,9 +57,9 @@ impl Station {
 
     pub fn previous_frequency(&mut self) {
         match self.history.first().copied() {
-            Some(hz) => {
+            Some(past) => {
                 if self.has_radio() {
-                    self.jump(hz)
+                    self.go_back_to(past)
                 }
             }
             None => self.say("You have not changed the frequency yet"),

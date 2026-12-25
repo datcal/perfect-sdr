@@ -12,6 +12,7 @@ use gpui::SystemNotification;
 use crate::choice::At;
 use crate::orbit::{self, Pass, SATELLITES};
 use crate::station::*;
+use crate::stay::{Stay, is_at_satellite};
 
 pub const EVERY: &str = "Record every pass";
 pub const REMIND: &str = "Remind me before a pass";
@@ -69,9 +70,8 @@ struct Job {
     device: usize,
     /// Which of [`RECORDINGS`] it made.
     made: Vec<usize>,
-    /// Receiver and what it was tuned to, and the satellite that was followed.
-    receiver: u64,
-    before: (f64, Mode, f64),
+    /// How the receiver was, and the satellite that was followed.
+    before: Stay,
     followed: usize,
 }
 
@@ -85,6 +85,15 @@ pub struct Watch {
     reminded: HashSet<usize>,
     /// For the desktop.
     pub news: Vec<SystemNotification>,
+}
+
+impl Watch {
+    /// How this receiver was before the pass that has it now.
+    pub fn borrowed(&self, rx: &Receiver) -> Option<&Stay> {
+        let job = self.job.as_ref()?;
+        let here = job.before.receiver == rx.id && is_at_satellite(job.satellite, rx);
+        here.then_some(&job.before)
+    }
 }
 
 impl Station {
@@ -212,8 +221,7 @@ impl Station {
         if wanted.iter().any(|i| self.recording[*i].is_some()) {
             return Err("something else is being recorded".into());
         }
-        let rx = self.receiver().ok_or("there is no receiver")?;
-        let (receiver, before) = (rx.id, (rx.frequency, rx.mode, rx.width));
+        let before = self.stay().ok_or("there is no receiver")?;
         let there = |s: &Self| SATELLITES[satellite].channel_at(s.listened_mhz()).is_some();
         if !there(self) && (self.is_on("Frequency lock") || self.is_on("Center lock")) {
             return Err("the frequency is locked".into());
@@ -236,7 +244,6 @@ impl Station {
             set,
             device,
             made: wanted.to_vec(),
-            receiver,
             before,
             followed,
         });
@@ -256,32 +263,15 @@ impl Station {
             }
         }
         self.label_recordings(job.device, "");
-        let same = self.tracked == job.satellite;
-        if same {
+        if self.tracked == job.satellite {
             self.follow(job.followed);
         }
-        let satellite = &SATELLITES[job.satellite];
-        let receiver = self.receivers.iter().find(|r| r.id == job.receiver);
-        if !same
-            || receiver.is_none_or(|r| satellite.channel_at(r.frequency / 1e6).is_none())
-            || receiver.is_some_and(|r| (r.frequency, r.mode, r.width) == job.before)
-        {
-            return;
+        let rx = self.receivers.iter().find(|r| r.id == job.before.receiver);
+        if rx.is_some_and(|r| is_at_satellite(job.satellite, r)) {
+            self.at(At::On(Screen::Satellites), |s| {
+                s.return_receiver(&job.before)
+            });
         }
-        let (frequency, mode, width) = job.before;
-        self.at(At::On(Screen::Satellites), |s| {
-            if s.receiver().is_some_and(|r| r.id == job.receiver) {
-                // What was saved stays readable.
-                let notice = s.notice.take();
-                s.tune(frequency);
-                s.set_mode(mode);
-                if let Some(rx) = s.receiver_mut() {
-                    rx.width = width;
-                }
-                s.sync();
-                s.notice = notice;
-            }
-        });
     }
 
     /// Tells about the followed satellite and those that will be recorded.

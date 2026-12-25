@@ -2049,7 +2049,7 @@ impl Station {
             "plugged_in": sticks,
             "tabs": ribbon::tabs(self.screen),
             "settings_pages": PAGES,
-            "history_hz": self.history,
+            "history_hz": self.history.iter().map(|h| h.0).collect::<Vec<_>>(),
             "memories": memories,
             "contacts_in_logbook": self.contacts.len(),
             "latest_contacts": contacts,

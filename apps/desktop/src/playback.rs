@@ -5,6 +5,7 @@
 //!
 //! Meanwhile the other receivers are muted.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
@@ -51,6 +52,8 @@ pub struct Player {
     pub start: Remembered,
     /// Receivers that are muted until it ends.
     silenced: Vec<u64>,
+    /// What the screens had chosen and how the radios were laid out before it came.
+    came_to: Option<(HashMap<Screen, u64>, Layout)>,
     /// Its sound if there is no output. Without somebody who has it, the player would end.
     unheard: Option<AudioReceiver>,
     found: Vec<Found>,
@@ -200,6 +203,7 @@ impl Station {
                 ..Default::default()
             };
             self.player.address = file_address(path);
+            self.player.came_to = Some((self.choices_made(), self.layout));
             self.connect(PLAYED);
             if self.radio(PLAYED).is_none() {
                 self.player.address.clear();
@@ -237,6 +241,13 @@ impl Station {
         }
         if self.radio(PLAYED).is_some() {
             self.disconnect(PLAYED);
+        }
+        if let Some((choices, layout)) = self.player.came_to.take() {
+            self.choose_again(choices);
+            // With it there were more than two radios. Another choice was made by hand.
+            if self.layout == Layout::Grid {
+                self.layout = layout;
+            }
         }
         self.player.path = None;
         self.player.address.clear();

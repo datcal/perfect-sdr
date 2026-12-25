@@ -46,6 +46,7 @@ use crate::scope::{Aim, Mark, Palette, ROW_TIME, Scope};
 use crate::scroll::Scrolled;
 use crate::search::Search;
 use crate::sound::{self, Output};
+use crate::stay::Stay;
 use crate::sync::{self, Sync};
 use crate::themes::{self, Signal, theme};
 use crate::transceiver::{self, Transceiver};
@@ -428,7 +429,7 @@ pub struct Receiver {
 }
 
 impl Receiver {
-    fn new(device: usize, frequency: f64, mode: Mode, volume: f32) -> Self {
+    pub fn new(device: usize, frequency: f64, mode: Mode, volume: f32) -> Self {
         Self {
             id: next_number(),
             played: 0,
@@ -737,8 +738,8 @@ pub struct Station {
     pub choosing: Option<(FileWish, String)>,
     /// The controls as they were before the settings were read.
     pub defaults: Defaults,
-    /// Frequencies tuned before, the newest first.
-    pub history: Vec<f64>,
+    /// Tuned before, the newest first: frequency, mode and width in kHz.
+    pub history: Vec<(f64, Mode, f64)>,
 
     pub sky: Sky,
     pub propagation: Propagation,
@@ -747,6 +748,8 @@ pub struct Station {
     /// Position of the followed satellite in [`SATELLITES`], and whether it was in view a moment ago.
     pub tracked: usize,
     pub was_up: bool,
+    /// The satellite a receiver was tuned to because it rose, and how it was before.
+    pub went_to: Option<(usize, Stay)>,
     /// Number of the selected pass.
     pub pass: usize,
     /// Numbers of the passes with a tick for recording.
@@ -1012,6 +1015,7 @@ impl Station {
             scan: Scan::new(),
             tracked: 0,
             was_up: true,
+            went_to: None,
             pass: 0,
             watch: Watch::default(),
             schedule: Schedule::default(),
@@ -1335,8 +1339,15 @@ impl Station {
                 self.pass = next.unwrap_or(self.pass);
             }
             let up = self.sky.is_up(self.tracked, now);
+            if self
+                .went_to
+                .as_ref()
+                .is_some_and(|w| !self.sky.is_up(w.0, now))
+            {
+                self.come_from_satellite();
+            }
             if up && !self.was_up && self.is_on("Follow receive") {
-                self.tune_to_satellite();
+                self.go_to_satellite();
             }
             self.was_up = up;
         }
@@ -1847,11 +1858,15 @@ impl Station {
         // Radios that were left out of this start, because others were asked for, keep their receivers.
         let old = std::mem::take(&mut self.config.receivers);
         let now = self.receivers.iter().enumerate();
+        let tuned = |r: &Receiver| match self.borrowed(r) {
+            Some(stay) => (stay.frequency, stay.mode, stay.width),
+            None => (r.frequency, r.mode, r.width),
+        };
         let open = now.filter(|(_, r)| r.device < SAMPLES).map(|(i, r)| Heard {
             radio: r.device,
-            frequency: r.frequency,
-            mode: r.mode.demodulation(),
-            width: r.width,
+            frequency: tuned(r).0,
+            mode: tuned(r).1.demodulation(),
+            width: tuned(r).2,
             volume: r.volume,
             squelch: r.squelch,
             output: r.output,
@@ -1866,15 +1881,19 @@ impl Station {
         });
         for (device, name) in ADDRESSES.into_iter().enumerate() {
             let address = self.text(name).trim().to_string();
-            let radio = &mut self.config.radios[device];
-            radio.address = address;
+            self.config.radios[device].address = address;
             if let Some(rx) = self.receivers.iter().find(|r| r.device == device) {
-                radio.frequency = rx.frequency;
+                let (frequency, mode, width) = match self.borrowed(rx) {
+                    Some(stay) => (stay.frequency, stay.mode, stay.width),
+                    None => (rx.frequency, rx.mode, rx.width),
+                };
+                let radio = &mut self.config.radios[device];
+                radio.frequency = frequency;
                 radio.volume = rx.volume;
                 radio.squelch = rx.squelch;
                 radio.output = rx.output;
-                radio.width = rx.width;
-                radio.mode = rx.mode.demodulation();
+                radio.width = width;
+                radio.mode = mode.demodulation();
             }
             let span = self.span_to_keep(device);
             if let Some(connected) = self.radios.iter().find(|r| r.device == device) {
@@ -2395,13 +2414,22 @@ impl Station {
         let Some(device) = selected.or_else(|| Some(self.radios.iter().find(shown)?.device)) else {
             return;
         };
-        let before = self.receiver().map(|r| r.frequency);
+        let before = self.receiver().map(|r| (r.frequency, r.mode, r.width));
         self.tune_radio(device, frequency);
-        if let Some(before) = before.filter(|f| *f != frequency) {
-            self.history.retain(|f| *f != frequency && *f != before);
+        if let Some(before) = before.filter(|b| b.0 != frequency) {
+            self.history.retain(|h| h.0 != frequency && h.0 != before.0);
             self.history.insert(0, before);
             self.history.truncate(8);
         }
+    }
+
+    /// Goes back to a frequency, and listens to it as before.
+    pub fn go_back_to(&mut self, (frequency, mode, width): (f64, Mode, f64)) {
+        self.jump_with(frequency, mode);
+        if let Some(rx) = self.receiver_mut().filter(|r| r.frequency == frequency) {
+            rx.width = width;
+        }
+        self.sync();
     }
 
     /// Tunes and sets the mode, unless the frequency cannot be reached.

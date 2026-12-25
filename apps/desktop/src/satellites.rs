@@ -87,6 +87,9 @@ impl Station {
         if !crate::qo100::is_it(satellite) {
             self.at(crate::choice::At::On(Screen::Satellites), Self::leave_qo100);
         }
+        if self.went_to.as_ref().is_some_and(|w| w.0 != satellite) {
+            self.come_from_satellite();
+        }
         self.follow(satellite);
     }
 

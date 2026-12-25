@@ -210,8 +210,8 @@ struct Run {
     /// Where a made-up radio was sent.
     place: f64,
     mode: Mode,
-    /// The receiver as it was: its number, frequency, mode and width. And how many there were.
-    before: (usize, f64, Mode, f64),
+    /// The receiver as it was: its id, frequency, mode and width. And how many there were.
+    before: (u64, f64, Mode, f64),
     receivers: usize,
 }
 
@@ -529,7 +529,7 @@ impl Station {
             device,
             place,
             mode: rx.mode,
-            before: (index, rx.frequency, rx.mode, rx.width),
+            before: (rx.id, rx.frequency, rx.mode, rx.width),
             receivers: self.receivers.len(),
         });
         self.scan.frames.clear();
@@ -544,12 +544,8 @@ impl Station {
             return;
         };
         let listening = run.scanner.listening().is_some();
-        let (index, frequency, mode, width) = run.before;
-        if !listening
-            && run.receivers == self.receivers.len()
-            && let Some(rx) = self.receivers.get_mut(index)
-            && rx.device == run.device
-        {
+        let (id, frequency, mode, width) = run.before;
+        if !listening && let Some(rx) = self.receivers.iter_mut().find(|r| r.id == id) {
             (rx.frequency, rx.mode, rx.width) = (frequency, mode, width);
         }
         self.scan.frames.clear();

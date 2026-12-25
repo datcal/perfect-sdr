@@ -13,6 +13,7 @@ use crate::choice::At;
 use crate::passes::RECORD_CHOICES;
 use crate::screen::mhz;
 use crate::station::*;
+use crate::stay::Stay;
 use crate::theme::*;
 
 /// The text in which the plans are kept.
@@ -153,9 +154,8 @@ struct Job {
     device: usize,
     /// Which of [`RECORDINGS`] it made.
     made: Vec<usize>,
-    /// Receiver and what it was tuned to.
-    receiver: u64,
-    before: (f64, Mode, f64),
+    /// How the receiver was.
+    before: Stay,
 }
 
 #[derive(Default)]
@@ -310,10 +310,9 @@ impl Station {
         if !radio.running {
             return Err("the radio is stopped".into());
         }
-        let rx = self.receiver().ok_or("there is no receiver")?;
-        let (receiver, before) = (rx.id, (rx.frequency, rx.mode, rx.width));
+        let before = self.stay().ok_or("there is no receiver")?;
         let goal = self.at_radio(plan.frequency);
-        if before.0 != goal && (self.is_on("Frequency lock") || self.is_on("Center lock")) {
+        if before.frequency != goal && (self.is_on("Frequency lock") || self.is_on("Center lock")) {
             return Err("the frequency is locked".into());
         }
         self.jump_with(plan.frequency, plan.mode);
@@ -329,7 +328,6 @@ impl Station {
             plan: plan.clone(),
             device,
             made: wanted.to_vec(),
-            receiver,
             before,
         });
         self.say(format!(
@@ -350,27 +348,19 @@ impl Station {
                 self.stop_recording(index);
             }
         }
-        let goal = self.at_radio(job.plan.frequency);
-        let mode = job.plan.mode;
+        let goal = (self.at_radio(job.plan.frequency), job.plan.mode);
         self.schedule.done.push(job.plan);
-        let (frequency, old_mode, width) = job.before;
-        if (frequency, old_mode) == (goal, mode) {
-            return;
+        let rx = self.receivers.iter().find(|r| r.id == job.before.receiver);
+        if rx.is_some_and(|r| (r.frequency, r.mode) == goal) {
+            self.at(At::On(Screen::Receive), |s| s.return_receiver(&job.before));
         }
-        self.at(At::On(Screen::Receive), |s| {
-            let same = |r: &Receiver| r.id == job.receiver && (r.frequency, r.mode) == (goal, mode);
-            if s.receiver().is_some_and(same) {
-                // What was saved stays readable.
-                let notice = s.notice.take();
-                s.tune(frequency);
-                s.set_mode(old_mode);
-                if let Some(rx) = s.receiver_mut() {
-                    rx.width = width;
-                }
-                s.sync();
-                s.notice = notice;
-            }
-        });
+    }
+
+    /// How this receiver was before the recording that has it now.
+    pub fn schedule_borrowed(&self, rx: &Receiver) -> Option<&Stay> {
+        let job = self.schedule.job.as_ref()?;
+        let goal = (self.at_radio(job.plan.frequency), job.plan.mode);
+        (job.before.receiver == rx.id && (rx.frequency, rx.mode) == goal).then_some(&job.before)
     }
 
     /// The window with the times.

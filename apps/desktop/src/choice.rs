@@ -108,6 +108,32 @@ impl Station {
         }
     }
 
+    /// Does something as if this receiver was selected on the screen that is meant. The choice stays.
+    pub fn with_receiver(&mut self, id: u64, run: impl FnOnce(&mut Self)) {
+        let place = self.place();
+        let before = self.choice.by.insert(place, id);
+        run(self);
+        match before {
+            Some(before) => self.choice.by.insert(place, before),
+            None => self.choice.by.remove(&place),
+        };
+    }
+
+    /// What every screen has chosen, to give back what is gone meanwhile.
+    pub fn choices_made(&self) -> HashMap<Screen, u64> {
+        self.choice.by.clone()
+    }
+
+    pub fn choose_again(&mut self, old: HashMap<Screen, u64>) {
+        for (screen, id) in old {
+            let there = |id: u64| self.receivers.iter().any(|r| r.id == id);
+            let gone = self.choice.by.get(&screen).is_none_or(|now| !there(*now));
+            if gone && there(id) {
+                self.choice.by.insert(screen, id);
+            }
+        }
+    }
+
     /// Lets the radio of the selected receiver play that one, unless it is only there for pictures.
     pub fn play_selected(&mut self) {
         if self.place() != Screen::Sstv
@@ -189,7 +215,8 @@ impl Station {
             .any(|r| r.device == rx.device && r.id != rx.id);
         let plays = several && self.is_audible(rx);
         let screens = Screen::ALL.into_iter().filter(chosen).map(mark);
-        let before = rx.before.map(|b| b.mark());
+        let before = self.borrowed(rx).map_or(rx.before, |stay| stay.before);
+        let before = before.map(|b| b.mark());
         screens
             .chain(plays.then(|| PLAYS.into()))
             .chain(before)
