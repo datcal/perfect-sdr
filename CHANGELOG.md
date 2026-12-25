@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.19.1](https://github.com/datcal/perfect-sdr/compare/v0.19.0...v0.19.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* **update:** accept downloads from the new home of the project ([225647d](https://github.com/datcal/perfect-sdr/commit/225647dcec8876ef2dff0466e11e3213ca0348ab))
+
 ## [0.19.0](https://github.com/datcal/perfect-sdr/compare/v0.18.1...v0.19.0) (2026-12-25)
 
 
