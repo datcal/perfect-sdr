@@ -451,25 +451,31 @@ impl Station {
                 .flex_none()
                 .on_click(Self::act(cx, run))
         };
+        let slider = self.slider(Slider::Position, cx);
+        // On a phone it has a line of its own, or it would be too short for a finger.
+        let place = row().flex_1().gap(px(8.0)).child(slider).child(
+            row()
+                .flex_none()
+                .text_color(rgb(hue().text_soft))
+                .child(time),
+        );
+        let (above, between) = match phone() {
+            true => (Some(place.flex_none()), None),
+            false => (None, Some(place)),
+        };
         Some(
             column()
                 .flex_none()
                 .gap(px(6.0))
                 .child(div().truncate().children(self.playing_title()))
+                .children(above)
                 .child(
                     row()
-                        .when(phone(), |d| d.flex_wrap())
                         .gap(px(8.0))
                         .child(press("Back 10 s", false, Self::play_back, cx))
                         .child(press(play, false, Self::toggle_playing, cx).w(px(58.0)))
                         .child(press("Forward 10 s", false, Self::play_forward, cx))
-                        .child(self.slider(Slider::Position, cx))
-                        .child(
-                            row()
-                                .flex_none()
-                                .text_color(rgb(hue().text_soft))
-                                .child(time),
-                        )
+                        .children(between)
                         .child(press(REPEAT, self.is_on(REPEAT), |s| s.toggle(REPEAT), cx)),
                 ),
         )
