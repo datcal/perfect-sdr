@@ -22,7 +22,7 @@ pub struct WebDav {
 const QUESTION: &str = r#"<?xml version="1.0" encoding="utf-8"?><propfind xmlns="DAV:"><prop><getetag/><getlastmodified/><getcontentlength/></prop></propfind>"#;
 
 /// Whether an address without encryption stays at home or in a private network.
-fn is_private(address: &str) -> bool {
+pub fn is_private(address: &str) -> bool {
     let host = address
         .split_once("://")
         .map_or(address, |a| a.1)

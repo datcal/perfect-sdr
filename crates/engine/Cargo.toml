@@ -8,6 +8,7 @@ publish.workspace = true
 [dependencies]
 claxon.workspace = true
 cpal.workspace = true
+log.workspace = true
 num-complex.workspace = true
 perfect-sdr-dsp.workspace = true
 perfect-sdr-source.workspace = true

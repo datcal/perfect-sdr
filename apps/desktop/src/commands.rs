@@ -25,6 +25,7 @@ use serde_json::{Map, Value, json};
 use crate::choice::At;
 use crate::config;
 use crate::dialogs::PAGES;
+use crate::journal;
 use crate::orbit::{Outlook, SATELLITES, Satellite};
 use crate::panels::{CHOICES, GROUPS};
 use crate::propagation;
@@ -560,6 +561,24 @@ const TOOLS: &[Tool] = &[
         )],
     ),
     tool(
+        "error_log",
+        false,
+        "Reads the log of the app, the newest lines last: errors, warnings, lost and found radios, also from before the last \
+         start. Look here first if something does not work. Passwords, the callsign, the place and names of computers are \
+         left out. test sends a trial report to the person's own server for errors, if one is set (set: Send errors to my \
+         server, Address for errors); ask for the log again a moment later to see whether it arrived.",
+        &[
+            ("action", "string", "read (default) or test"),
+            ("count", "integer", "How many lines at most, default 50"),
+            (
+                "level",
+                "string",
+                "error, warning (also errors) or info (all, default)",
+            ),
+            ("search", "string", "Only lines with this text"),
+        ],
+    ),
+    tool(
         "update",
         false,
         "Says whether there is a newer version of the app and installs it. look asks GitHub, which takes a moment, so ask \
@@ -646,7 +665,8 @@ const CHANGED_CONTACT: &[(&str, &str, &str)] = contact_arguments!(
 );
 
 /// The switches that are off at the start; [`ON`] has the others.
-const OFF: [&str; 24] = [
+const OFF: [&str; 25] = [
+    journal::SWITCH,
     transceiver::SWITCH,
     "Peak hold",
     "Signal names",
@@ -1205,6 +1225,16 @@ impl Station {
                 // What was set a moment ago may not have been noticed yet.
                 self.follow_sync();
                 return Ok(self.sync_state());
+            }
+            "error_log" => {
+                match given.text("action")?.as_deref() {
+                    None | Some("read") => {}
+                    Some("test") => self.send_test_report()?,
+                    Some(_) => return Err("action must be read or test".into()),
+                }
+                let count = given.whole("count")?.unwrap_or(50);
+                let (level, search) = (given.text("level")?, given.text("search")?);
+                return self.log_state(count, level.as_deref(), search.as_deref());
             }
             "update" => {
                 match given.text("action")?.as_deref() {
@@ -1890,7 +1920,7 @@ impl Station {
             .map(|(name, slider)| (name.into(), self.value(slider).into()))
             .collect();
         let mut texts = self.texts.clone();
-        for name in [sync::PASSWORD, transceiver::PASSWORD] {
+        for name in sync::SECRETS {
             if let Some(text) = texts.get_mut(name).filter(|t| !t.is_empty()) {
                 *text = "(set)".into();
             }

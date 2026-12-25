@@ -47,7 +47,7 @@ where
         move |e| {
             use cpal::ErrorKind::*;
             if !matches!(e.kind(), Xrun | DeviceChanged | RealtimeDenied) {
-                eprintln!("microphone: {e}");
+                log::error!(target: "audio", "Microphone: {e}");
                 broken.store(true, Ordering::Relaxed);
             }
         },

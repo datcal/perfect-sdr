@@ -17,6 +17,7 @@ use perfect_sdr_sync::{Addresses, Client, Copier, Drive, Folder, Remote, SignIn,
 use serde_json::{Value, json};
 
 use crate::config::{self, Config};
+use crate::journal;
 use crate::orbit_data::agent;
 use crate::scope::Palette;
 use crate::station::*;
@@ -38,6 +39,8 @@ pub const PLACES: &[&str] = &[HERE, FOLDER, SERVER, GOOGLE];
 
 /// The text that is never shown, never told to other programs and not in the settings file.
 pub const PASSWORD: &str = "Server password";
+/// All texts of this kind.
+pub const SECRETS: [&str; 3] = [PASSWORD, transceiver::PASSWORD, journal::ADDRESS];
 /// The texts that say where the data goes.
 const FIELDS: [&str; 4] = ["Sync folder", "Server address", "Server user", PASSWORD];
 
@@ -155,6 +158,8 @@ struct Accounts {
     transceiver: String,
     /// Lasting access to the files of the app in Google Drive.
     google: String,
+    /// Where errors are sent. It has a key in it.
+    reports: String,
 }
 
 impl Accounts {
@@ -170,6 +175,7 @@ impl Accounts {
             password: text("server_password"),
             transceiver: text("transceiver_password"),
             google: text("google"),
+            reports: text("reports"),
         }
     }
 
@@ -177,6 +183,7 @@ impl Accounts {
         use std::io::Write;
         let text = json!({
             "server_password": self.password, "transceiver_password": self.transceiver, "google": self.google,
+            "reports": self.reports,
         })
         .to_string();
         if let Some(folder) = path.parent() {
@@ -406,6 +413,11 @@ impl Sync {
         !self.accounts.google.is_empty()
     }
 
+    /// Lasting access to Google Drive, only to keep it out of the log.
+    pub fn google_access(&self) -> &str {
+        &self.accounts.google
+    }
+
     pub fn is_waiting(&self) -> bool {
         self.waiting.is_some()
     }
@@ -421,6 +433,8 @@ impl Station {
         self.texts.insert(PASSWORD, password);
         let password = self.shared.accounts.transceiver.clone();
         self.texts.insert(transceiver::PASSWORD, password);
+        let address = self.shared.accounts.reports.clone();
+        self.texts.insert(journal::ADDRESS, address);
     }
 
     fn save_accounts(&mut self) {
@@ -428,7 +442,7 @@ impl Station {
             .ok_or("there is no home folder".to_string())
             .and_then(|p| self.shared.accounts.save(&p).map_err(|e| e.to_string()));
         if let Err(e) = done {
-            self.say(format!("The passwords could not be saved: {e}"));
+            self.complain("settings", format!("The passwords could not be saved: {e}"));
         }
     }
 
@@ -504,22 +518,24 @@ impl Station {
                     self.save_accounts();
                     self.say("Signed in at Google");
                 }
-                Err(e) => self.say(e),
+                Err(e) => self.complain("sync", e),
             }
         }
         // Not with half an address or password.
         if self
             .editing
-            .is_some_and(|f| FIELDS.contains(&f) || f == transceiver::PASSWORD)
+            .is_some_and(|f| FIELDS.contains(&f) || SECRETS.contains(&f))
         {
             return;
         }
-        let (password, transceiver) = (self.text(PASSWORD), self.text(transceiver::PASSWORD));
-        let accounts = &self.shared.accounts;
-        if accounts.password != password || accounts.transceiver != transceiver {
-            let (password, transceiver) = (password.into(), transceiver.into());
-            self.shared.accounts.password = password;
-            self.shared.accounts.transceiver = transceiver;
+        let accounts = Accounts {
+            password: self.text(PASSWORD).into(),
+            transceiver: self.text(transceiver::PASSWORD).into(),
+            google: self.shared.accounts.google.clone(),
+            reports: self.text(journal::ADDRESS).trim().into(),
+        };
+        if self.shared.accounts != accounts {
+            self.shared.accounts = accounts;
             self.save_accounts();
         }
         let target = self.target().ok();
@@ -541,8 +557,12 @@ impl Station {
                 self.save_accounts();
             }
             if status.problem != self.shared.told {
-                if let Some(problem) = &status.problem {
-                    self.say(format!("Sync: {problem}"));
+                match &status.problem {
+                    Some(problem) => {
+                        log::error!(target: "sync", "{}: {problem}", self.option(PLACE));
+                        self.say(format!("Sync: {problem}"));
+                    }
+                    None => log::info!(target: "sync", "{}: works again", self.option(PLACE)),
                 }
                 self.shared.told = status.problem;
             }
@@ -801,6 +821,8 @@ mod tests {
             "size.map",
             "view.Bandwidth",
             "set.Server password",
+            "set.Address for errors",
+            "set.Send errors to my server",
             "set.Keep data in",
             "set.Microphone",
             "set.Morse text",
@@ -865,6 +887,7 @@ mod tests {
             password: "a \"b\"".into(),
             transceiver: "d".into(),
             google: "c".into(),
+            reports: "https://key@radio.local/1".into(),
         };
         accounts.save(&path).unwrap();
         accounts.save(&path).unwrap();

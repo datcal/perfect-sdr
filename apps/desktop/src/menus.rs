@@ -280,7 +280,7 @@ pub fn start(main: WindowHandle<Station>, cx: &mut App) {
                 station.choose_line(&chosen, window, cx)
             });
             if let Err(e) = done {
-                eprintln!("the menu has no window: {e}");
+                log::error!(target: "app", "The menu has no window: {e}");
             }
         });
     });

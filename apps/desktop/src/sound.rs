@@ -115,6 +115,12 @@ impl Station {
             };
             self.notice = Some((text, self.ticks));
         }
+        if let Some(problem) = problem
+            .as_ref()
+            .filter(|p| self.audio_error.as_ref() != Some(p))
+        {
+            log::error!(target: "audio", "{problem}");
+        }
         self.audio_error = problem;
         self.output = Output { wish, sound, state };
     }

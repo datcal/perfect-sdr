@@ -561,7 +561,7 @@ impl Keeper {
                     use cpal::ErrorKind::*;
                     // It goes on by itself after these.
                     if !matches!(e.kind(), Xrun | DeviceChanged | RealtimeDenied) {
-                        eprintln!("audio: {e}");
+                        log::error!(target: "audio", "{e}");
                         broken.store(true, Ordering::Relaxed);
                     }
                 },

@@ -13,7 +13,6 @@ use crate::orbit::SATELLITES;
 use crate::panels::CHOICES;
 use crate::station::*;
 use crate::sync;
-use crate::transceiver;
 
 /// Switches that start the same way every time, so that nothing is recorded or opened to others by itself.
 const NEVER: [&str; 4] = [
@@ -45,8 +44,7 @@ fn is_kept(name: &str) -> bool {
     !others.any(|o| *o == name)
         && !FORM.contains(&name)
         && !ADDRESSES.contains(&name)
-        && name != sync::PASSWORD
-        && name != transceiver::PASSWORD
+        && !sync::SECRETS.contains(&name)
         && name != layouts::NAME
         && name != "Moment in the pass"
 }

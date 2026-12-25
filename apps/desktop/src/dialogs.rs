@@ -11,6 +11,7 @@ use perfect_sdr_engine::usb;
 
 use crate::correct;
 use crate::help;
+use crate::journal;
 use crate::orbit;
 use crate::passes;
 use crate::qo100;
@@ -48,7 +49,7 @@ pub enum Item {
 /// Label of a button and what it does.
 pub type Deed = (&'static str, fn(&mut Station));
 
-pub const PAGES: [&str; 14] = [
+pub const PAGES: [&str; 15] = [
     "Station",
     "Radios",
     "Transceiver",
@@ -61,6 +62,7 @@ pub const PAGES: [&str; 14] = [
     "Sync",
     "Keyboard",
     "Control",
+    journal::PAGE,
     "Help",
     "About",
 ];
@@ -309,6 +311,33 @@ pub fn items(page: &str, way: &str) -> Vec<(&'static str, Item)> {
                             .then_some(("Copy the command", Station::copy_command))
                     },
                 ),
+            ),
+        ],
+        journal::PAGE => vec![
+            (
+                "Errors",
+                State(Station::log_words, |_| {
+                    Some(("Open the log", |s| s.open_log = true))
+                }),
+            ),
+            (journal::SWITCH, Check),
+            (journal::ADDRESS, Text("https://key@server/1")),
+            (
+                "Copied address",
+                State(
+                    |_| String::new(),
+                    |_| Some(("Paste", |s| s.paste = Some(journal::ADDRESS))),
+                ),
+            ),
+            (
+                "Reports",
+                State(Station::report_words, |_| {
+                    Some(("Send a test", |s| {
+                        if let Err(e) = s.send_test_report() {
+                            s.say(e);
+                        }
+                    }))
+                }),
             ),
         ],
         "About" => vec![
@@ -772,6 +801,10 @@ impl Station {
             ("Control", _) => {
                 "Lets Claude and other assistants on this computer use everything in the app. \
                  Only you can switch the microphone on."
+            }
+            (journal::PAGE, _) => {
+                "The log is a file on this device, without passwords, callsign, place and names of computers. Errors are only \
+                 sent if you want it, to a server of your own that understands Sentry, such as Rustrak, GlitchTip or Bugsink."
             }
             ("Sync", sync::HERE) => "Everything stays on this device.",
             ("Sync", sync::ICLOUD) => {

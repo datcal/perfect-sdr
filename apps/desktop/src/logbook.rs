@@ -16,7 +16,6 @@ use crate::screen::mhz;
 use crate::station::*;
 use crate::sync;
 use crate::theme::*;
-use crate::transceiver;
 use crate::windows::Module;
 
 /// Distance from the station in km.
@@ -65,7 +64,7 @@ impl Station {
     ) -> Stateful<Div> {
         let editing = self.editing == Some(name);
         let text = match name {
-            sync::PASSWORD | transceiver::PASSWORD => "•".repeat(self.text(name).chars().count()),
+            _ if sync::SECRETS.contains(&name) => "•".repeat(self.text(name).chars().count()),
             _ => self.text(name).to_string(),
         };
         let blank = text.is_empty() && !editing;

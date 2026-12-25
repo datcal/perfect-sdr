@@ -63,7 +63,7 @@ impl Server {
                         _ = stopped => {}
                         result = serve(listener, requests) => {
                             if let Err(e) = result {
-                                eprintln!("mcp: {e}");
+                                log::error!(target: "mcp", "{e}");
                             }
                         }
                     }

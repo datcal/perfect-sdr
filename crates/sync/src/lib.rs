@@ -21,7 +21,7 @@ use perfect_sdr_logbook::{settle, write_safely};
 
 pub use folder::Folder;
 pub use google::{Addresses, Client, Drive, SignIn};
-pub use webdav::WebDav;
+pub use webdav::{WebDav, is_private};
 
 /// Largest answer that is read; a million contacts are less.
 const LARGEST: u64 = 500 << 20;

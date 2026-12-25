@@ -4016,6 +4016,7 @@ dependencies = [
  "hyper",
  "hyper-util",
  "image",
+ "log",
  "objc2 0.6.5",
  "objc2-avf-audio",
  "objc2-foundation 0.3.2",
@@ -4053,6 +4054,7 @@ version = "0.0.0"
 dependencies = [
  "claxon",
  "cpal",
+ "log",
  "num-complex",
  "perfect-sdr-dsp",
  "perfect-sdr-source",

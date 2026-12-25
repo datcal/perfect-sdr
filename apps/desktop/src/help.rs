@@ -595,6 +595,26 @@ const TEXTS: &[(&str, &str)] = &[
         "Enter this in the assistant. In Claude Code: claude mcp add --transport http perfect-sdr and then the address.",
     ),
     (
+        "Errors",
+        "Opens the file with everything that went wrong, also before the last start. On an iPad it is in the Files app, under On My iPad, Perfect SDR, Perfect SDR. It is useful when you report a problem.",
+    ),
+    (
+        "Send errors to my server",
+        "Sends errors and crashes to the server whose address you enter below, with the version, the system and the last lines of the log. Off by default. The app knows no server of its own, so without an address nothing is sent.",
+    ),
+    (
+        "Address for errors",
+        "The address of a project on your server, which Sentry and similar programs call DSN. Kept only on this device, in a file that only you can read, and never copied by sync.",
+    ),
+    (
+        "Copied address",
+        "Puts the address you have copied elsewhere into the field above.",
+    ),
+    (
+        "Reports",
+        "Whether the errors arrive. Without a connection they wait, also until the next start.",
+    ),
+    (
         "Version",
         "Which version of the app this is. A plus sign and letters behind it mean that it was built from the source code between two releases.",
     ),

@@ -244,6 +244,13 @@ through a folder they share (iCloud Drive on macOS and Windows, Dropbox, Syncthi
 with WebDAV, or through Google Drive in builds that are registered at Google. It is off at first, every device keeps a full
 copy, and nothing is lost without a connection. What is copied and how: [docs/sync.md](docs/sync.md).
 
+### When something goes wrong
+
+The app writes errors, warnings and crashes into a file that is still there after it was closed: Settings, Error log, Open the
+log. Passwords, your callsign, your place and the names of your computers are left out. If you run a server that understands
+Sentry, it can send errors there too. That is off by default, and the app knows no server of its own. More in
+[docs/errors.md](docs/errors.md).
+
 ### Sound and recordings
 
 - **Modes**: WFM, NFM, AM, USB, LSB and CW. For USB and LSB the frequency is that of the suppressed carrier. In CW a signal on the

@@ -341,7 +341,7 @@ pub fn load() -> Config {
     let text = match text {
         Some((Ok(bytes), _)) => String::from_utf8_lossy(&bytes).into_owned(),
         Some((Err(e), path)) if e.kind() != std::io::ErrorKind::NotFound => {
-            eprintln!("cannot read the settings in {}: {e}", path.display());
+            log::error!(target: "settings", "Cannot read {}: {e}", path.display());
             String::new()
         }
         _ => String::new(),

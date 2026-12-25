@@ -16,6 +16,7 @@ mod help;
 mod icons;
 #[cfg(target_os = "ios")]
 mod ios;
+mod journal;
 mod keep;
 mod layouts;
 mod logbook;
@@ -32,6 +33,7 @@ mod propagation;
 mod propagation_data;
 mod qo100;
 mod records;
+mod report;
 mod rewind;
 mod ribbon;
 mod sample;
@@ -92,7 +94,6 @@ pub const FONTS: [&[u8]; 13] = [
 ];
 
 fn main() {
-    let mut config = config::load();
     let (mut mute, mut samples, mut mcp, mut addresses) = (false, false, None, Vec::new());
     for argument in std::env::args().skip(1) {
         match argument.as_str() {
@@ -122,6 +123,8 @@ fn main() {
             a => addresses.push(a.to_string()),
         }
     }
+    journal::start();
+    let mut config = config::load();
     let asked = !addresses.is_empty();
     let connect = if !asked && !samples {
         let wanted = |i: &usize| config.radios[*i].connected;
@@ -134,7 +137,7 @@ fn main() {
         .with_assets(icons::Icons)
         .run(move |cx: &mut App| {
             if let Err(e) = cx.text_system().add_fonts(FONTS.map(Cow::Borrowed).into()) {
-                eprintln!("cannot load the fonts: {e}");
+                log::error!(target: "app", "The fonts cannot be loaded: {e}");
             }
             #[cfg(target_os = "ios")]
             ios::prepare();
@@ -181,7 +184,7 @@ fn main() {
                     .detach();
                 }),
                 Err(e) => {
-                    eprintln!("cannot open a window: {e}");
+                    log::error!(target: "app", "Cannot open a window: {e}");
                     std::process::exit(1);
                 }
             })

@@ -13,6 +13,7 @@ base64.workspace = true
 hyper.workspace = true
 hyper-util.workspace = true
 image.workspace = true
+log.workspace = true
 perfect-sdr-dsp.workspace = true
 perfect-sdr-engine.workspace = true
 perfect-sdr-logbook.workspace = true

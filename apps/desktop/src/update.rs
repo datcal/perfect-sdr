@@ -549,7 +549,10 @@ impl Station {
                 updates.job = None;
                 match result {
                     Ok(()) => updates.ready = true,
-                    Err(e) => updates.problem = Some(format!("Not updated: {e}")),
+                    Err(e) => {
+                        log::error!(target: "update", "Not updated: {e}");
+                        updates.problem = Some(format!("Not updated: {e}"));
+                    }
                 }
                 news = Some(updates.words());
             }

@@ -9,7 +9,9 @@ on a Mac and `%APPDATA%\perfect-sdr` on Windows.
 | `logbook/DEVICE.jsonl` | Contacts that were written on this device |
 | `memories/DEVICE.jsonl` | Memories that were written on this device |
 | `settings/DEVICE.jsonl` | Settings for all devices that were changed on this device, only with sync |
-| `accounts.json` | Passwords for sync and the transceiver, and access for sync. Never copied |
+| `accounts.json` | Passwords for sync and the transceiver, access for sync, and the address for errors. Never copied |
+| `errors.txt`, `errors-old.txt` | The error log, see [errors.md](errors.md). On an iPad it is in the Files app |
+| `unsent-errors.json` | Errors that wait for your server, only if you have set one |
 | `themes/` | Your own themes. On an iPad they are in the Files app, under On My iPad, Perfect SDR, Perfect SDR, Themes |
 
 `DEVICE` is a random name that a computer gets at its first start. It is the line `device` in `desktop.conf`.

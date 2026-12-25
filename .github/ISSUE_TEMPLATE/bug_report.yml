@@ -45,5 +45,6 @@ body:
   - type: textarea
     id: output
     attributes:
-      label: Output in the terminal
+      label: Error log
+      description: The lines from that time in Settings, Error log, Open the log. Look through them before you post them.
       render: text

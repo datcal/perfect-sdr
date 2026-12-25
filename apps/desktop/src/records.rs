@@ -207,7 +207,7 @@ impl Records {
             && store.is_new()
             && let Err(e) = store.put_first(first_memories())
         {
-            eprintln!("cannot save the first memories: {e}");
+            log::error!(target: "files", "Cannot save the first memories: {e}");
         }
         Self {
             device: device.into(),
@@ -282,7 +282,7 @@ impl Records {
                 Ok(store) => match store.refresh() {
                     Ok(new) => changed |= new,
                     // What was read before is still right; the next try may work.
-                    Err(e) => eprintln!("cannot read the {name} again: {e}"),
+                    Err(e) => log::error!(target: "files", "Cannot read the {name} again: {e}"),
                 },
                 Err(_) => {
                     *kept = open(name, &self.device);
@@ -337,6 +337,9 @@ impl Station {
     /// Says how something went, and whether it did.
     pub fn tell(&mut self, result: Result<String, String>) -> bool {
         let fine = result.is_ok();
+        if let Err(e) = &result {
+            log::warn!(target: "app", "{e}");
+        }
         // Long enough to read a path or a reason.
         self.notice = Some((result.unwrap_or_else(|e| e), self.ticks + 240));
         fine

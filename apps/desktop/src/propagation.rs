@@ -262,7 +262,8 @@ impl Station {
                 .any(|m| self.is_out(*m));
         let wanted = shown && self.option("Propagation data") == "By itself";
         if let Some(Err(e)) = self.propagation.follow(now(), wanted) {
-            self.notice = Some((format!("Propagation data: {e}"), self.ticks));
+            log::warn!(target: "propagation", "{e}");
+            self.say(format!("Propagation data: {e}"));
         }
         let home = self.home_point();
         if self.propagation.home != home {

@@ -561,7 +561,7 @@ impl Station {
                     Err(e) => {
                         s.windows.remove(&module);
                         s.put_back(module);
-                        s.notice = Some((format!("Cannot open a window: {e}"), s.ticks));
+                        s.complain("app", format!("Cannot open a window: {e}"));
                     }
                 }
                 cx.notify();

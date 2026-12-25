@@ -202,7 +202,7 @@ pub fn listen_only() {
         }
     };
     if let Err(e) = result {
-        eprintln!("cannot set the kind of sound: {e}");
+        log::error!(target: "audio", "The kind of sound cannot be set: {e}");
     }
 }
 

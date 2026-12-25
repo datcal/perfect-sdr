@@ -215,11 +215,10 @@ impl Station {
             picture.rows as f32 >= LEAST * picture.height as f32
         });
         if enough {
-            let text = match self.save_picture(device) {
-                Ok(path) => format!("Picture saved: {}", name(&path)),
-                Err(e) => format!("The picture was not saved: {e}"),
-            };
-            self.notice = Some((text, self.ticks));
+            match self.save_picture(device) {
+                Ok(path) => self.say(format!("Picture saved: {}", name(&path))),
+                Err(e) => self.complain("pictures", format!("The picture was not saved: {e}")),
+            }
         }
     }
 

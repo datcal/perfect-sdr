@@ -27,6 +27,7 @@ use crate::choice::{At, Choice, next_number};
 use crate::config::{self, Config, Heard};
 use crate::correct;
 use crate::files::{self, Folder};
+use crate::journal;
 use crate::keep::Defaults;
 use crate::layouts;
 use crate::mcp;
@@ -316,7 +317,8 @@ impl Radio {
             return;
         };
         let old = (status.settings.center, status.settings.sample_rate);
-        *status = engine.status();
+        let before = std::mem::replace(status, engine.status());
+        note_connection(self.label, &before.connection, &status.connection);
         self.worked |= status.connection == Connection::Connected;
         if matches!(status.connection, Connection::Lost(_)) {
             // Start connects it again.
@@ -380,6 +382,17 @@ impl Radio {
                 Connection::Lost(reason) => format!("Not connected: {reason}"),
             },
         }
+    }
+}
+
+/// Writes into the log when a radio is lost and when it is back, not every attempt.
+fn note_connection(radio: &str, before: &Connection, now: &Connection) {
+    use Connection::*;
+    match (before, now) {
+        (Retrying(_) | Lost(_), Retrying(_) | Lost(_)) => {}
+        (_, Retrying(reason) | Lost(reason)) => log::warn!(target: "radio", "{radio}: {reason}"),
+        (Connecting | Retrying(_), Connected) => log::info!(target: "radio", "{radio}: connected"),
+        _ => {}
     }
 }
 
@@ -674,6 +687,9 @@ pub struct Station {
     pub notice: Option<(String, u64)>,
     /// The folder with the themes is to be opened.
     pub open_themes: bool,
+    pub open_log: bool,
+    /// The text field that gets what was copied elsewhere.
+    pub paste: Option<&'static str>,
     /// The folder with the recordings is to be opened, on the SSTV screen that with the pictures.
     pub open_recordings: bool,
     /// A picture of the main window is to be saved.
@@ -874,6 +890,7 @@ impl Station {
                 (transceiver::ADDRESS, String::new()),
                 (transceiver::USER, String::new()),
                 (transceiver::PASSWORD, String::new()),
+                (journal::ADDRESS, String::new()),
             ]),
             opens_full: start.config.main.as_ref().is_some_and(|p| p.full),
             config: start.config,
@@ -903,6 +920,8 @@ impl Station {
             notice: None,
             sticks: usb::list(),
             open_themes: false,
+            open_log: false,
+            paste: None,
             open_recordings: false,
             photo: false,
             pictures: Default::default(),
@@ -1008,6 +1027,7 @@ impl Station {
         station.restore();
         station.start_sound();
         station.load_accounts();
+        station.follow_journal();
         station.list_records();
         if start.mcp.is_some() || station.config.mcp {
             station.serve(true);
@@ -1024,7 +1044,7 @@ impl Station {
             themes::choose(name);
         }
         for problem in themes::problems() {
-            eprintln!("theme: {problem}");
+            log::warn!(target: "theme", "{problem}");
         }
         for name in VIEW_OPTIONS {
             let kept = station.config.view.get(name);
@@ -1164,8 +1184,18 @@ impl Station {
         if std::mem::take(&mut self.open_themes) {
             match themes::prepare_folder() {
                 Ok(folder) => files::show(&folder, cx),
-                Err(e) => self.notice = Some((e, self.ticks)),
+                Err(e) => self.complain("files", e),
             }
+        }
+        if std::mem::take(&mut self.open_log)
+            && let Some(file) = self.log_file()
+        {
+            files::show(&file, cx);
+        }
+        if let Some(field) = self.paste.take()
+            && let Some(text) = cx.read_from_clipboard().and_then(|c| c.text())
+        {
+            self.texts.insert(field, text.trim().to_string());
         }
         if let Some(wish) = self.file_wish.take() {
             self.choose_file(wish, cx);
@@ -1173,6 +1203,7 @@ impl Station {
         if self.ticks.is_multiple_of(80) {
             self.follow_records();
             self.follow_sync();
+            self.follow_journal();
         }
         if let Some(page) = self.shared.open.take() {
             cx.open_url(&page);
@@ -1184,7 +1215,7 @@ impl Station {
             };
             match std::fs::create_dir_all(&folder) {
                 Ok(()) => files::show(&folder, cx),
-                Err(e) => self.notice = Some((format!("{}: {e}", folder.display()), self.ticks)),
+                Err(e) => self.complain("files", format!("{}: {e}", folder.display())),
             }
         }
         let photo = std::mem::take(&mut self.photo);
@@ -1271,7 +1302,10 @@ impl Station {
             let (home, wanted) = (self.location(), self.satellites_wanted());
             match self.sky.follow(now, home, &wanted, every) {
                 Some(Ok(())) => self.notice = Some(("The orbit data is new".into(), self.ticks)),
-                Some(Err(e)) => self.notice = Some((format!("Orbit data: {e}"), self.ticks)),
+                Some(Err(e)) => {
+                    log::warn!(target: "satellites", "Orbit data: {e}");
+                    self.say(format!("Orbit data: {e}"));
+                }
                 None => {}
             }
             // Leaves a pass that is over.
@@ -1529,7 +1563,7 @@ impl Station {
                 Some(Source::Live { engine, .. }) => {
                     if let Some(error) = engine.take_record_error() {
                         self.stop_recording(index);
-                        self.notice = Some((format!("Not recorded: {error}"), self.ticks));
+                        self.complain("recording", format!("Not recorded: {error}"));
                     }
                 }
                 _ => self.stop_recording(index),
@@ -1591,9 +1625,7 @@ impl Station {
         if on {
             match mcp::Server::start(self.port, self.requests.clone()) {
                 Ok(server) => self.server = Some(server),
-                Err(e) => {
-                    self.notice = Some((format!("MCP on port {}: {e}", self.port), self.ticks))
-                }
+                Err(e) => self.complain("mcp", format!("MCP on port {}: {e}", self.port)),
             }
         }
     }
@@ -1614,7 +1646,7 @@ impl Station {
 
     fn tell_theme_problems(&mut self, problems: Vec<String>) {
         for problem in &problems {
-            eprintln!("theme: {problem}");
+            log::warn!(target: "theme", "{problem}");
         }
         if let Some(first) = problems.first() {
             let more = match problems.len() - 1 {
@@ -1740,7 +1772,7 @@ impl Station {
 
     fn write(&mut self) {
         if let Err(e) = config::save(&self.config) {
-            eprintln!("{e}");
+            log::error!(target: "settings", "{e}");
             self.notice = Some((e, self.ticks + 240));
         }
         self.written = Some(self.config.clone());
