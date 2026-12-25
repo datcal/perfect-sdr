@@ -744,9 +744,11 @@ impl Station {
                 _ if is_usb(i) && stick.is_some() => text("USB"),
                 _ if is_usb(i) => text("USB, not plugged in"),
                 (None, Some(_)) => div().truncate().child(self.address(i).to_string()),
-                (None, None) => div()
-                    .pr(px(12.0))
-                    .child(self.field(ADDRESSES[i], "host:port", cx)),
+                (None, None) => div().pr(px(12.0)).child(self.field(
+                    ADDRESSES[i],
+                    either("e.g. 192.168.1.20", "host:port"),
+                    cx,
+                )),
             };
             let on = radio.is_some();
             let action = button(("connect", i), on).on_click(Self::act(cx, move |s| {
@@ -757,12 +759,13 @@ impl Station {
                 .map_or(device.range.to_string(), |(lowest, highest)| {
                     format!("{} to {} MHz", lowest / 1e6, highest / 1e6)
                 });
+            let problem = radio.and_then(Radio::problem).filter(|_| phone());
             bordered(line(
                 Some(radio.map_or(hue().mark, |r| r.color())),
                 [
                     div().truncate().child(name).font_weight(MEDIUM),
                     connection,
-                    div().child(range),
+                    div().child(problem.map_or(range, String::from)),
                     text(device.can),
                     div().child(action),
                 ],
@@ -779,6 +782,10 @@ impl Station {
                     })
                     .children(rows),
             )
+            .children(phone().then(|| {
+                dim("A network radio is a computer that runs rtl_tcp. Enter its IP address or its name. The port is \
+                     only needed if it is not 1234.")
+            }))
             .child(dim(
                 "Connect up to four radios. Each one gets its own spectrum, and any receiver can listen on any of them. \
                  Radios that are connected when the app is closed are there again at the next start.",

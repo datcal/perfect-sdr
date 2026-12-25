@@ -779,6 +779,10 @@ impl Station {
                     }
                 };
                 cell.on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
+                    // A finger touches the whole line, see below.
+                    if phone() {
+                        return;
+                    }
                     let down = middle.get().is_some_and(|y| event.position().y > y);
                     this.shift(index, if down { -worth } else { worth });
                     cx.notify();
@@ -805,6 +809,19 @@ impl Station {
                 .size_full(),
             )
             .children(digits)
+            // The digits are too small for a finger.
+            .when(phone(), |d| {
+                d.child(
+                    div()
+                        .id("type a frequency")
+                        .absolute()
+                        .size_full()
+                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                            this.open_keys(index);
+                            cx.notify();
+                        })),
+                )
+            })
     }
 
     fn shift(&mut self, index: usize, hz: f64) {

@@ -36,6 +36,8 @@ pub struct Phone {
     parts: HashMap<Screen, Part>,
     /// The controls of the receiver lie over the Receive screen.
     controls: bool,
+    /// The keys for a frequency lie over the screen.
+    keys: bool,
     /// The keyboard leaves so little of a phone on its side that only the field and what is around it have room.
     cramped: bool,
 }
@@ -116,6 +118,41 @@ impl Station {
     /// Another screen was opened, or something on it was tuned: what lay over it closes.
     pub fn leave_page(&mut self) {
         self.phone.page = Page::Screen;
+        self.close_keys();
+    }
+
+    /// Opens the keys to type a frequency for this receiver.
+    pub fn open_keys(&mut self, index: usize) {
+        if index != self.selected() && index < self.receivers.len() {
+            self.select(index);
+        }
+        self.entry.clear();
+        self.phone.keys = true;
+    }
+
+    fn close_keys(&mut self) {
+        self.phone.keys = false;
+        self.entry.clear();
+    }
+
+    fn type_digit(&mut self, key: char) {
+        match key {
+            ERASE => {
+                self.entry.pop();
+            }
+            _ if self.entry.len() >= 10 => {}
+            '.' if self.entry.contains('.') => {}
+            '.' if self.entry.is_empty() => self.entry.push_str("0."),
+            _ => self.entry.push(key),
+        }
+    }
+
+    /// Tunes to what was typed, in this unit.
+    fn tune_typed(&mut self, unit: f64) {
+        if let Ok(number) = self.entry.parse::<f64>() {
+            self.close_keys();
+            self.jump(number * unit);
+        }
     }
 
     /// Before a field is typed into: opens the part it is in.
@@ -189,8 +226,12 @@ impl Station {
             })
             .children((!signal).then(|| self.message()).flatten());
         let sheet = self.phone.controls && self.phone.page == Page::Screen;
-        let sheet =
-            (sheet && self.screen == Screen::Receive).then(|| self.control_sheet(insets, cx));
+        let sheet = match self.phone.keys && self.receiver().is_some() {
+            true => Some(self.key_sheet(insets, lies, cx)),
+            false => {
+                (sheet && self.screen == Screen::Receive).then(|| self.control_sheet(insets, cx))
+            }
+        };
         div()
             .flex()
             .flex_1()
@@ -247,7 +288,9 @@ impl Station {
     /// What was just done or went wrong. The status bar says it on a larger screen.
     fn message(&self) -> Option<Div> {
         let text = self.notice.as_ref().map(|n| crate::files::short(&n.0));
-        let text = text.or_else(|| self.audio_error.clone())?;
+        let text = text.or_else(|| self.audio_error.clone());
+        let problem = || Some(self.current()?.problem()?.to_string());
+        let text = text.or_else(|| problem().filter(|_| self.screen == Screen::Receive))?;
         Some(
             div()
                 .absolute()
@@ -439,6 +482,8 @@ impl Station {
         let radio = self.radio(device)?;
         let info = match self.recorded(device) {
             Some(text) => text.to_string(),
+            // The message over the picture says why.
+            None if radio.problem().is_some() => "Not connected".into(),
             None => radio.info(),
         };
         let running = radio.running;
@@ -480,7 +525,10 @@ impl Station {
                 .child(
                     flat("run", if running { "Stop" } else { "Start" })
                         .on_click(Self::act(cx, move |s| s.set_running(device, !running))),
-                ),
+                )
+                .when(self.is_alone() && self.screen == Screen::Receive, |d| {
+                    d.child(self.radios_button(cx))
+                }),
         )
     }
 
@@ -496,7 +544,7 @@ impl Station {
             .min_h_0()
             .child(self.signal_page((signal_width, area.1), cx))
             .children(self.message());
-        let radios = self.radio_tabs(cx);
+        let radios = (!self.is_alone()).then(|| self.radio_tabs(cx));
         let frequency = self.frequency_box(if lies { beside } else { area.0 }, cx);
         let receivers = self.receiver_lines(cx);
         let buttons = self
@@ -519,7 +567,7 @@ impl Station {
                         .bg(rgb(hue().panel))
                         .border_l_1()
                         .border_color(rgb(hue().edge))
-                        .child(radios)
+                        .children(radios)
                         .children(frequency)
                         .children(buttons)
                         .children(receivers),
@@ -529,12 +577,24 @@ impl Station {
         column()
             .flex_1()
             .min_h_0()
-            .child(radios)
+            .children(radios)
             .children(frequency)
             .child(signal)
             .children(receivers)
             .children(buttons)
             .into_any_element()
+    }
+
+    /// Whether there is one radio that is listened to, held upright. Then there is nothing to choose, and the picture gets
+    /// the place of the tabs.
+    fn is_alone(&self) -> bool {
+        self.radios.len() == 1 && self.current().is_some() && self.window.0 < self.window.1
+    }
+
+    fn radios_button(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+        flat("radios", "Radios")
+            .flex_none()
+            .on_click(Self::act(cx, |s| s.dialog = Some(Dialog::Radios)))
     }
 
     /// The connected radios. Touching one goes on with a receiver of it.
@@ -567,11 +627,7 @@ impl Station {
             .whitespace_nowrap()
             .children(tabs)
             .child(div().flex_1())
-            .child(
-                flat("radios", "Radios")
-                    .flex_none()
-                    .on_click(Self::act(cx, |s| s.dialog = Some(Dialog::Radios))),
-            )
+            .child(self.radios_button(cx))
             .children(self.info("Radios", cx))
     }
 
@@ -632,7 +688,8 @@ impl Station {
     }
 
     fn receiver_lines(&self, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
-        if self.receivers.is_empty() {
+        // A single one is what the rest of the screen shows.
+        if self.receivers.len() < 2 {
             return None;
         }
         let lines: Vec<_> = self
@@ -710,8 +767,8 @@ impl Station {
                     }))
             })
             .collect();
-        // A small phone needs the place for the picture.
-        let lines_shown = if self.window.1 < 700.0 && self.window.0 < self.window.1 {
+        // Upright the picture needs the place.
+        let lines_shown = if self.window.0 < self.window.1 {
             LINES - 1.0
         } else {
             LINES
@@ -724,6 +781,42 @@ impl Station {
             .bg(rgb(hue().panel))
             .children(lines);
         Some(self.scrolls("receiver lines", list, cx))
+    }
+
+    /// The sound of the selected receiver.
+    fn volume_line(&self, cx: &mut Context<Self>) -> Option<Div> {
+        let rx = self.receiver()?;
+        // On a small phone the lines of several receivers leave no place for it. It is in the controls too.
+        if self.receivers.len() > 1 && self.window.0 < self.window.1 && self.window.1 < 700.0 {
+            return None;
+        }
+        let (label, color) = match rx.muted {
+            true => ("Muted", hue().text_strong),
+            false => ("Mute", hue().text_soft),
+        };
+        Some(
+            row()
+                .h(px(44.0))
+                .gap(px(8.0))
+                .child(
+                    flat("mute selected", label)
+                        .flex_none()
+                        .w(px(66.0))
+                        .text_color(rgb(color))
+                        .on_click(Self::act(cx, Self::toggle_mute)),
+                )
+                .child(self.slider(Slider::Volume, cx))
+                .child(
+                    row()
+                        .flex_none()
+                        .justify_end()
+                        .w(px(50.0))
+                        .pr(px(6.0))
+                        .text_color(rgb(hue().text_soft))
+                        .child(format!("{:.0} %", rx.volume)),
+                )
+                .children(self.info("Volume", cx)),
+        )
     }
 
     /// Mode and step below the thumb, and the way to everything else.
@@ -758,6 +851,7 @@ impl Station {
             .bg(rgb(hue().panel))
             .border_t_1()
             .border_color(rgb(hue().edge))
+            .children(self.volume_line(cx))
             .child(line().children(modes).children(self.info("Mode", cx)))
             .child(
                 line()
@@ -815,6 +909,143 @@ impl Station {
             )
             .child(self.controls(cx).w_full().flex_1().min_h_0());
         Self::cover("sheet cover", cx, done)
+            .flex()
+            .flex_col()
+            .justify_end()
+            .bg(rgba(0x00000080))
+            .child(sheet)
+    }
+
+    /// Large keys for a frequency, and the saved ones.
+    fn key_sheet(
+        &self,
+        insets: Edges<Pixels>,
+        lies: bool,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let high = if lies { 44.0 } else { 54.0 };
+        let typed = self.entry.parse::<f64>().is_ok_and(|n| n > 0.0);
+        let key = |key: char, cx: &mut Context<Self>| {
+            button(("key", key as usize), key.to_string(), false)
+                .flex_1()
+                .h(px(high))
+                .text_size(px(22.0))
+                .on_click(Self::act(cx, move |s| s.type_digit(key)))
+        };
+        let unit = |label: &'static str, hz: f64, on: bool, cx: &mut Context<Self>| {
+            button(label, label, on)
+                .flex_1()
+                .h(px(high))
+                .on_click(Self::act(cx, move |s| s.tune_typed(hz)))
+        };
+        let line = || row().gap(px(5.0));
+        let shown = match self.entry.is_empty() {
+            true => dim("Type it, then touch MHz or kHz").text_size(px(16.0)),
+            false => div()
+                .text_size(px(30.0))
+                .text_color(rgb(hue().text_strong))
+                .child(self.entry.clone()),
+        };
+        let keys = column()
+            .flex_none()
+            .map(|d| if lies { d.w(relative(0.5)) } else { d.w_full() })
+            .px(px(8.0))
+            .pb(px(8.0))
+            .gap(px(5.0))
+            .child(row().flex_none().h(px(high)).px(px(8.0)).child(shown))
+            .child(line().children(['1', '2', '3', ERASE].map(|k| key(k, cx))))
+            .child(
+                line()
+                    .children(['4', '5', '6'].map(|k| key(k, cx)))
+                    .child(unit("GHz", 1e9, false, cx)),
+            )
+            .child(
+                line()
+                    .children(['7', '8', '9'].map(|k| key(k, cx)))
+                    .child(unit("kHz", 1e3, false, cx)),
+            )
+            .child(
+                line()
+                    .children(['.', '0'].map(|k| key(k, cx)))
+                    // As wide as two keys and the space between them.
+                    .child(unit("MHz", 1e6, typed, cx).flex_grow(2.0).ml(px(0.0))),
+            );
+        let saved = self.memories.iter().enumerate().map(|(i, memory)| {
+            let (hz, mode) = (memory.frequency, memory.mode);
+            row()
+                .id(("saved", i))
+                .flex_none()
+                .h(px(46.0))
+                .px(px(16.0))
+                .gap(px(10.0))
+                .border_t_1()
+                .border_color(rgb(hue().line))
+                .whitespace_nowrap()
+                .cursor_pointer()
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .child(memory.name.clone()),
+                )
+                .child(dim(mode.label()).flex_none())
+                .child(
+                    row()
+                        .flex_none()
+                        .justify_end()
+                        .w(px(92.0))
+                        .child(crate::screen::mhz(hz)),
+                )
+                .on_click(Self::act(cx, move |s| s.jump_with(hz, mode)))
+        });
+        let empty = self.memories.is_empty();
+        let saved = column()
+            .id("saved frequencies")
+            .flex_1()
+            .min_h_0()
+            .min_w_0()
+            .overflow_y_scroll()
+            .child(
+                dim(match empty {
+                    true => "Frequencies saved under More, Memories appear here",
+                    false => "Saved frequencies",
+                })
+                .px(px(16.0))
+                .py(px(8.0)),
+            )
+            .children(saved);
+        let sheet = column()
+            .id("key sheet")
+            .occlude()
+            .w_full()
+            .h(relative(if lies { 0.94 } else { 0.86 }))
+            .pb(insets.bottom)
+            .pl(insets.left)
+            .pr(insets.right)
+            .bg(rgb(hue().panel))
+            .on_mouse_down(MouseButton::Left, |_: &MouseDownEvent, _, cx| {
+                cx.stop_propagation()
+            })
+            .child(
+                row()
+                    .flex_none()
+                    .h(px(46.0))
+                    .pl(px(12.0))
+                    .bg(rgb(hue().header))
+                    .child(bold(format!("Frequency of receiver {}", self.selected() + 1)).flex_1())
+                    .child(flat("cancel", "Cancel").on_click(Self::act(cx, Self::close_keys))),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_1()
+                    .min_h_0()
+                    .when(!lies, |d| d.flex_col())
+                    .child(keys)
+                    .child(self.scrolls("saved frequencies", saved, cx)),
+            );
+        Self::cover("key cover", cx, Self::close_keys)
             .flex()
             .flex_col()
             .justify_end()
@@ -952,6 +1183,9 @@ pub fn back_button(id: &'static str) -> Stateful<Div> {
         .cursor_pointer()
         .child(icon("before", 20.0, hue().text))
 }
+
+/// The key that takes the last digit back.
+const ERASE: char = '\u{232b}';
 
 const STEPS: [f64; 6] = [100.0, 1e3, 2.5e3, 5e3, 12.5e3, 25e3];
 

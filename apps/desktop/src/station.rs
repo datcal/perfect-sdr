@@ -347,6 +347,17 @@ impl Radio {
         self.fit();
     }
 
+    /// Why there is no connection, in words that help.
+    pub fn problem(&self) -> Option<&str> {
+        match &self.source {
+            Source::Live { status, .. } => match &status.connection {
+                Connection::Retrying(reason) | Connection::Lost(reason) => Some(advice(reason)),
+                _ => None,
+            },
+            Source::Sample { .. } => None,
+        }
+    }
+
     /// Sample rate and, if something is wrong, what.
     pub fn info(&self) -> String {
         match &self.source {
@@ -386,6 +397,25 @@ impl Radio {
                 Connection::Lost(reason) => format!("Not connected: {reason}"),
             },
         }
+    }
+}
+
+/// What to do about a connection that failed, for the usual reasons.
+fn advice(reason: &str) -> &str {
+    let has = |parts: &[&str]| parts.iter().any(|p| reason.contains(p));
+    if has(&["lookup", "not known", "host not found"]) {
+        "There is no computer with this name in the network. Check the address"
+    } else if has(&["refused"]) {
+        "The computer answers, but rtl_tcp does not run there or uses another port"
+    } else if has(&["No route", "unreachable"]) {
+        "The computer cannot be reached. It has to be in the same network, and Perfect SDR needs Local Network in the \
+         settings of the phone"
+    } else if has(&["timed out"]) {
+        "Nothing answers at this address. Is the computer on and in the same network?"
+    } else if has(&["invalid address"]) {
+        "This is no address. Write it like 192.168.1.20:1234"
+    } else {
+        reason
     }
 }
 
@@ -3239,6 +3269,21 @@ fn band_for(part: (f64, f64), band: f64, heard: Option<(f64, f64)>) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn says_what_to_do_about_a_failed_connection() {
+        let lookup =
+            "failed to lookup address information: nodename nor servname provided, or not known";
+        assert!(advice(lookup).contains("Check the address"));
+        assert!(advice("10.0.0.2:1234: Connection refused (os error 61)").contains("rtl_tcp"));
+        assert!(advice("10.0.0.2:1234: No route to host (os error 65)").contains("same network"));
+        assert!(advice("10.0.0.2:1234: connection timed out").contains("Nothing answers"));
+        // What says enough itself stays.
+        assert_eq!(
+            advice("this is not an rtl_tcp server"),
+            "this is not an rtl_tcp server"
+        );
+    }
 
     #[test]
     fn a_band_holds_two_receivers_if_they_are_near_enough() {
