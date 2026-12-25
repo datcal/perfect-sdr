@@ -30,6 +30,11 @@ if [ "${1:-}" = simulator ]; then
   rm -rf "$app"
   mkdir -p "$app"
   information iPhoneSimulator "$app"
+  xcrun actool apps/ios/Assets.xcassets --compile "$app" --app-icon AppIcon --platform iphonesimulator \
+    --minimum-deployment-target "$IPHONEOS_DEPLOYMENT_TARGET" --target-device iphone --target-device ipad \
+    --output-partial-info-plist "$folder/icon.plist" --errors --warnings \
+    --output-format human-readable-text >&2
+  /usr/libexec/PlistBuddy -c "Merge $folder/icon.plist" "$app/Info.plist"
   cp "$folder/perfect-sdr" "$app/"
   codesign --force --sign - "$app"
 elif [ $# = 2 ]; then
