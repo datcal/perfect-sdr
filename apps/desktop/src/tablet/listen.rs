@@ -48,6 +48,7 @@ impl Station {
         // They say less if there are many.
         let upright = self.is_upright();
         let narrow = upright || self.receivers.len() > 3;
+        let small = self.window.0 < 900.0;
         let chips: Vec<_> = self
             .receivers
             .iter()
@@ -56,7 +57,7 @@ impl Station {
                 let on = i == self.selected();
                 let color = if on { hue().selected_text } else { hue().text };
                 let mut text = mhz(rx.frequency + self.shown_offset(rx));
-                if !narrow || on {
+                if !narrow || on && !small {
                     text = format!("{text} {}", rx.mode.label());
                 }
                 let sound = match rx.muted {
@@ -108,7 +109,7 @@ impl Station {
             .child(
                 pill("back", "", false)
                     .child(icon("back", 18.0, hue().text))
-                    .child("10 s")
+                    .when(!small, |d| d.child("10 s"))
                     .on_click(Self::act(cx, |s| {
                         if s.has_receiver() {
                             s.jump_back()
@@ -173,11 +174,19 @@ impl Station {
                     .cursor_pointer()
                     .child(square(radio.color(), 11.0).rounded(px(2.0)))
                     .child(
+                        // What is said about it makes room first.
                         bold(radio.name())
-                            .flex_none()
+                            .min_w_0()
+                            .truncate()
                             .text_color(rgb(hue().text_strong)),
                     )
-                    .child(dim(info).min_w_0().truncate().text_size(px(small())))
+                    .child(
+                        dim(info)
+                            .flex_shrink(1000.0)
+                            .min_w_0()
+                            .truncate()
+                            .text_size(px(small())),
+                    )
                     .on_click(Self::act(cx, move |s| {
                         // A radio without a receiver gets one there.
                         let _ = s.select_radio(device);

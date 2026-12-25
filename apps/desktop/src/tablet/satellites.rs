@@ -940,7 +940,11 @@ impl Station {
             .when(upright, |d| d.flex_col())
             .child(signal)
             .child(match upright {
-                true => talk.w_full().max_h(px(570.0)),
+                true => {
+                    // On a small iPad it scrolls, so that there is room for the spectrum.
+                    let left = self.window.1 - 722.0;
+                    talk.w_full().max_h(px(left.clamp(300.0, 570.0)))
+                }
                 false => talk.w(px(340.0)),
             });
         let mut parts = vec![head.into_any_element()];

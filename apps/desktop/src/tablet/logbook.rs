@@ -513,6 +513,7 @@ impl Station {
         let narrow = self.window.0 < 1250.0;
         let fields = column()
             .id("write contact")
+            .pr(px(12.0))
             .min_h_0()
             .gap(px(10.0))
             .overflow_y_scroll()

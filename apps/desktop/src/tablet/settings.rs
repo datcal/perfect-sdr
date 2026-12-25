@@ -15,6 +15,7 @@ const FEW: usize = 5;
 
 impl Station {
     pub(super) fn settings_screen(&mut self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let narrow = self.is_upright() || self.window.0 < 1250.0;
         let mut lines: Vec<AnyElement> = Vec::new();
         for (group, pages) in SETTINGS {
             lines.push(above(group).pt(px(9.0)).into_any_element());
@@ -36,17 +37,13 @@ impl Station {
                         .py(px(3.0))
                         .cursor_pointer()
                         .when(on, |d| d.bg(rgb(hue().button)).rounded(px(10.0)))
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .truncate()
-                                .child(if page == "Radios" {
-                                    "Radios and correction"
-                                } else {
-                                    name
-                                }),
-                        )
+                        .child(div().flex_1().min_w_0().truncate().child(
+                            if page == "Radios" && !narrow {
+                                "Radios and correction"
+                            } else {
+                                name
+                            },
+                        ))
                         .child(dim(format!("{value} {MORE}")).flex_none())
                         .on_click(Self::act(cx, move |s| {
                             s.page = page;
@@ -98,7 +95,7 @@ impl Station {
                 d.child(dim(note).pt(px(10.0)).pb(px(6.0)))
             });
         let page = self.scrolls(self.page, page, cx);
-        let width = match self.is_upright() || self.window.0 < 1250.0 {
+        let width = match narrow {
             true => 300.0,
             false => 330.0,
         };
@@ -432,7 +429,8 @@ impl Station {
                 )
                 .on_click(Self::act(cx, move |s| s.set_option("Theme", name)))
         });
-        let cards = columns(4, cards.collect::<Vec<_>>());
+        let across = if self.window.0 < 900.0 { 3 } else { 4 };
+        let cards = columns(across, cards.collect::<Vec<_>>());
         let pairs = [
             (
                 self.option_row("Smoothing", "Smoothing", cx),

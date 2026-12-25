@@ -482,6 +482,7 @@ impl Station {
         let time = now();
         let openings = self.propagation.openings(time);
         let chosen = self.map_band();
+        let tight = self.window.0 < 1250.0 && !self.is_upright();
         let rows = BANDS.iter().enumerate().map(|(i, band)| {
             let opening = openings.map(|o| &o.bands[i]);
             let condition = opening.map(|o| o.condition());
@@ -491,7 +492,7 @@ impl Station {
                 .px(px(10.0))
                 .min_h(px(41.0))
                 .py(px(2.0))
-                .gap(px(10.0))
+                .gap(px(if tight { 7.0 } else { 10.0 }))
                 .whitespace_nowrap()
                 .cursor_pointer()
                 .when(i == chosen, |d| d.bg(rgb(hue().button)).rounded(px(10.0)))
@@ -519,7 +520,7 @@ impl Station {
                 .child(
                     div()
                         .flex_none()
-                        .w(px(62.0))
+                        .w(px(if tight { 48.0 } else { 62.0 }))
                         .h(px(22.0))
                         .child(hours(self.band_bars(i, time))),
                 )
