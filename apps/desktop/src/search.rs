@@ -641,7 +641,7 @@ impl Station {
             match key.key.as_str() {
                 "k" => search.open = false,
                 "v" => {
-                    let pasted = cx.read_from_clipboard().and_then(|c| c.text());
+                    let pasted = crate::station::copied(cx);
                     let pasted = pasted.unwrap_or_default();
                     search
                         .text

@@ -12,7 +12,7 @@ use block2::RcBlock;
 use gpui::{Pixels, Point, point, px};
 use gpui_platform_ios::{StatusBarContentStyle, ios::set_status_bar_style};
 use objc2::rc::Retained;
-use objc2::runtime::{AnyObject, Bool, NSObject, NSObjectProtocol, ProtocolObject, Sel};
+use objc2::runtime::{AnyClass, AnyObject, Bool, NSObject, NSObjectProtocol, ProtocolObject, Sel};
 use objc2::{AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
 use objc2_avf_audio::{
     AVAudioSession, AVAudioSessionCategoryOptions, AVAudioSessionCategoryPlayAndRecord,
@@ -24,8 +24,8 @@ use objc2_foundation::{
 };
 use objc2_ui_kit::{
     UIApplication, UIDocumentPickerDelegate, UIDocumentPickerViewController, UIEvent,
-    UIGestureRecognizer, UIGestureRecognizerState, UITouch, UITouchPhase, UIViewController,
-    UIWindowScene,
+    UIGestureRecognizer, UIGestureRecognizerState, UIPasteboard, UITouch, UITouchPhase,
+    UIViewController, UIWindowScene,
 };
 use objc2_uniform_type_identifiers::{UTTypeFolder, UTTypeItem};
 
@@ -291,8 +291,47 @@ fn listen() -> Option<()> {
     // Otherwise the system hides the second finger.
     view.setMultipleTouchEnabled(true);
     view.addGestureRecognizer(&fingers);
+    let_fields_paste();
     LISTENER.set(Some(listener));
     Some(())
+}
+
+/// The text or the address that was copied. GPUI does not see an address that Safari copied as a link.
+pub fn copied() -> Option<String> {
+    let board = UIPasteboard::generalPasteboard();
+    // SAFETY: both only read, on the main thread, where the window is drawn.
+    unsafe {
+        board.string().map(|text| text.to_string()).or_else(|| {
+            let address = board.URL()?.absoluteString()?;
+            Some(address.to_string())
+        })
+    }
+}
+
+/// The keyboard on the screen offers to paste only if the field can do it, and the one of GPUI cannot.
+fn let_fields_paste() {
+    extern "C-unwind" fn paste(field: &AnyObject, _: Sel, _: *mut AnyObject) {
+        if let Some(text) = copied() {
+            // SAFETY: every field that takes keys has this method.
+            let _: () = unsafe { msg_send![field, insertText: &*NSString::from_str(&text)] };
+        }
+    }
+    let Some(class) = AnyClass::get(c"GPUITextInputView") else {
+        return;
+    };
+    let paste: extern "C-unwind" fn(&'static AnyObject, Sel, *mut AnyObject) = paste;
+    // SAFETY: the function takes what the types say: an object, the name of the method and the sender.
+    unsafe {
+        objc2::ffi::class_addMethod(
+            std::ptr::from_ref(class).cast_mut(),
+            objc2::sel!(paste:),
+            std::mem::transmute::<
+                extern "C-unwind" fn(&'static AnyObject, Sel, *mut AnyObject),
+                unsafe extern "C-unwind" fn(),
+            >(paste),
+            c"v@:@".as_ptr(),
+        );
+    }
 }
 
 fn controller(main: MainThreadMarker) -> Option<Retained<UIViewController>> {

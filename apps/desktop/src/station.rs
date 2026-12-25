@@ -831,6 +831,17 @@ enum Drag {
     Box,
 }
 
+/// The text that was copied, in this app or in another one.
+pub fn copied(cx: &gpui::App) -> Option<String> {
+    #[cfg(target_os = "ios")]
+    return {
+        let _ = cx;
+        crate::ios::copied()
+    };
+    #[cfg(not(target_os = "ios"))]
+    cx.read_from_clipboard().and_then(|c| c.text())
+}
+
 impl Station {
     pub fn new(start: Start, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let focus = cx.focus_handle();
@@ -1217,10 +1228,16 @@ impl Station {
         {
             files::show(&file, cx);
         }
-        if let Some(field) = self.paste.take()
-            && let Some(text) = cx.read_from_clipboard().and_then(|c| c.text())
-        {
-            self.texts.insert(field, text.trim().to_string());
+        if let Some(field) = self.paste.take() {
+            match copied(cx) {
+                Some(text) => {
+                    self.texts.insert(field, text.trim().to_string());
+                }
+                None if cfg!(target_os = "ios") => self.say(
+                    "There is no text to paste. Copy it again, and allow pasting if the iPad asks",
+                ),
+                None => self.say("There is no text to paste"),
+            }
         }
         if let Some(wish) = self.file_wish.take() {
             self.choose_file(wish, cx);
@@ -2974,7 +2991,7 @@ impl Station {
         let mut typed = None;
         if key.modifiers.secondary(cx) {
             if key.key == "v" {
-                typed = cx.read_from_clipboard().and_then(|c| c.text());
+                typed = copied(cx);
             }
         } else {
             match key.key.as_str() {
