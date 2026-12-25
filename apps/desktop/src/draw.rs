@@ -406,6 +406,7 @@ pub fn bend(a: (f32, f32), b: (f32, f32), c: (f32, f32)) -> Vec<(f32, f32)> {
 
 #[cfg(test)]
 mod tests {
+    use super::{stitched, unrolled};
     #[test]
     fn reads_the_whole_map() {
         let land = super::outline();
