@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.18.0](https://github.com/datcal/perfect-sdr/compare/v0.17.0...v0.18.0) (2026-12-25)
+
+
+### Features
+
+* **ios:** give the iPad a layout of its own ([75a8f1c](https://github.com/datcal/perfect-sdr/commit/75a8f1c5a3baedd2163d5c375dfa1f48354e56dc))
+
 ## [0.17.0](https://github.com/datcal/perfect-sdr/compare/v0.16.1...v0.17.0) (2026-12-25)
 
 
