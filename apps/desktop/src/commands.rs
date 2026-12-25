@@ -215,7 +215,7 @@ const TOOLS: &[Tool] = &[
             (
                 "window",
                 "string",
-                "radios, settings, recordings, schedule, layouts or none",
+                "radios, settings, recordings, schedule, layouts, reports or none",
             ),
             ("page", "string", "Page of the settings"),
             (
@@ -595,10 +595,16 @@ const TOOLS: &[Tool] = &[
         false,
         "Reads the log of the app, the newest lines last: errors, warnings, lost and found radios, also from before the last \
          start. Look here first if something does not work. Passwords, the callsign, the place and names of computers are \
-         left out. test sends a trial report to the person's own server for errors, if one is set (set: Send errors to my \
-         server, Address for errors); ask for the log again a moment later to see whether it arrived.",
+         left out. reports lists the error reports with all that is in them, those that wait and those that were sent. They \
+         only go to the developer, or to the server in Address for errors, while the switch Send error reports is on; ask \
+         the person before you switch it on. test sends a trial report then; ask for the log again a moment later to see \
+         whether it arrived. delete_reports deletes all reports on this device.",
         &[
-            ("action", "string", "read (default) or test"),
+            (
+                "action",
+                "string",
+                "read (default), reports, test or delete_reports",
+            ),
             ("count", "integer", "How many lines at most, default 50"),
             (
                 "level",
@@ -1282,8 +1288,15 @@ impl Station {
             "error_log" => {
                 match given.text("action")?.as_deref() {
                     None | Some("read") => {}
+                    Some("reports") => return Ok(self.report_state()),
+                    Some("delete_reports") => {
+                        self.delete_reports();
+                        return Ok(self.report_state());
+                    }
                     Some("test") => self.send_test_report()?,
-                    Some(_) => return Err("action must be read or test".into()),
+                    Some(_) => {
+                        return Err("action must be read, reports, test or delete_reports".into());
+                    }
                 }
                 let count = given.whole("count")?.unwrap_or(50);
                 let (level, search) = (given.text("level")?, given.text("search")?);
@@ -1804,6 +1817,7 @@ impl Station {
                 ("recordings", Some(Dialog::Recordings)),
                 ("schedule", Some(Dialog::Schedule)),
                 ("layouts", Some(Dialog::Layouts)),
+                ("reports", Some(Dialog::Reports)),
                 ("none", None),
             ];
             self.dialog = find("window", &name, all, |w| w.0)?.1;
@@ -1943,6 +1957,8 @@ impl Station {
                 Dialog::Schedule => "schedule",
                 Dialog::Layouts => "layouts",
                 Dialog::Question => "question",
+                Dialog::Reports => "reports",
+                Dialog::ReportsOff => "reports are off",
             }),
             "layout": layout,
             "saved_layouts": self.config.layouts.keys().collect::<Vec<_>>(),

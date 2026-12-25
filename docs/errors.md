@@ -27,19 +27,44 @@ before you post them.
 
 Assistants that use [MCP](../README.md#control-by-claude-and-other-assistants-mcp) read the log with the tool `error_log`.
 
-## Reports to a server of your own
+## Error reports
 
-The app can also send errors to a server that understands Sentry, for example [Rustrak](https://rustrak.dev), GlitchTip,
-Bugsink or Sentry itself. This helps if you look after several devices, or cannot get at the file on one of them.
+The app also makes a report of every error and crash. **Reports stay on your device.** Only if you switch on "Send error reports"
+in Settings, Error log, they go to the developer, who uses them to fix the app. Then the ones that were kept until now are sent
+too. The app says once, at the first start, that this is off.
+
+"Show reports" opens every report, those that wait and those that were sent, with every word that is in it. There you can delete
+them all.
+
+- **What is in a report:** the error, where in the source code it happened, the time, the version of the app, the system and the
+  kind of processor.
+- **What is not:** any name or number for you or your device, the log, your settings and your contacts. From the text of the error
+  the app takes out callsigns, places, texts between quotes, files and folders, addresses, frequencies and long numbers, besides
+  everything that is left out of the log.
+- The reports go to [Sentry](https://sentry.io), a service for this, which stores them in Germany. As with every connection it
+  sees the network address they come from. Each report asks Sentry not to store it, nor the city or the provider it belongs to.
+- The same error is reported once a day, and at most 20 errors a day. The last 50 reports that wait and the last 50 that were
+  sent are kept, in `error-reports.json` beside `desktop.conf`.
+- Without a connection they wait, also after a crash until the next start. After you switch it off nothing more is sent.
+
+### Reports to a server of your own
+
+If you look after several devices yourself, the reports can go to your own server instead. It has to understand Sentry, for example
+[Rustrak](https://rustrak.dev), GlitchTip, Bugsink or Sentry itself.
 
 1. Make a project on your server and copy its address, which is called DSN: `https://key@server/1`.
-2. In Settings, Error log press Paste and switch on Send errors to my server.
-3. Press Send a test. The line says whether it has arrived.
+2. In Settings, Error log press Paste and switch on Send error reports. The developer gets nothing then.
+3. Press Send a test. The line Reports says whether it has arrived.
 
-- It is off until you do this, and the app has no address of its own: neither the source code nor the downloads contain one.
-- The address stays on this device, in `accounts.json`. Sync does not copy it and programs that use MCP cannot read it.
-- `http://` works only inside your own network.
-- A report has the error, the version of the app, the system, and the last 20 lines of the log, all without what is left out above.
-  There is no name of the device in it. As with every connection, your server sees the network address it comes from.
-- Only errors and crashes are sent, no warnings: the same one once an hour, and at most 20 an hour.
-- Without a connection up to 50 reports wait, also after a crash until the next start. Switching it off deletes them.
+The address stays on this device, in `accounts.json`. Sync does not copy it and programs that use MCP cannot read it. `http://`
+works only inside your own network.
+
+### In your own build
+
+The source code has no address in it. A build sends reports to the one that is in the environment variable `PERFECT_SDR_REPORTS`
+while it is built; the downloads get it from the secrets of the repository. Without one there is only a server of your own.
+Everybody can read the address in the finished program. It is not in the source code only so that other builds do not send
+their reports here by accident.
+
+In a project at Sentry, switch on "Prevent Storing of IP Addresses" under Security & Privacy, and add the rule
+`[Remove] [Anything] from [$user.geo.**]` under Advanced Data Scrubbing. The reports ask for the same, so this is only to be sure.

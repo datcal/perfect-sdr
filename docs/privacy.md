@@ -3,12 +3,12 @@
 Valid from 25 December 2026, for the app on all systems.
 
 **The developer of Perfect SDR collects no data about you.** There is no account, no advertising, no tracking and no usage
-statistics. The project has no server that the app reports to.
+statistics. Only if you switch it on, the app sends reports of errors and crashes, which do not say who you are.
 
 ## What stays on your device
 
-Your callsign, your place, the logbook, memories, settings, recordings, pictures and the error log are files on your device.
-You can delete them at any time. On an iPhone or iPad they are removed with the app, except for what you have copied elsewhere.
+Your callsign, your place, the logbook, memories, settings, recordings, pictures, the error log and the error reports are files
+on your device. You can delete them at any time. On an iPhone or iPad they are removed with the app, except for what you have copied elsewhere.
 
 - **Microphone:** used only while you speak a test on the Transmit screen. The sound goes into a recording on your device.
 - **Local network:** used to reach the radios, transceivers and network drives that you enter or choose.
@@ -28,16 +28,23 @@ Links in the app open in your browser. There the rules of the page you visit app
 
 ## What you can switch on
 
-All of this is off until you set it up, and you choose where the data goes. The app knows no server of its own for it, so nothing
-goes to the developer.
+All of this is off until you set it up.
 
+- **Error reports** go to the developer once you switch on "Send error reports" in Settings, Error log. They are used only to find
+  and fix errors.
+  - A report has the error, where in the source code it happened, the time, the version of the app, the system and the kind of
+    processor. There is no name or number for you or your device in it, and the app takes out callsigns, places, names, files and
+    addresses. [More about it](errors.md).
+  - Until you switch it on, reports are only kept on your device. Then those are sent too. "Show reports" shows every word of
+    them, before and after they are sent, and can delete them from your device.
+  - The reports are stored by [Sentry](https://sentry.io/privacy/) (Functional Software, Inc.) for the developer in Germany,
+    and deleted after 30 days. Sentry sees the network address of your device, as with every connection, but is asked not to
+    store it.
+  - To stop, switch it off again. Because the reports do not say whose they are, the developer cannot find yours among them.
+  - If you enter the address of a server of your own, or one that somebody gave you, the reports go there and not to the developer.
 - **Sync** copies the logbook, memories and some settings, with your callsign and place among them, to a folder, a server of your
-  own, iCloud Drive or Google Drive. [What is copied](sync.md). To stop, choose "This device" in Settings, Sync, and delete the
-  files where they were kept.
-- **Error reports** go to a server of your own that understands Sentry, once you have entered its address and switched on "Send
-  errors to my server". A report has the error, the version of the app, the system and the last 20 lines of the error log,
-  without passwords, callsign, place and names of computers. [More about it](errors.md). To stop, switch them off in Settings,
-  Error log; reports that still wait are deleted. If somebody else gave you the address, that person receives the reports.
+  own, iCloud Drive or Google Drive, whichever you choose. Nothing of it goes to the developer. [What is copied](sync.md). To stop,
+  choose "This device" in Settings, Sync, and delete the files where they were kept.
 - **Radios and transceivers** in your network get the commands to tune them, and a transceiver also the user name and password
   you have entered for it.
 
@@ -45,7 +52,7 @@ The file of the error log only leaves your device if you send it to somebody.
 
 ## Children
 
-The app collects no data from anybody, and so none from children.
+The app collects no data that says who somebody is, and so none about children.
 
 ## Questions and changes
 

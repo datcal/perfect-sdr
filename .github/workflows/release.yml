@@ -112,12 +112,14 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      # Without these secrets the app says that it is not registered at Google yet, see docs/sync.md.
+      # Without these secrets the app says that it is not registered at Google yet, see docs/sync.md, and has no address
+      # for error reports, see docs/errors.md.
       - run: cargo build --release --locked -p perfect-sdr
         env:
           PERFECT_SDR_RELEASE: ${{ needs.version.outputs.tag }}
           PERFECT_SDR_GOOGLE_ID: ${{ secrets.PERFECT_SDR_GOOGLE_ID }}
           PERFECT_SDR_GOOGLE_SECRET: ${{ secrets.PERFECT_SDR_GOOGLE_SECRET }}
+          PERFECT_SDR_REPORTS: ${{ secrets.PERFECT_SDR_REPORTS }}
       - name: Pack
         shell: bash
         run: packaging/package.sh "$VERSION" '${{ matrix.platform }}'

@@ -590,6 +590,10 @@ pub enum Dialog {
     Layouts,
     /// Asks before something is deleted, see [`Station::question`].
     Question,
+    /// The error reports, see `journal.rs`.
+    Reports,
+    /// Says once that they are not sent.
+    ReportsOff,
 }
 
 /// The menu of the right mouse button in a spectrum.
@@ -733,6 +737,8 @@ pub struct Station {
     /// The folder with the themes is to be opened.
     pub open_themes: bool,
     pub open_log: bool,
+    /// The error report that is shown, by its id.
+    pub open_report: Option<String>,
     /// The text field that gets what was copied elsewhere.
     pub paste: Option<&'static str>,
     /// The folder with the recordings is to be opened, on the SSTV screen that with the pictures.
@@ -989,6 +995,7 @@ impl Station {
             sticks: usb::list(),
             open_themes: false,
             open_log: false,
+            open_report: None,
             paste: None,
             open_recordings: false,
             photo: false,
@@ -1148,6 +1155,10 @@ impl Station {
             station.layout = layout;
         }
         station.notice = None;
+        // The samples are for trying and for pictures.
+        if !start.samples {
+            station.tell_about_reports();
+        }
         if start.samples && start.connect.is_empty() {
             station.connect_samples();
         }
@@ -1856,6 +1867,12 @@ impl Station {
     pub fn open_settings(&mut self, page: &'static str) {
         self.page = page;
         self.dialog = Some(Dialog::Settings);
+    }
+
+    pub fn close_dialog(&mut self) {
+        // It was opened from there.
+        self.dialog = (self.dialog == Some(Dialog::Reports)).then_some(Dialog::Settings);
+        self.question = None;
     }
 
     pub fn save(&mut self) {
@@ -3140,8 +3157,7 @@ impl Station {
                 && !self.tablet.close()
                 && !(self.dialog.is_none() && self.clear_box())
             {
-                self.dialog = None;
-                self.question = None;
+                self.close_dialog();
             }
             return;
         }

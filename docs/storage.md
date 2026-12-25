@@ -10,6 +10,7 @@ on a Mac and `%APPDATA%\perfect-sdr` on Windows.
 | `memories/DEVICE.jsonl` | Memories that were written on this device |
 | `settings/DEVICE.jsonl` | Settings for all devices that were changed on this device, only with sync |
 | `accounts.json` | Passwords for sync and the transceiver, access for sync, and the address for errors. Never copied |
+| `error-reports.json` | Reports of errors, those that wait and those that were sent, see [errors.md](errors.md) |
 | `errors.txt`, `errors-old.txt` | The error log, see [errors.md](errors.md). On an iPad it is in the Files app |
 | `unsent-errors.json` | Errors that wait for your server, only if you have set one |
 | `themes/` | Your own themes. On an iPad they are in the Files app, under On My iPad, Perfect SDR, Perfect SDR, Themes |

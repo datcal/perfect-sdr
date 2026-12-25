@@ -643,7 +643,8 @@ impl Station {
             | Dialog::Settings
             | Dialog::Recordings
             | Dialog::Schedule
-            | Dialog::Layouts,
+            | Dialog::Layouts
+            | Dialog::Reports,
         ) = self.dialog
             && self.screen != before
         {

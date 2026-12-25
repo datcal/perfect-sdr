@@ -3,25 +3,29 @@
 //! The error log: a file on this device with what went wrong, so that it can still be read after the app was closed.
 //!
 //! Everything that uses the `log` crate ends up here, also the libraries and the engine. Passwords, the callsign, the
-//! place and the names of computers are taken out before a line is written. Only if the person has entered the address
-//! of a server of their own, `report.rs` sends the errors there.
+//! place and the names of computers are taken out before a line is written. The log itself is never sent; `report.rs`
+//! makes a report of every error, which has much less in it.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, TryLockError};
 use std::time::{Duration, Instant};
 
+use gpui::{Context, Div, div, prelude::*, px, rgb};
 use log::{Level, LevelFilter, Log, Metadata, Record};
 use serde_json::{Value, json};
 
 use crate::report::{self, Address, Queue};
 use crate::station::*;
-use crate::{config, files, sync, transceiver};
+use crate::theme::*;
+use crate::{config, files, sound, sync, transceiver};
 
 pub const PAGE: &str = "Error log";
-pub const SWITCH: &str = "Send errors to my server";
+/// Named differently up to version 0.19, when it was only about the person's own server. Who had that on has not agreed to
+/// anything else, so it is off again.
+pub const SWITCH: &str = "Send error reports";
 /// Contains a key, so it is treated like a password.
 pub const ADDRESS: &str = "Address for errors";
 
@@ -33,8 +37,6 @@ const LONGEST: u64 = 1 << 20;
 const MESSAGE: usize = 8000;
 /// The same message is not written again for this long, only counted.
 const REPEAT: Duration = Duration::from_secs(600);
-/// So many lines go along with a report, to see what came before.
-const BEFORE: usize = 20;
 
 /// What the own parts of the app call themselves. Of everything else only warnings and errors are kept.
 const AREAS: [&str; 14] = [
@@ -71,7 +73,6 @@ struct Journal {
     private: Vec<Private>,
     /// When a message was written last, and how often it came since.
     repeats: HashMap<String, (Instant, u32)>,
-    recent: VecDeque<String>,
     errors: usize,
     queue: Queue,
 }
@@ -150,7 +151,7 @@ pub fn start() {
 }
 
 /// The same error with other numbers in it is still the same error.
-fn kind(target: &str, text: &str) -> String {
+pub fn kind(target: &str, text: &str) -> String {
     let first = text.lines().next().unwrap_or_default();
     let mut kind = format!("{target}: ");
     for c in first.chars() {
@@ -170,7 +171,6 @@ impl Journal {
             file: None,
             private: Vec::new(),
             repeats: HashMap::new(),
-            recent: VecDeque::new(),
             errors: 0,
             queue,
         }
@@ -215,13 +215,7 @@ impl Journal {
         );
         self.write(&line);
         if level == Level::Error && !report::is_own(target) {
-            let before = self.recent.make_contiguous();
-            self.queue
-                .push(report::event(target, &text, &kind, before, now), &kind);
-        }
-        self.recent.push_back(line);
-        if self.recent.len() > BEFORE {
-            self.recent.pop_front();
+            self.queue.push(report::event(target, &text, now));
         }
     }
 
@@ -376,6 +370,12 @@ impl Station {
         add(grid, "(place)");
         add(grid.get(..4).unwrap_or_default(), "(place)");
         add(self.text("Sync folder"), "(sync folder)");
+        for name in [sound::SPEAKER, sound::MICROPHONE] {
+            add(self.text(name), "(sound device)");
+        }
+        for name in [sound::SPEAKER_NAME, sound::MICROPHONE_NAME] {
+            add(self.text(name), "(sound device)");
+        }
         add(self.text("Server user"), "(user)");
         add(self.text(transceiver::USER), "(user)");
         for (name, instead) in [
@@ -400,11 +400,13 @@ impl Station {
     pub fn follow_journal(&mut self) {
         let private = self.private();
         let half = self.editing == Some(ADDRESS);
-        let address = self
-            .is_on(SWITCH)
-            .then(|| Address::parse(self.text(ADDRESS)));
+        let address = self.is_on(SWITCH).then(|| self.report_address());
         with(|j| {
-            j.private = private;
+            // First, so that nothing is sent before.
+            if j.private != private {
+                j.queue.clean(|text| clean(text, &private));
+                j.private = private;
+            }
             // Not with half an address.
             if !half {
                 j.queue.send_to(address.and_then(Result::ok));
@@ -430,34 +432,155 @@ impl Station {
         })
     }
 
+    /// Where reports go: to the server of the person if there is one, otherwise to the developer.
+    fn report_address(&self) -> Result<Address, String> {
+        match self.text(ADDRESS).trim() {
+            "" => report::built_in()
+                .ok_or("This build has no address for reports, enter one of your own".into()),
+            own => Address::parse(own),
+        }
+    }
+
     pub fn report_words(&self) -> String {
-        if !self.is_on(SWITCH) {
-            return "Off, nothing is sent".into();
+        match self.report_address() {
+            Err(e) if self.is_on(SWITCH) => e,
+            _ => with(|j| j.queue.words()).unwrap_or_default(),
         }
-        if self.text(ADDRESS).trim().is_empty() {
-            return "The address is missing".into();
+    }
+
+    pub fn show_reports(&mut self) {
+        self.page = PAGE;
+        self.open_report = None;
+        self.dialog = Some(Dialog::Reports);
+    }
+
+    /// Says once that reports are not sent, if this build could send them.
+    pub fn tell_about_reports(&mut self) {
+        if !self.config.told_reports && !self.is_on(SWITCH) && report::built_in().is_some() {
+            self.config.told_reports = true;
+            self.dialog = Some(Dialog::ReportsOff);
         }
-        match Address::parse(self.text(ADDRESS)) {
-            Ok(_) => with(|j| j.queue.words()).unwrap_or_default(),
-            Err(e) => e,
-        }
+    }
+
+    pub fn delete_reports(&mut self) {
+        with_queue(Queue::delete_all);
+    }
+
+    /// Every report with all that is in it, the newest first.
+    pub fn report_list(&self, cx: &mut Context<Self>) -> Div {
+        let reports = with_queue(|q| q.reports().to_vec()).unwrap_or_default();
+        let none = reports.is_empty();
+        let at = |time: f64| format!("{} {} UTC", date_at(time), &clock_at(time)[..5]);
+        let lines = reports.into_iter().rev().enumerate().map(|(i, report)| {
+            let open = self.open_report.as_deref() == Some(report.id());
+            let state = match report.sent {
+                Some(time) => format!("Sent {}", at(time)),
+                None => "Not sent".into(),
+            };
+            let wanted = (!open).then(|| report.id().to_string());
+            let copied = report.text();
+            column()
+                .flex_none()
+                .py(px(8.0))
+                .gap(px(6.0))
+                .border_b_1()
+                .border_color(rgb(hue().line))
+                .child(
+                    row()
+                        .gap(px(8.0))
+                        .child(
+                            column()
+                                .flex_1()
+                                .min_w_0()
+                                .child(div().child(report.title().to_string()))
+                                .child(dim(format!("{}. {state}", at(report.time())))),
+                        )
+                        .child(
+                            button(
+                                ("open report", i),
+                                if open { "Close" } else { "Read" },
+                                open,
+                            )
+                            .flex_none()
+                            .on_click(Self::act(cx, move |s| s.open_report = wanted.clone())),
+                        ),
+                )
+                .when(open, |d| {
+                    d.child(
+                        div()
+                            .p(px(8.0))
+                            .bg(rgb(hue().background))
+                            .child(report.text()),
+                    )
+                    .child(
+                        row().child(
+                            button(("copy report", i), "Copy", false)
+                                .on_click(Self::act(cx, move |s| s.copy = Some(copied.clone()))),
+                        ),
+                    )
+                })
+        });
+        let lines: Vec<_> = lines.collect();
+        column()
+            .px(px(14.0))
+            .py(px(10.0))
+            .gap(px(4.0))
+            .child(dim(
+                "This is all that is in the reports, word by word. Those that are not sent leave this device only while \
+                 Send error reports is on.",
+            ))
+            .when(none, |d| d.child(div().py(px(10.0)).child("There are no reports")))
+            .children(lines)
+            .when(!none, |d| {
+                d.child(
+                    row().pt(px(8.0)).child(
+                        button("delete reports", "Delete all", false)
+                            .on_click(Self::act(cx, Self::delete_reports)),
+                    ),
+                )
+            })
+    }
+
+    /// What is said once at the start.
+    pub fn reports_off(&self, cx: &mut Context<Self>) -> Div {
+        column()
+            .px(px(14.0))
+            .py(px(14.0))
+            .gap(px(12.0))
+            .child(
+                "Errors and crashes are only kept on this device. Nothing is sent to the developer.",
+            )
+            .child(dim(
+                "If you want to help, switch on Send error reports in Settings, Error log. There you can also read what is in \
+                 the reports.",
+            ))
+            .child(
+                row()
+                    .justify_end()
+                    .gap(px(6.0))
+                    .child(
+                        button("reports setting", "Open the setting", false)
+                            .on_click(Self::act(cx, |s| s.open_settings(PAGE))),
+                    )
+                    .child(
+                        button("reports off", "OK", true)
+                            .on_click(Self::act(cx, |s| s.dialog = None)),
+                    ),
+            )
     }
 
     pub fn send_test_report(&mut self) -> Result<(), String> {
         if !self.is_on(SWITCH) {
             return Err(format!("Switch on {SWITCH} first"));
         }
-        Address::parse(self.text(ADDRESS))?;
+        self.report_address()?;
         self.follow_journal();
-        with(|j| {
-            let event = report::event(
+        with_queue(|q| {
+            q.push_now(report::event(
                 "test",
                 "This is a test from Perfect SDR",
-                "test",
-                &[],
                 now(),
-            );
-            j.queue.push_now(event);
+            ))
         })
         .ok_or("The log could not be started".into())
     }
@@ -494,10 +617,20 @@ impl Station {
                 "on": self.is_on(SWITCH),
                 "address_set": !self.text(ADDRESS).trim().is_empty(),
                 "state": self.report_words(),
-                "sent": with_queue(|q| q.sent),
                 "waiting": with_queue(|q| q.waiting()),
+                "kept": with_queue(|q| q.reports().len()),
             },
         }))
+    }
+
+    /// The reports for other programs, the newest first.
+    pub fn report_state(&self) -> Value {
+        let reports = with_queue(|q| q.reports().to_vec()).unwrap_or_default();
+        json!({
+            "on": self.is_on(SWITCH),
+            "state": self.report_words(),
+            "reports": reports.iter().rev().map(report::Report::json).collect::<Value>(),
+        })
     }
 }
 
@@ -561,9 +694,9 @@ mod tests {
             let about = std::fs::metadata(folder.join(NAME)).unwrap();
             assert_eq!(about.permissions().mode() & 0o777, 0o600);
         }
-        // Nobody has asked for reports.
-        assert_eq!(journal.queue.waiting(), 0);
-        assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 1);
+        // One report of the error, which waits beside the log.
+        assert_eq!(journal.queue.waiting(), 1);
+        assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 2);
         std::fs::remove_dir_all(folder).unwrap();
     }
 

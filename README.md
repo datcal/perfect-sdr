@@ -288,9 +288,9 @@ copy, and nothing is lost without a connection. What is copied and how: [docs/sy
 ### When something goes wrong
 
 The app writes errors, warnings and crashes into a file that is still there after it was closed: Settings, Error log, Open the
-log. Passwords, your callsign, your place and the names of your computers are left out. If you run a server that understands
-Sentry, it can send errors there too. That is off by default, and the app knows no server of its own. More in
-[docs/errors.md](docs/errors.md).
+log. Passwords, your callsign, your place and the names of your computers are left out. If you want to help, switch on Send error
+reports there: the developer then gets errors and crashes, without anything that says who you are. That is off by default, and
+Show reports has every word of them. More in [docs/errors.md](docs/errors.md).
 
 The app collects no data about you. What it stores and what it loads: [docs/privacy.md](docs/privacy.md).
 

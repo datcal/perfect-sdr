@@ -335,6 +335,13 @@ fn all_items(page: &str, way: &str) -> Vec<(&'static str, Item)> {
                 }),
             ),
             (journal::SWITCH, Check),
+            (
+                "Reports",
+                State(Station::report_words, |_| {
+                    Some(("Show reports", Station::show_reports))
+                }),
+            ),
+            ("Server of your own", Heading),
             (journal::ADDRESS, Text("https://key@server/1")),
             (
                 "Copied address",
@@ -344,14 +351,17 @@ fn all_items(page: &str, way: &str) -> Vec<(&'static str, Item)> {
                 ),
             ),
             (
-                "Reports",
-                State(Station::report_words, |_| {
-                    Some(("Send a test", |s| {
-                        if let Err(e) = s.send_test_report() {
-                            s.say(e);
-                        }
-                    }))
-                }),
+                "Test report",
+                State(
+                    |_| String::new(),
+                    |_| {
+                        Some(("Send a test", |s| {
+                            if let Err(e) = s.send_test_report() {
+                                s.say(e);
+                            }
+                        }))
+                    },
+                ),
             ),
         ],
         "About" => vec![
@@ -375,7 +385,7 @@ fn all_items(page: &str, way: &str) -> Vec<(&'static str, Item)> {
             (
                 "Privacy policy",
                 State(
-                    |_| "No data is collected".into(),
+                    |_| "Error reports only if you switch them on".into(),
                     |_| Some(("Open", |s| s.open_site("/blob/main/docs/privacy.md"))),
                 ),
             ),
@@ -534,15 +544,27 @@ impl Station {
             Dialog::Schedule => ("Schedule", None, self.schedule_list(cx).flex_none()),
             Dialog::Layouts => ("Layouts", None, self.layout_list(cx).flex_none()),
             Dialog::Question => ("Please confirm", None, self.question_box(cx).flex_none()),
+            Dialog::Reports => (
+                "Error reports",
+                Some(px(600.0)),
+                self.report_list(cx).flex_none(),
+            ),
+            Dialog::ReportsOff => (
+                "Error reports are off",
+                None,
+                self.reports_off(cx).flex_none(),
+            ),
         };
-        // A question stays a small window. Everything else fills a phone.
-        let fills = phone() && dialog != Dialog::Question;
+        // Short messages stay a small window. Everything else fills a phone.
+        let fills = phone() && !matches!(dialog, Dialog::Question | Dialog::ReportsOff);
         let title = match self.page {
             page if fills && dialog == Dialog::Settings => page,
             _ => title,
         };
-        let content = match height {
-            None if fills => column().flex_1().min_h_0().child(
+        // The others scroll by themselves or are short.
+        let scrolls = fills && height.is_none() || dialog == Dialog::Reports;
+        let content = match scrolls {
+            true => column().flex_1().min_h_0().child(
                 self.scrolls(
                     title,
                     div()
@@ -554,7 +576,7 @@ impl Station {
                     cx,
                 ),
             ),
-            _ => content,
+            false => content,
         };
         let window = column()
             .id("dialog")
@@ -592,7 +614,7 @@ impl Station {
                             .cursor_pointer()
                             .child(icon("before", 17.0, hue().text))
                             .child("Back")
-                            .on_click(Self::act(cx, |s| s.dialog = None)),
+                            .on_click(Self::act(cx, Self::close_dialog)),
                     )
                     .child(self.title(title, title, cx).flex_none().text_size(px(17.0)))
                     .child(div().flex_1()),
@@ -604,10 +626,7 @@ impl Station {
                     .pr(px(4.0))
                     .bg(rgb(hue().header))
                     .child(self.title(title, title, cx))
-                    .child(close("close dialog").on_click(Self::act(cx, |s| {
-                        s.dialog = None;
-                        s.question = None;
-                    }))),
+                    .child(close("close dialog").on_click(Self::act(cx, Self::close_dialog))),
             })
             .child(content)
             // The status bar is dark behind the cover, and what was just pressed is here.
@@ -623,8 +642,7 @@ impl Station {
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation());
         Self::cover("dialog cover", cx, |s| {
-            s.dialog = None;
-            s.question = None;
+            s.close_dialog();
             s.editing = None;
         })
         .flex()
@@ -841,8 +859,9 @@ impl Station {
                  Only you can switch the microphone on."
             }
             (journal::PAGE, _) => {
-                "The log is a file on this device, without passwords, callsign, place and names of computers. Errors are only \
-                 sent if you want it, to a server of your own that understands Sentry, such as Rustrak, GlitchTip or Bugsink."
+                "The log and the reports stay on this device. With Send error reports on, the reports go to the developer: the \
+                 error, the version of the app and the system, without callsign, place, names, files and addresses. If you \
+                 enter a server of your own that understands Sentry, they go there instead."
             }
             ("Sync", sync::HERE) => "Everything stays on this device.",
             ("Sync", sync::ICLOUD) => {

@@ -599,12 +599,12 @@ const TEXTS: &[(&str, &str)] = &[
         "Opens the file with everything that went wrong, also before the last start. On an iPad it is in the Files app, under On My iPad, Perfect SDR, Perfect SDR. It is useful when you report a problem.",
     ),
     (
-        "Send errors to my server",
-        "Sends errors and crashes to the server whose address you enter below, with the version, the system and the last lines of the log. Off by default. The app knows no server of its own, so without an address nothing is sent.",
+        "Send error reports",
+        "Sends errors and crashes to the developer, through the service Sentry, so that they can be fixed. A report has the error, the version and the system, but not who or where you are. Off by default. Those that were kept until now are sent too; Show reports has all of them.",
     ),
     (
         "Address for errors",
-        "The address of a project on your server, which Sentry and similar programs call DSN. Kept only on this device, in a file that only you can read, and never copied by sync.",
+        "Only if you want the reports yourself instead of sending them to the developer: the address of a project on your server, which Sentry, Rustrak and similar programs call DSN. Kept only on this device, in a file that only you can read, and never copied by sync.",
     ),
     (
         "Copied address",
@@ -612,7 +612,11 @@ const TEXTS: &[(&str, &str)] = &[
     ),
     (
         "Reports",
-        "Whether the errors arrive. Without a connection they wait, also until the next start.",
+        "How many errors were kept or sent. Show reports opens them with every word that is in them, and can delete them. Without a connection they wait, also until the next start.",
+    ),
+    (
+        "Test report",
+        "Sends a report without an error in it, to see whether it arrives.",
     ),
     (
         "Version",

@@ -443,7 +443,7 @@ impl Station {
                 self.page = "Display";
                 (Page::Settings, None)
             }
-            Some(Dialog::Question) | None => return,
+            Some(Dialog::Question | Dialog::Reports | Dialog::ReportsOff) | None => return,
         };
         self.dialog = None;
         let sheet = sheet.or(self.tablet.wanted.take());

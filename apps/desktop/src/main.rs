@@ -2,6 +2,7 @@
 
 //! Perfect SDR, the desktop app.
 
+mod anonymous;
 mod borders;
 mod card;
 mod choice;

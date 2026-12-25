@@ -10,6 +10,7 @@
 # TEAM is the ID of the Apple team in Xcode, DEVICE the one that "xcrun devicectl list devices" shows. A free Apple
 # account is enough, but then the app runs for 7 days and has to be installed again. The App Store needs a paid one.
 # To upload, set ASC_KEY to the path of the App Store Connect key (.p8), ASC_KEY_ID to its ID and ASC_ISSUER to the issuer.
+# With PERFECT_SDR_REPORTS set to an address for error reports the app can send them there, see docs/errors.md.
 # Needs: rustup target add aarch64-apple-ios aarch64-apple-ios-sim, and for a real device: brew install xcodegen
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -109,7 +110,7 @@ END
     xcrun devicectl device install app --device "$2" "$app"
   fi
 else
-  sed -n '3,14s/^# \{0,1\}//p' "$0"
+  sed -n '3,15s/^# \{0,1\}//p' "$0"
   exit 2
 fi
 echo "$app"

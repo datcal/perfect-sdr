@@ -823,7 +823,7 @@ mod tests {
             "view.Bandwidth",
             "set.Server password",
             "set.Address for errors",
-            "set.Send errors to my server",
+            "set.Send error reports",
             "set.Keep data in",
             "set.Microphone",
             "set.Morse text",

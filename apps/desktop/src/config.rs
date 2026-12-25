@@ -221,6 +221,8 @@ pub struct Config {
     pub help: bool,
     /// Whether other programs on this computer may control the app.
     pub mcp: bool,
+    /// Whether the person was told that error reports are not sent.
+    pub told_reports: bool,
     /// Sizes of the boxes that were changed, by name; `size.NAME` in the file.
     pub sizes: BTreeMap<String, f32>,
     /// How spectrum and waterfall look, where it was changed; `view.NAME` in the file.
@@ -247,6 +249,7 @@ impl Default for Config {
             names: true,
             help: false,
             mcp: false,
+            told_reports: false,
             sizes: BTreeMap::new(),
             view: BTreeMap::new(),
             set: BTreeMap::new(),
@@ -438,12 +441,13 @@ fn format(c: &Config) -> String {
         text += &format!("receiver = {receiver}\n");
     }
     text += &format!(
-        "colors = {}\npeak_hold = {}\nnames = {}\nhelp = {}\nmcp = {}\n",
+        "colors = {}\npeak_hold = {}\nnames = {}\nhelp = {}\nmcp = {}\ntold_reports = {}\n",
         c.palette.label(),
         c.peak_hold,
         c.names,
         c.help,
-        c.mcp
+        c.mcp,
+        c.told_reports
     );
     for (name, size) in &c.sizes {
         text += &format!("size.{name} = {size}\n");
@@ -547,6 +551,7 @@ fn parse(text: &str) -> Config {
             "names" => c.names = value.parse().unwrap_or(c.names),
             "help" => c.help = value.parse().unwrap_or(c.help),
             "mcp" => c.mcp = value.parse().unwrap_or(c.mcp),
+            "told_reports" => c.told_reports = value.parse().unwrap_or(c.told_reports),
             _ => {
                 if let Some(name) = name.strip_prefix("size.") {
                     let size = number(value).filter(|s| (0.0..=10_000.0).contains(s));
@@ -636,6 +641,7 @@ mod tests {
             names: false,
             help: true,
             mcp: true,
+            told_reports: true,
             sizes: BTreeMap::from([("pass map".into(), 301.5)]),
             view: BTreeMap::from([("Style".into(), "Filled".into())]),
             set: BTreeMap::from([
