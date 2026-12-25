@@ -11,4 +11,6 @@ What the app asks for:
 
 The app cannot transmit. The test transmitter and the QO-100 screen only write a recording to the device, to check one's own signal. No radio receives anything from them.
 
+Error reports are off. They can be switched on in Settings, Error log, where every word of them can be read.
+
 There is no account and nothing to buy. The source code is at https://github.com/datcal/perfect-sdr

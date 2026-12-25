@@ -28,6 +28,6 @@ LOGBOOK
 - Sync with your other devices through your own server or a folder, if you want it
 
 FREE AND PRIVATE
-No account, no advertising, no tracking. Your data stays on your devices. The source code is open under the Mozilla Public License 2.0, and there are versions for Mac, Windows and Linux.
+No account, no advertising, no tracking. Your data stays on your devices. Reports of errors are sent to the developer only if you switch them on, and they do not say who you are. The source code is open under the Mozilla Public License 2.0, and there are versions for Mac, Windows and Linux.
 
 Please follow the laws of your country on what you may receive.
