@@ -126,7 +126,7 @@ impl Station {
                 (|s| s.dialog = Some(Dialog::Radios)) as fn(&mut Self),
             ),
             ("Open a recording", Self::show_recordings),
-            ("Try sample signals", Self::play_sample),
+            (self.sample_label(), Self::play_sample),
         ];
         let more =
             more.map(|(label, run)| button(label, label, false).on_click(Self::act(cx, run)));

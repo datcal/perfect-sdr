@@ -24,9 +24,9 @@ const LATEST: &str = "https://api.github.com/repos/datcal/perfect-sdr/releases/l
 const DOWNLOADS: &str = "https://github.com/datcal/perfect-sdr/releases/download/";
 const PAGE: &str = "https://github.com/datcal/perfect-sdr/releases/latest";
 
-/// The switch for looking without being asked.
 /// Whether GitHub is asked for new versions. An app from the App Store gets them from there.
 pub const ASKS: bool = !cfg!(target_os = "ios");
+/// The switch for looking without being asked.
 pub const BY_ITSELF: &str = "Look for new versions";
 /// First look after the start, and time between two.
 const SOON: Duration = Duration::from_secs(5);

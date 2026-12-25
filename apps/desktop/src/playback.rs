@@ -24,6 +24,7 @@ use crate::station::*;
 use crate::theme::*;
 
 pub const REPEAT: &str = "Repeat";
+const PREPARING: &str = "Preparing sample signals\u{2026}";
 /// How far the buttons go, in seconds.
 const JUMP: f64 = 10.0;
 /// More are not listed; the newest come first.
@@ -306,6 +307,14 @@ impl Station {
         path.is_some_and(|p| stem(p) == SAMPLE_NAME)
     }
 
+    /// What the button for the sample signals says. The first time it takes a while to make them.
+    pub fn sample_label(&self) -> &'static str {
+        match self.player.sample {
+            Some(_) => PREPARING,
+            None => "Try sample signals",
+        }
+    }
+
     /// Plays signals that the app makes itself, so that everything can be tried without a radio.
     pub fn play_sample(&mut self) {
         if self.player.sample.is_some() || self.plays_sample() {
@@ -315,6 +324,7 @@ impl Station {
         let (sender, result) = channel();
         std::thread::spawn(move || _ = sender.send(sample_recording(&folder)));
         self.player.sample = Some(result);
+        self.say(PREPARING);
     }
 
     fn follow_sample(&mut self) {

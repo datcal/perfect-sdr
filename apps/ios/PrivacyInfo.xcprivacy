@@ -22,15 +22,6 @@
 				<string>3B52.1</string>
 			</array>
 		</dict>
-		<!-- Time that has passed inside the app, such as between two blocks of samples. -->
-		<dict>
-			<key>NSPrivacyAccessedAPIType</key>
-			<string>NSPrivacyAccessedAPICategorySystemBootTime</string>
-			<key>NSPrivacyAccessedAPITypeReasons</key>
-			<array>
-				<string>35F9.1</string>
-			</array>
-		</dict>
 	</array>
 </dict>
 </plist>

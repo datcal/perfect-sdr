@@ -133,7 +133,7 @@ impl Station {
         content.push(self.deed_line("Play another file", "", cx, |s| {
             s.file_wish = Some(FileWish::Recording)
         }));
-        content.push(self.deed_line("Try sample signals", "", cx, Self::play_sample));
+        content.push(self.deed_line(self.sample_label(), "", cx, Self::play_sample));
         let folder = self.recordings_folder();
         let folder = folder.file_name().unwrap_or_default().to_string_lossy();
         content.push(
