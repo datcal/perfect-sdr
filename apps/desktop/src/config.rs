@@ -3,7 +3,7 @@
 //! The settings kept between two starts: one `name = value` per line.
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use perfect_sdr_engine::{MAX_CORRECTION, Mode, RANGE, full_address};
 
@@ -358,20 +358,43 @@ fn path() -> Option<PathBuf> {
 }
 
 pub fn load() -> Config {
-    let text = path().map(|p| (std::fs::read(&p), p));
-    let text = match text {
-        Some((Ok(bytes), _)) => String::from_utf8_lossy(&bytes).into_owned(),
-        Some((Err(e), path)) if e.kind() != std::io::ErrorKind::NotFound => {
-            log::error!(target: "settings", "Cannot read {}: {e}", path.display());
-            String::new()
+    let path = path();
+    let file = path.as_deref().map(std::fs::read);
+    let (bytes, readable) = match file {
+        Some(Ok(bytes)) => (bytes, true),
+        Some(Err(e)) if e.kind() != std::io::ErrorKind::NotFound => {
+            log::error!(target: "settings", "Cannot read the settings: {e}");
+            (Vec::new(), false)
         }
-        _ => String::new(),
+        _ => (Vec::new(), true),
     };
-    let mut config = parse(&text);
+    let mut config = parse(&String::from_utf8_lossy(&bytes));
+    if let Some(path) = path.filter(|_| !readable || is_damaged(&bytes, &config)) {
+        set_aside(&path);
+    }
     if config.device.is_empty() {
         config.device = perfect_sdr_logbook::new_id();
     }
     config
+}
+
+/// Whether the file has something in it that is no text, or nothing that is a setting.
+fn is_damaged(bytes: &[u8], read: &Config) -> bool {
+    let is_text = std::str::from_utf8(bytes).is_ok_and(|t| !t.contains('\0'));
+    !is_text || !bytes.trim_ascii().is_empty() && format(read) == format(&parse(""))
+}
+
+/// Keeps a damaged file under another name, because the next one takes its place.
+fn set_aside(path: &Path) {
+    let old = path.with_extension("conf.damaged");
+    match std::fs::rename(path, &old) {
+        Ok(()) => log::warn!(
+            target: "settings",
+            "The settings file is damaged. What could be read is used, the old file is {}",
+            old.display()
+        ),
+        Err(e) => log::error!(target: "settings", "Cannot rename {}: {e}", path.display()),
+    }
 }
 
 pub fn save(config: &Config) -> Result<(), String> {
@@ -701,6 +724,24 @@ mod tests {
         );
         assert_eq!(c.radios[0].address, "nas.local");
         assert!(c.radios[1].address.is_empty() && c.receivers.is_empty());
+    }
+
+    #[test]
+    fn a_damaged_file_is_kept() {
+        let folder =
+            std::env::temp_dir().join(format!("perfect-sdr-config-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let path = folder.join("desktop.conf");
+        std::fs::write(&path, "rubbish").unwrap();
+        set_aside(&path);
+        assert!(!path.exists());
+        let old = std::fs::read_to_string(folder.join("desktop.conf.damaged")).unwrap();
+        assert_eq!(old, "rubbish");
+        let damaged = |bytes: &[u8]| is_damaged(bytes, &parse(&String::from_utf8_lossy(bytes)));
+        assert!(damaged(b"rubbish") && damaged(b"\0\0\0") && damaged(b"names = false\n\xff\xfe"));
+        // One of an older version, or written by hand, says no device.
+        assert!(!damaged(b"") && !damaged(b"\n") && !damaged(b"names = false\n"));
+        std::fs::remove_dir_all(folder).unwrap();
     }
 
     #[test]
