@@ -536,10 +536,12 @@ impl Station {
                     .id("name")
                     .flex_1()
                     .min_w_0()
+                    .overflow_hidden()
                     .gap(px(8.0))
                     .cursor_pointer()
-                    .child(square(radio.color(), 10.0))
-                    .child(bold(radio.name()))
+                    .child(square(radio.color(), 10.0).flex_none())
+                    // Without room it is cut off, not drawn over the buttons.
+                    .child(bold(radio.name()).min_w_0().truncate())
                     .child(
                         div()
                             .min_w_0()
