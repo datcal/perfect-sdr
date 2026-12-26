@@ -16,7 +16,7 @@ Apple has no iCloud Drive for Linux. If one of your devices runs Linux, choose a
 ## What is copied
 
 - **Sync logbook:** all contacts.
-- **Sync settings:** the memories, your callsign, place and what else QSL cards say about you, your own card designs with
+- **Sync settings:** the memories, your callsigns with their places and which one is in use, what else QSL cards say about you, your own card designs with
   their pictures, themes and the look of the signals, choices for satellites and propagation, and the addresses of radios on the network. Another device offers those radios in its list, but does not
   connect them by itself.
 

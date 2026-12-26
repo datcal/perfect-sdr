@@ -376,7 +376,7 @@ const TEXTS: &[(&str, &str)] = &[
     ),
     (
         "Card about you",
-        "What the card says about you, beside your callsign and grid locator from the settings. It is the same in all designs.",
+        "What the card says about you, beside your callsign and grid locator from the settings. It is the same in all designs. Place, power and antenna belong to the callsign in use.",
     ),
     (
         "Card list",
@@ -443,6 +443,22 @@ const TEXTS: &[(&str, &str)] = &[
     (
         "Callsign",
         "Your ham radio callsign. It is used in the logbook and on QSL cards.",
+    ),
+    (
+        "My callsigns",
+        "If you have several callsigns, add them all here. Each keeps its own place, power and antenna. Click the one you use now: new contacts, satellites and distances follow it. Contacts you made before keep the callsign they were made with, also on their QSL cards.",
+    ),
+    (
+        "New callsign",
+        "Type it and press Enter. It begins with the place of the one before.",
+    ),
+    (
+        "Logged as",
+        "Shows only contacts you made with one of your callsigns. Export writes only these as well, because most online logbooks want a file for each callsign.",
+    ),
+    (
+        "Callsign of the contact",
+        "Which of your callsigns you used in this contact. If you choose another one, its place comes along.",
     ),
     (
         "Grid locator",

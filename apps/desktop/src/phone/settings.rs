@@ -80,6 +80,17 @@ impl Station {
                             .into_any_element()
                     }));
                 }
+                Item::Callsigns => {
+                    content.push(caption(name).into_any_element());
+                    content.push(
+                        div()
+                            .flex_none()
+                            .px(px(SIDES))
+                            .py(px(8.0))
+                            .child(self.callsign_list(cx))
+                            .into_any_element(),
+                    );
+                }
                 Item::Corrections => content.extend(self.correction_lines(cx)),
                 Item::Level => content.push(
                     column()

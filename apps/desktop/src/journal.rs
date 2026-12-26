@@ -20,7 +20,7 @@ use serde_json::{Value, json};
 use crate::report::{self, Queue};
 use crate::station::*;
 use crate::theme::*;
-use crate::{config, files, sound, sync, transceiver};
+use crate::{config, files, own, sound, sync, transceiver};
 
 pub const PAGE: &str = "Error log";
 /// Named differently up to version 0.19, when it was only about the person's own server. Who had that on has not agreed to
@@ -366,6 +366,20 @@ impl Station {
         }
         add(self.shared.google_access(), "(secret)");
         add(self.text("Callsign"), "(callsign)");
+        add(self.text(own::NEW), "(callsign)");
+        for own in self.own_callsigns() {
+            add(own.call(), "(callsign)");
+            add(own.get(crate::cards::OWN[1].0), "(place)");
+            add(own.grid(), "(place)");
+            add(own.grid().get(..4).unwrap_or_default(), "(place)");
+        }
+        add(self.text(own::NEW), "(callsign)");
+        for own in self.own_callsigns() {
+            add(own.call(), "(callsign)");
+            add(own.get(crate::cards::OWN[1].0), "(place)");
+            add(own.grid(), "(place)");
+            add(own.grid().get(..4).unwrap_or_default(), "(place)");
+        }
         add(self.text(crate::cards::OWN[0].0), "(name)");
         add(self.text(crate::cards::OWN[1].0), "(place)");
         let grid = self.text("Grid locator").trim();

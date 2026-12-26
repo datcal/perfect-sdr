@@ -7,6 +7,7 @@
 
 mod cards;
 mod everywhere;
+mod own;
 mod radio;
 mod sync;
 mod tools;

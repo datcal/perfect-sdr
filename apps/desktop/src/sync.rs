@@ -19,6 +19,7 @@ use serde_json::{Value, json};
 use crate::config::{self, Config};
 use crate::journal;
 use crate::orbit_data::agent;
+use crate::own;
 use crate::scope::Palette;
 use crate::station::*;
 use crate::themes;
@@ -110,7 +111,7 @@ fn is_shared(name: &str) -> bool {
         return is_reachable(address);
     }
     match name.split_once('.') {
-        Some(("set", name)) => EVERYWHERE.contains(&name),
+        Some(("set", name)) => EVERYWHERE.contains(&name) || own::is_line(name),
         Some(("view", name)) => LOOKS.contains(&name),
         _ => ["colors", "peak_hold", "names", "help"].contains(&name),
     }
@@ -765,6 +766,10 @@ impl Station {
         for (name, value) in &news {
             self.use_setting(name, value.as_deref());
         }
+        let is_own = |name: &str| name.strip_prefix("set.").is_some_and(own::is_line);
+        if news.iter().any(|n| is_own(&n.0)) {
+            self.learn_callsigns();
+        }
         if !news.is_empty() {
             self.note_controls();
             self.sync();
@@ -865,6 +870,8 @@ mod tests {
         }
         for name in [
             "set.Callsign",
+            "set.Callsign in use",
+            "set.Own callsign 0",
             "view.Theme",
             "colors",
             "radio nas.local:1234",

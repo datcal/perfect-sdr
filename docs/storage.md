@@ -63,5 +63,7 @@ time in seconds since 1970, for the last eight of them.
 
 `desktop.conf` is replaced as a whole: the new file is complete on the disk before it takes the place of the old one.
 A damaged one is kept as `desktop.conf.damaged`, and what can still be read of it is used.
-Only controls that differ from their first state are in it, as `set.NAME`. Recording and control by other programs
+Only controls that differ from their first state are in it, as `set.NAME`. If you have several callsigns, each has a line
+`set.Own callsign ID` with its texts as JSON, and `set.Callsign in use` has the ID of the one in use, whose texts are also in
+`set.Callsign`, `set.Grid locator` and so on. The ID is the time it was added in milliseconds since 1970, `0` for the first one. Recording and control by other programs
 are never written, and are ignored if someone adds them, so they do not start by themselves.

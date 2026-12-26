@@ -625,6 +625,10 @@ impl Station {
                         .child(format!("{} UTC", &clock()[..5])),
                 )
             })
+            .children(
+                self.has_several_callsigns()
+                    .then(|| self.callsign_button(cx)),
+            )
             .child(entry("Search", "zoom", false).on_click(search))
             .child(
                 entry("Settings", "dsp", page == Some(Page::Settings))
@@ -644,6 +648,37 @@ impl Station {
                         s.open_settings(s.page);
                     })),
             )
+    }
+
+    /// The own callsign in use. A click opens the list with the others.
+    fn callsign_button(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+        let call = self.text("Callsign").trim().to_string();
+        // One such as DL/Q1ABC/P is as wide as the menu.
+        let size = if call.chars().count() > 7 { 11.5 } else { 14.0 };
+        let button = column()
+            .id("callsign in use")
+            .relative()
+            .flex_none()
+            .h(px(sized(52.0, 44.0)))
+            .items_center()
+            .justify_center()
+            .rounded(px(tight(12.0)))
+            .cursor_pointer()
+            .overflow_hidden()
+            .whitespace_nowrap()
+            .bg(rgb(hue().header))
+            .child(
+                bold(call)
+                    .text_size(px(letters(size)))
+                    .line_height(px(wide(18.0)))
+                    .text_color(rgb(hue().text_strong)),
+            )
+            .child(
+                dim(format!("{} {DOWN}", self.text("Grid locator").trim()))
+                    .text_size(px(letters(11.5)))
+                    .line_height(px(wide(15.0))),
+            );
+        self.list_button(crate::own::LIST, button, cx)
     }
 
     /// What was just done or went wrong.

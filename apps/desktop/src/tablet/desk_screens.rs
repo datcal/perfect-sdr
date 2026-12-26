@@ -309,7 +309,8 @@ impl Station {
     // Logbook
 
     pub(super) fn log_desk_head(&self, cx: &mut Context<Self>) -> Div {
-        let chosen = ["Band", "Contact mode", "Card state"].map(|key| self.option(key));
+        let chosen = ["Band", "Contact mode", "Card state", crate::own::LOGGED_AS]
+            .map(|key| self.option(key));
         let chosen: Vec<_> = chosen.into_iter().filter(|o| *o != "All").collect();
         let filter = match chosen.is_empty() {
             true => format!("Filter {DOWN}"),
@@ -345,10 +346,14 @@ impl Station {
                 )
                 .into_any_element();
         };
-        let who = joined([c.name.clone(), c.grid.clone(), self.how_far(&c.grid)]);
+        let who = joined([c.name.clone(), c.grid.clone(), self.how_far(&c)]);
         let place = match c.satellite.as_str() {
             "" => format!("{} MHz {}", c.mhz, c.mode),
             satellite => format!("{} MHz {} by {satellite}", c.mhz, c.mode),
+        };
+        let place = match self.logs_several() && !c.own.is_empty() {
+            true => format!("{place}, as {}", c.own),
+            false => place,
         };
         let reports = joined([
             match c.sent.as_str() {

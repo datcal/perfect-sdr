@@ -12,6 +12,7 @@ use crate::catalog;
 use crate::commands::{LAYOUTS, SLIDERS, switches};
 use crate::layouts;
 use crate::orbit::SATELLITES;
+use crate::own;
 use crate::panels::CHOICES;
 use crate::qo100;
 use crate::schedule;
@@ -39,7 +40,7 @@ const ELSEWHERE: [&str; 5] = [
 ];
 
 /// Filters of the logbook, which would hide contacts after a start, and what was looked for.
-const PASSING: [&str; 10] = [
+const PASSING: [&str; 13] = [
     crate::address::FIND,
     quick_log::LINE,
     quick_log::TYPED,
@@ -48,6 +49,9 @@ const PASSING: [&str; 10] = [
     "Band",
     "Contact mode",
     "Card state",
+    own::LOGGED_AS,
+    own::NEW,
+    own::OF_CONTACT,
     crate::records::PILE,
     "Group",
 ];
@@ -152,6 +156,7 @@ impl Station {
         if let Some(satellite) = set.get(FOLLOWED).and_then(followed) {
             self.tracked = satellite;
         }
+        self.learn_callsigns();
     }
 
     /// Sets one of them while the app runs, because it was changed on another device; `None` is the first state.
@@ -162,6 +167,14 @@ impl Station {
                 None => _ = self.config.set.remove(name),
             }
             self.learn_satellites();
+            return;
+        }
+        // They are taken over together, once all news are there.
+        if own::is_line(name) {
+            match value {
+                Some(value) => _ = self.config.set.insert(name.into(), value.into()),
+                None => _ = self.config.set.remove(name),
+            }
             return;
         }
         if !is_kept(name) {
@@ -194,6 +207,7 @@ impl Station {
 
     /// Notes the controls in the settings.
     pub fn note_controls(&mut self) {
+        self.note_callsigns();
         let start = &self.defaults;
         let mut now: Vec<(&'static str, Option<String>)> = Vec::new();
         for name in switches() {

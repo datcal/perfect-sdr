@@ -163,6 +163,13 @@ impl Station {
                 .child(dim(text))
                 .into_any_element(),
             Item::Devices => self.wide_setting(name, self.device_list(name, cx), cx),
+            Item::Callsigns => column()
+                .flex_none()
+                .py(px(tight(8.0)))
+                .gap(px(tight(8.0)))
+                .child(self.label(name, name, cx))
+                .child(self.callsign_list(cx))
+                .into_any_element(),
             Item::Corrections => self.wide_setting(name, self.corrections(cx), cx),
             Item::Level => line()
                 .child(self.label(name, name, cx).flex_1())

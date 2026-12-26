@@ -86,6 +86,9 @@ impl Station {
             self.option("Contact mode"),
             self.option("Card state"),
         );
+        let own = self
+            .only_logged_as()
+            .filter(|_| self.screen != Screen::Cards);
         // The screen for the cards has a choice of its own and no fields for a new contact.
         let cards = self.screen == Screen::Cards;
         let (band, mode, card) = match (cards, self.option(PILE)) {
@@ -114,7 +117,12 @@ impl Station {
                 "Other" => !c.shortwave && !matches!(c.band.as_str(), "2 m" | "70 cm"),
                 _ => c.band == band,
             };
-            same_mode && same_band && (card == "All" || c.card == card) && c.words.contains(&find)
+            let same_own = own.is_none_or(|own| c.own == own);
+            same_own
+                && same_mode
+                && same_band
+                && (card == "All" || c.card == card)
+                && c.words.contains(&find)
         };
         self.contacts
             .iter()
@@ -226,7 +234,10 @@ impl Station {
             .contacts
             .get(self.contact)
             .map_or("", |c| c.grid.as_str());
-        let home = self.sky.home();
+        let home = match self.contacts.get(self.contact) {
+            Some(c) => self.home_of(c),
+            None => self.sky.home(),
+        };
         let far = match home.map(|home| distance(selected, home)) {
             Some(Some(km)) => format!("{selected}, {km:.0} km"),
             None if !selected.is_empty() => selected.to_string(),

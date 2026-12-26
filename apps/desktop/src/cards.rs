@@ -191,14 +191,22 @@ impl Station {
 
     /// What the card for this contact says.
     pub fn card_facts(&self, c: &Contact) -> Facts {
-        let own = self.text("Callsign").trim().to_uppercase();
-        let own = if own.is_empty() { "YOURCALL" } else { &own };
+        let own = self.station_of(c);
+        let call = own.call().to_uppercase();
+        let call = if call.is_empty() { "YOURCALL" } else { &call };
         let mut fields = vec![
-            ("my_callsign", own.to_string()),
-            ("my_locator", self.text("Grid locator").trim().to_string()),
+            ("my_callsign", call.to_string()),
+            ("my_locator", own.grid().to_string()),
         ];
-        fields.extend(OWN.map(|(name, field, _)| (field, self.text(name).trim().to_string())));
-        Facts::new(c, &fields, self.sky.home())
+        fields.extend(OWN.map(|(name, field, _)| {
+            // The name is that of the person, whatever the callsign.
+            let text = match name == OWN[0].0 {
+                true => self.text(name).trim(),
+                false => own.get(name),
+            };
+            (field, text.to_string())
+        }));
+        Facts::new(c, &fields, self.home_of(c))
     }
 
     /// The contact that the editor and the settings show.

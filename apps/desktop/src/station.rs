@@ -35,6 +35,7 @@ use crate::layouts;
 use crate::mcp;
 use crate::measure::Measuring;
 use crate::orbit::{SATELLITES, Sky};
+use crate::own::{self, Owns};
 use crate::passes::{self, Watch};
 use crate::phone::Phone;
 use crate::playback::Player;
@@ -794,6 +795,7 @@ pub struct Station {
     /// A window to choose a file is to be opened.
     /// The QSL cards and their editor.
     pub cards: Cards,
+    pub own: Owns,
     pub file_wish: Option<FileWish>,
     /// What the open window for files is for, and what to say when it worked.
     #[cfg(target_os = "ios")]
@@ -971,6 +973,8 @@ impl Station {
                 ("Sent", "59".into()),
                 ("Received", "59".into()),
                 ("Callsign", String::new()),
+                (own::NEW, String::new()),
+                (own::OF_CONTACT, String::new()),
                 ("Grid locator", String::new()),
                 ("Height, m", String::new()),
                 (cards::OWN[0].0, String::new()),
@@ -1090,6 +1094,7 @@ impl Station {
                 ("Band", "All"),
                 ("Contact mode", "All"),
                 ("Card state", "All"),
+                (own::LOGGED_AS, "All"),
                 (crate::records::PILE, "To make"),
             ]),
             choices: HashMap::new(),
@@ -1098,6 +1103,7 @@ impl Station {
             updates: Updates::new(),
             transceiver: Transceiver::default(),
             cards: Cards::default(),
+            own: Owns::default(),
             contacts: Vec::new(),
             contact: 0,
             changing: None,
@@ -3166,6 +3172,7 @@ impl Station {
                     match field {
                         _ if FORM.contains(&field) => self.save_contact(),
                         "Memory name" => self.rename_memory(),
+                        own::NEW => self.add_typed_callsign(),
                         address::FIND => self.find_address(),
                         crate::phone::NEW | crate::phone::PORT => self.connect_typed(),
                         layouts::NAME => self.save_typed_layout(),
@@ -3206,7 +3213,7 @@ impl Station {
             text.extend(typed.chars().filter(|c| !c.is_control()));
             if matches!(
                 field,
-                "Call" | "Callsign" | "Grid" | "Grid locator" | "Mode"
+                "Call" | "Callsign" | "Grid" | "Grid locator" | "Mode" | own::NEW
             ) {
                 *text = perfect_sdr_logbook::capitals(text);
             }

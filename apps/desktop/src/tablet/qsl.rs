@@ -234,7 +234,7 @@ impl Station {
         if !known {
             return frame.child(dim("An example. Log a contact and its card is shown here."));
         }
-        let who = joined([c.name.clone(), c.grid.clone(), self.how_far(&c.grid)]);
+        let who = joined([c.name.clone(), c.grid.clone(), self.how_far(&c)]);
         let (sent, received) = (c.card_sent, c.card == "Received");
         let (id, same) = (c.id.clone(), c.id.clone());
         let button = |id: &'static str, picture, name: &'static str| {

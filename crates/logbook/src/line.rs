@@ -155,8 +155,8 @@ fn time(word: &str) -> Option<String> {
     (digits.len() == 4 && is_time(&digits)).then_some(digits)
 }
 
-/// Letters, digits and strokes, with at least one letter and one digit.
-fn is_call(word: &str) -> bool {
+/// Whether this can be a callsign: letters, digits and strokes, with at least one letter and one digit.
+pub fn is_call(word: &str) -> bool {
     let has = |what: fn(&u8) -> bool| word.as_bytes().iter().any(&what);
     word.len() >= 3
         && word.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'/')

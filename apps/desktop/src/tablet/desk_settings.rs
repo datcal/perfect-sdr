@@ -34,6 +34,10 @@ const ABOUT: &[(&str, &str)] = &[
         "Height, m",
         "Above sea level. Makes satellite passes a little more exact.",
     ),
+    (
+        crate::own::LIST,
+        "For another country, a club or a trip. Each has its own place.",
+    ),
     // Sync and backup
     (
         "Keep data in",
@@ -398,6 +402,10 @@ impl Station {
                 below = true;
                 self.device_list(name, cx)
             }
+            Item::Callsigns => {
+                below = true;
+                self.callsign_list(cx)
+            }
             Item::Corrections => {
                 below = true;
                 self.corrections(cx).max_w(px(560.0))
@@ -720,7 +728,12 @@ mod tests {
 
     #[test]
     fn says_something_only_about_settings_that_exist() {
-        let ways = ["", crate::sync::FOLDER, crate::sync::SERVER];
+        let ways = [
+            "",
+            crate::own::SEVERAL,
+            crate::sync::FOLDER,
+            crate::sync::SERVER,
+        ];
         let there = |name: &str| {
             crate::dialogs::PAGES.iter().any(|page| {
                 ways.iter()

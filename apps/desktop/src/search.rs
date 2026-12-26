@@ -25,6 +25,7 @@ use crate::choice::At;
 use crate::commands::{SLIDERS, switches};
 use crate::dialogs::{Item, PAGES, items};
 use crate::help;
+use crate::own;
 use crate::panels::CHOICES;
 use crate::ribbon;
 use crate::screen::mhz;
@@ -553,6 +554,19 @@ impl Station {
                             let run = move |s: &mut Self| s.choose_device(name, id.clone());
                             Function::new(format!("{name}: {device}"), &group, name, Kind::Do, run)
                         }))
+                    }
+                    Item::Callsigns => {
+                        all.extend(self.own_callsigns().into_iter().map(|own| {
+                            let name = format!("Use the callsign {}", own.call());
+                            let run = move |s: &mut Self| s.use_callsign(&own.id);
+                            Function::new(name, &group, own::LIST, Kind::Do, run)
+                        }));
+                        let run = move |s: &mut Self| {
+                            s.open_settings(page);
+                            s.edit(own::NEW);
+                        };
+                        let name = "Add a callsign";
+                        all.push(Function::new(name, &group, own::LIST, Kind::Do, run));
                     }
                     // The sliders are found among all the others.
                     Item::Heading

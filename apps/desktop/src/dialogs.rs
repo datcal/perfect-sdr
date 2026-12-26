@@ -15,6 +15,7 @@ use crate::correct;
 use crate::help;
 use crate::journal;
 use crate::orbit;
+use crate::own;
 use crate::passes;
 use crate::qo100;
 use crate::records::{self, FileWish};
@@ -41,6 +42,8 @@ pub enum Item {
     Slide(Slider),
     /// The speakers or microphones, see `sound.rs`.
     Devices,
+    /// The own callsigns, see `own.rs`.
+    Callsigns,
     /// How far off each radio is, see `correct.rs`.
     Corrections,
     /// How loud the left and the right side are at the moment.
@@ -92,12 +95,21 @@ pub fn items(page: &str, way: &str) -> Vec<(&'static str, Item)> {
 fn all_items(page: &str, way: &str) -> Vec<(&'static str, Item)> {
     use Item::*;
     match page {
-        "Station" => vec![
-            ("Callsign", Text("YOURCALL")),
-            ("Grid locator", Text("")),
-            ("Height, m", Text("")),
-            ("Position", State(Station::position_words, |_| None)),
-        ],
+        "Station" => {
+            let mut items = vec![
+                ("Callsign", Text("YOURCALL")),
+                ("Grid locator", Text("")),
+                ("Height, m", Text("")),
+                ("Position", State(Station::position_words, |_| None)),
+            ];
+            match way {
+                own::SEVERAL => {
+                    items.splice(0..0, [(own::LIST, Callsigns), ("The one in use", Heading)]);
+                }
+                _ => items.push((own::LIST, Callsigns)),
+            }
+            items
+        }
         "Radios" => vec![
             ("Reconnect by itself", Check),
             ("Start with the program", Check),
@@ -819,6 +831,13 @@ impl Station {
 
     /// The choice that decides what else there is to set on this page, see [`items`].
     pub fn way(&self, page: &str) -> &'static str {
+        if page == "Station" {
+            return if self.has_several_callsigns() {
+                own::SEVERAL
+            } else {
+                ""
+            };
+        }
         self.option(match page {
             "Transceiver" => transceiver::WAY,
             _ => sync::PLACE,
@@ -959,6 +978,7 @@ impl Station {
                                 .child(format!("{:.0} %", self.value(slider))),
                         ),
                     Item::Devices => self.device_list(name, cx),
+                    Item::Callsigns => self.callsign_list(cx),
                     Item::Corrections => self.corrections(cx),
                     Item::Level => self.output_meter(),
                     Item::Info(text) => div().text_color(rgb(hue().text_soft)).child(text),
@@ -1153,6 +1173,7 @@ impl Station {
             "Band" => &["All", "HF", "2 m", "70 cm", "Other"],
             "Contact mode" => &["All", "FM", "SSB", "CW"],
             records::PILE => &["To make", "Sent", "Received", "All"],
+            own::LOGGED_AS => return own::logged(),
             "Card state" => &["All", "Make card", "Sent", "Received"],
             "Bandwidth" => &["Automatic", "0.96 MHz", "1.92 MHz", "2.4 MHz"],
             "Signal display" => &[
@@ -1188,6 +1209,18 @@ impl Station {
                     .on_click(Self::act(cx, move |s| s.go_back_to(past)))
             };
             self.history.iter().enumerate().map(tune).collect()
+        } else if name == own::LIST {
+            let all = self.own_callsigns();
+            let choose = |(i, own): (usize, &own::Own)| {
+                let id = own.id.clone();
+                let label = format!("{}  {}", own.call(), own.place());
+                entry(i, label.into(), self.is_in_use(own))
+                    .on_click(Self::act(cx, move |s| s.use_callsign(&id)))
+            };
+            let mut rows: Vec<_> = all.iter().enumerate().map(choose).collect();
+            let more = entry(rows.len(), "Add or change callsigns".into(), false);
+            rows.push(more.on_click(Self::act(cx, |s| s.open_settings("Station"))));
+            rows
         } else {
             let chosen = self.option(name);
             let choose = |(i, label): (usize, &'static str)| {

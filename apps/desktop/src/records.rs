@@ -17,6 +17,7 @@ use perfect_sdr_logbook::{Card, Contact as Entry, Fields, Store, adif, new_id};
 
 use crate::card::{Design, Facts};
 use crate::files::{self, Folder};
+use crate::own::OF_CONTACT;
 use crate::panels::GROUPS;
 use crate::station::*;
 use crate::{config, print};
@@ -37,6 +38,9 @@ pub struct Contact {
     pub received: String,
     pub grid: String,
     pub satellite: String,
+    /// The own callsign and place at that time, in capital letters.
+    pub own: String,
+    pub own_grid: String,
     pub comment: String,
     /// State of the card: "Make card", "Sent", "Received" or "No card".
     pub card: &'static str,
@@ -68,6 +72,8 @@ impl Contact {
             received: text("RST_RCVD"),
             grid: text("GRIDSQUARE").to_uppercase(),
             satellite: text("SAT_NAME"),
+            own: text("STATION_CALLSIGN").to_uppercase(),
+            own_grid: text("MY_GRIDSQUARE").to_uppercase(),
             comment: text("COMMENT"),
             card: entry.card().label(),
             card_sent: entry.card_sent(),
@@ -371,6 +377,7 @@ pub enum Ask {
     DeleteMemory(String),
     DeleteRecording(PathBuf),
     DeleteCardDesign(String),
+    RemoveCallsign(String),
     SaveCards,
     PrintCards,
     MarkCards,
@@ -423,6 +430,7 @@ impl Station {
         self.contact = selected
             .and_then(|id| self.contacts.iter().position(|c| c.id == id))
             .unwrap_or(0);
+        self.list_logged();
         let mut memories: Vec<(u64, Memory)> = match &self.records.memories {
             Ok(store) => store
                 .all()
@@ -525,6 +533,13 @@ impl Station {
                     entry.set_time(self.text("UTC"))?;
                 }
             }
+            let own = self.text(OF_CONTACT);
+            if changed.is_some() && own != entry.get("STATION_CALLSIGN").to_uppercase() {
+                entry.set("STATION_CALLSIGN", own);
+                if let Some(grid) = self.grid_of_own(own) {
+                    entry.set("MY_GRIDSQUARE", &grid);
+                }
+            }
             if changed.is_some() || by_hand {
                 let mhz = self.text("MHz").trim().replace(',', ".");
                 if mhz != entry.mhz() {
@@ -606,6 +621,7 @@ impl Station {
             ("UTC", c.time),
             ("MHz", c.mhz),
             ("Mode", c.mode),
+            (OF_CONTACT, c.own),
         ] {
             self.texts.insert(field, text);
         }
@@ -650,6 +666,16 @@ impl Station {
                 format!("Delete the card design {name}? It cannot be brought back."),
                 "Delete",
             ),
+            Some(Ask::RemoveCallsign(id)) => {
+                let own = self.own_callsigns().into_iter().find(|o| o.id == *id);
+                let call = own.map_or("this callsign".into(), |o| o.call().to_string());
+                (
+                    format!(
+                        "Remove {call} from your callsigns? Contacts made with it stay in the logbook."
+                    ),
+                    "Remove",
+                )
+            }
             Some(Ask::SaveCards) => {
                 let count = plural(self.waiting_cards().map_or(0, |w| w.len()), "card");
                 (
@@ -685,6 +711,7 @@ impl Station {
             Some(Ask::DeleteMemory(id)) => self.delete_memory(&id),
             Some(Ask::DeleteRecording(path)) => self.delete_recording(&path),
             Some(Ask::DeleteCardDesign(name)) => self.delete_design(&name),
+            Some(Ask::RemoveCallsign(id)) => self.remove_callsign(&id),
             Some(Ask::SaveCards) => self.save_cards(cx),
             Some(Ask::PrintCards) => self.print_cards(cx),
             Some(Ask::MarkCards) => self.mark_cards(),
@@ -750,13 +777,15 @@ impl Station {
         self.import(&file)
     }
 
-    fn adif(&self) -> Result<(String, usize), String> {
+    /// All contacts, or only those with this own callsign.
+    fn adif(&self, own: Option<&str>) -> Result<(String, usize), String> {
         let store = self.records.contacts.as_ref().map_err(|e| e.clone())?;
         // Oldest first, as other programs write them.
         let entries: Vec<Entry> = self
             .contacts
             .iter()
             .rev()
+            .filter(|c| own.is_none_or(|own| c.own == own))
             .filter_map(|c| {
                 Some(Entry {
                     fields: store.get(&c.id)?.clone(),
@@ -768,8 +797,8 @@ impl Station {
         Ok((text, entries.len()))
     }
 
-    pub fn export_file(&mut self, path: &Path) -> Result<String, String> {
-        let (text, count) = self.adif()?;
+    pub fn export_file(&mut self, path: &Path, own: Option<&str>) -> Result<String, String> {
+        let (text, count) = self.adif(own)?;
         perfect_sdr_logbook::write_safely(path, text.as_bytes())
             .map_err(|e| format!("Cannot write {}: {e}", path.display()))?;
         Ok(format!(
@@ -779,16 +808,26 @@ impl Station {
         ))
     }
 
-    /// Writes all contacts into a new file in the documents folder.
-    pub fn backup(&mut self, name: &str) -> Result<(String, PathBuf), String> {
+    /// The name of an ADIF file.
+    fn export_name(&self) -> String {
+        let own = self.only_logged_as().map(|c| format!("{c} "));
+        files::clean(&format!("Logbook {}{}", own.unwrap_or_default(), date())) + ".adi"
+    }
+
+    /// Writes all contacts, or those with this own callsign, into a new file in the documents folder.
+    pub fn backup(&mut self, name: &str, own: Option<&str>) -> Result<(String, PathBuf), String> {
         let folder = files::folder(Folder::Documents)?;
         let time = clock()[..5].replace(':', "");
+        let name = match own {
+            Some(own) => files::clean(&format!("{name} {own}")),
+            None => name.into(),
+        };
         let path = files::free(&folder, &format!("{name} {} {time}", date()), "adi");
-        Ok((self.export_file(&path)?, path))
+        Ok((self.export_file(&path, own)?, path))
     }
 
     pub fn save_backup(&mut self) {
-        let result = self.backup("Logbook backup").map(|done| done.0);
+        let result = self.backup("Logbook backup", None).map(|done| done.0);
         self.tell(result);
     }
 
@@ -811,8 +850,8 @@ impl Station {
             FileWish::Import | FileWish::Recording | FileWish::CardPicture => choose(Choice::Open),
             FileWish::SyncFolder => choose(Choice::Folder),
             FileWish::Export => {
-                let path = std::env::temp_dir().join(format!("Logbook {}.adi", date()));
-                self.export_file(&path)?;
+                let path = std::env::temp_dir().join(self.export_name());
+                self.export_file(&path, self.only_logged_as())?;
                 self.choosing = Some((wish, "The logbook is saved".into()));
                 choose(Choice::Save(&path))
             }
@@ -927,15 +966,16 @@ impl Station {
             FileWish::Export => {
                 // The window of the desktop starts in a folder that exists.
                 let _ = std::fs::create_dir_all(&folder);
-                let name = format!("Logbook {}.adi", date());
+                let name = self.export_name();
+                let own = self.only_logged_as();
                 let path = cx.prompt_for_new_path(&folder, Some(&name));
                 cx.spawn(async move |this, cx| {
                     let chosen = path.await;
                     let _ = this.update(cx, |this, cx| {
                         let result = match chosen {
-                            Ok(Ok(Some(path))) => this.export_file(&path),
+                            Ok(Ok(Some(path))) => this.export_file(&path, own),
                             // Without such a window the file goes where the backups are.
-                            Ok(Err(_)) => this.backup("Logbook").map(|done| done.0),
+                            Ok(Err(_)) => this.backup("Logbook", own).map(|done| done.0),
                             _ => return,
                         };
                         this.tell(result);
