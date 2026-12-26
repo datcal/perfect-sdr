@@ -64,9 +64,13 @@ fn pitch(sound: &[f32]) -> f64 {
 /// The tone that is heard from now on.
 fn hear(audio: &mut AudioReceiver) -> f64 {
     while audio.pop().is_ok() {}
+    let start = Instant::now();
     std::thread::sleep(Duration::from_millis(600));
     let sound: Vec<f32> = std::iter::from_fn(|| audio.pop().ok()).collect();
-    assert!((24_000..34_000).contains(&sound.len()), "{}", sound.len());
+    // A busy computer sleeps longer than it should.
+    let due = (start.elapsed().as_secs_f64() * 48_000.0) as usize;
+    let fits = due - 4_800..due + 5_200;
+    assert!(fits.contains(&sound.len()), "{} of {due}", sound.len());
     pitch(&sound[..24_000])
 }
 
