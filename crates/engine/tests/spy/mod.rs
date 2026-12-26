@@ -46,14 +46,15 @@ impl Server {
         (address, asked)
     }
 
-    fn state(&self, halvings: u32, center: u32) -> Vec<u8> {
-        // As the real one, it names the middle of the band that may be chosen at this rate.
+    fn state(&self, halvings: Option<u32>, center: u32) -> Vec<u8> {
+        // As the real one, it names the middle of the band that may be chosen at this rate, but in its greeting the edges
+        // of the band.
         let half = self.rate / 2;
         let (low, high) = match self.fixed {
             Some(middle) => (middle - half, middle + half),
             None => self.range,
         };
-        let part = half >> halvings;
+        let part = halvings.map_or(0, |h| half >> h);
         let may_control = u32::from(self.fixed.is_none());
         let state = [
             may_control,
@@ -85,7 +86,7 @@ impl Server {
         socket.write_all(&message(0, &bytes(&device)))?;
         let mut center = self.fixed.unwrap_or(100_000_000);
         let (mut halvings, mut on) = (0, false);
-        socket.write_all(&self.state(0, center))?;
+        socket.write_all(&self.state(None, center))?;
         socket.set_read_timeout(Some(Duration::from_millis(1)))?;
         let (mut carrier, mut tone, mut seed) = (0.0f64, 0.0f64, 1u32);
         let mut time = Instant::now();
@@ -105,7 +106,7 @@ impl Server {
                                 101 => center = value,
                                 102 => {
                                     halvings = value;
-                                    socket.write_all(&self.state(halvings, center))?;
+                                    socket.write_all(&self.state(Some(halvings), center))?;
                                 }
                                 _ => {}
                             }

@@ -292,6 +292,17 @@ impl Radio {
         }
     }
 
+    /// Whether somebody else has the gain of a shared radio in their hands, and mostly the band too.
+    pub fn is_led_by_others(&self) -> bool {
+        match &self.source {
+            Source::Live { status, .. } => status
+                .receiver
+                .as_ref()
+                .is_some_and(|r| r.is_shared && r.gain_is_fixed),
+            Source::Sample { .. } => false,
+        }
+    }
+
     /// Whether its gain cannot be chosen: it receives shortwave past its tuner, or its owner keeps the gain.
     pub fn is_direct(&self) -> bool {
         match &self.source {
@@ -2525,10 +2536,17 @@ impl Station {
             _ => 1e5..=6e9,
         };
         if !limits.contains(&frequency.round()) {
-            self.notice = Some((
-                format!("This radio cannot tune to {:.4} MHz", frequency / 1e6),
-                self.ticks,
-            ));
+            let led = self.radio(device).is_some_and(Radio::is_led_by_others);
+            let words = match led {
+                true => format!(
+                    "Only {:.3} to {:.3} MHz can be received here now. The owner of this radio or another listener decides \
+                     about its band",
+                    limits.start() / 1e6,
+                    limits.end() / 1e6
+                ),
+                false => format!("This radio cannot tune to {:.4} MHz", frequency / 1e6),
+            };
+            self.notice = Some((words, self.ticks));
             return;
         }
         let frequency = frequency.round();

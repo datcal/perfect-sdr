@@ -1907,6 +1907,11 @@ impl Station {
             given.number("center_hz")?,
             given.number("span_hz")?,
         );
+        if gain.is_some() && self.radio(device).is_some_and(Radio::is_led_by_others) {
+            return Err(
+                "The gain of this radio is in the hands of its owner or of another listener".into(),
+            );
+        }
         if let Some(radio) = self.radio_mut(device) {
             radio.gain = gain.unwrap_or(radio.gain);
             if let Some(span) = span {

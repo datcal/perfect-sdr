@@ -79,6 +79,11 @@ fn stays_where_the_owner_allows(cx: &mut TestAppContext) {
                     .is_some_and(|f| (102.7e6..=105.1e6).contains(&f))
         })
     });
+    let error = app.try_call("receiver", json!({"frequency_hz": 98e6}));
+    let error = error.unwrap_err();
+    assert!(error.contains("102.700 to 105.100"), "{error}");
+    let error = app.try_call("radio", json!({"gain": 30}));
+    assert!(error.unwrap_err().contains("owner"));
     // Setting 2 is the gain, which belongs to the owner.
     assert!(
         asked
