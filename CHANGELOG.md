@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.21.0](https://github.com/perfect-sdr/perfect-sdr/compare/v0.20.1...v0.21.0) (2026-12-26)
+
+
+### Features
+
+* **desktop:** add satellites and list them beside the map ([fc4d2fe](https://github.com/perfect-sdr/perfect-sdr/commit/fc4d2fe6fdfebcbfc11d5e294431332a0ff473f2))
+* **desktop:** find the grid locator by an address ([1cd9ba8](https://github.com/perfect-sdr/perfect-sdr/commit/1cd9ba8e12929174f224c342a5a4f0bdbb0f3919))
+* **desktop:** list every satellite and give each kind of signal a page ([4fee204](https://github.com/perfect-sdr/perfect-sdr/commit/4fee2047b90b357f31e319c3876bab950bc36841))
+* **desktop:** make the settings roomier and find the grid locator on a map ([895a9bb](https://github.com/perfect-sdr/perfect-sdr/commit/895a9bb2d4efaf2247b28abd6820d4946e12ce31))
+* **desktop:** show the bands and services beside the waterfall ([e8eb5e6](https://github.com/perfect-sdr/perfect-sdr/commit/e8eb5e6e27e8e0f1b919ed0b3744c46c1885b1d8))
+* **desktop:** show the whole world and the pass on the satellite screen ([40d2bd4](https://github.com/perfect-sdr/perfect-sdr/commit/40d2bd4261e7e97f31f05b995e11b8866f79e1f3))
+* **desktop:** type contacts in one line while talking ([bca87ec](https://github.com/perfect-sdr/perfect-sdr/commit/bca87ecf5bd5736760310976ea7bb4c39427fef4))
+* **desktop:** write callsigns in capital letters while they are typed ([9b6d6a6](https://github.com/perfect-sdr/perfect-sdr/commit/9b6d6a6280d393772dbe6b6f1656edd78f58a967))
+
+
+### Bug Fixes
+
+* **desktop:** choose the radio of a screen by its name ([4c047b7](https://github.com/perfect-sdr/perfect-sdr/commit/4c047b713d0df057e33d54a9bffdb3ad9a847bc3))
+* **desktop:** leave out the headline above the pages of the settings ([00901af](https://github.com/perfect-sdr/perfect-sdr/commit/00901af44818d9e31876386d7336ef98fb0c6af6))
+* **desktop:** offer only ham frequencies in the logbook ([6b451c0](https://github.com/perfect-sdr/perfect-sdr/commit/6b451c0c6b5313c60700d11d293c82493bfbf6ef))
+* **desktop:** show all pages of the settings in a low window ([370e15a](https://github.com/perfect-sdr/perfect-sdr/commit/370e15a0bc97d569588ea8b89f46c87d8dd29942))
+* **desktop:** stay on the satellites after going back ([d6d90cf](https://github.com/perfect-sdr/perfect-sdr/commit/d6d90cf99501407fde96d2949c1391668abc4303))
+
 ## [0.20.1](https://github.com/perfect-sdr/perfect-sdr/compare/v0.20.0...v0.20.1) (2026-12-26)
 
 
