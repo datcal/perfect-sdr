@@ -343,28 +343,6 @@ fn all_items(page: &str, way: &str) -> Vec<(&'static str, Item)> {
                     Some(("Show reports", Station::show_reports))
                 }),
             ),
-            ("Server of your own", Heading),
-            (journal::ADDRESS, Text("https://key@server/1")),
-            (
-                "Copied address",
-                State(
-                    |_| String::new(),
-                    |_| Some(("Paste", |s| s.paste = Some(journal::ADDRESS))),
-                ),
-            ),
-            (
-                "Test report",
-                State(
-                    |_| String::new(),
-                    |_| {
-                        Some(("Send a test", |s| {
-                            if let Err(e) = s.send_test_report() {
-                                s.say(e);
-                            }
-                        }))
-                    },
-                ),
-            ),
         ],
         "About" => vec![
             (
@@ -862,8 +840,7 @@ impl Station {
             }
             (journal::PAGE, _) => {
                 "The log and the reports stay on this device. With Send error reports on, the reports go to the developer: the \
-                 error, the version of the app and the system, without callsign, place, names, files and addresses. If you \
-                 enter a server of your own that understands Sentry, they go there instead."
+                 error, the version of the app and the system, without callsign, place, names, files and addresses."
             }
             ("Sync", sync::HERE) => "Everything stays on this device.",
             ("Sync", sync::ICLOUD) => {

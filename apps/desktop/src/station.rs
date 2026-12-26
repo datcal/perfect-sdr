@@ -30,7 +30,6 @@ use crate::choice::{At, Choice, next_number};
 use crate::config::{self, Config, Heard};
 use crate::correct;
 use crate::files::{self, Folder};
-use crate::journal;
 use crate::keep::Defaults;
 use crate::layouts;
 use crate::mcp;
@@ -759,8 +758,6 @@ pub struct Station {
     pub open_log: bool,
     /// The error report that is shown, by its id.
     pub open_report: Option<String>,
-    /// The text field that gets what was copied elsewhere.
-    pub paste: Option<&'static str>,
     /// The folder with the recordings is to be opened, on the SSTV screen that with the pictures.
     pub open_recordings: bool,
     /// A picture of the main window is to be saved.
@@ -1005,7 +1002,6 @@ impl Station {
                 (transceiver::ADDRESS, String::new()),
                 (transceiver::USER, String::new()),
                 (transceiver::PASSWORD, String::new()),
-                (journal::ADDRESS, String::new()),
             ]),
             opens_full: start.config.main.as_ref().is_some_and(|p| p.full),
             config: start.config,
@@ -1039,7 +1035,6 @@ impl Station {
             open_themes: false,
             open_log: false,
             open_report: None,
-            paste: None,
             open_recordings: false,
             photo: false,
             pictures: Default::default(),
@@ -1332,17 +1327,6 @@ impl Station {
             && let Some(file) = self.log_file()
         {
             files::show(&file, cx);
-        }
-        if let Some(field) = self.paste.take() {
-            match copied(cx) {
-                Some(text) => {
-                    self.texts.insert(field, text.trim().to_string());
-                }
-                None if cfg!(target_os = "ios") => self.say(
-                    "There is no text to paste. Copy it again, and allow pasting if the iPad asks",
-                ),
-                None => self.say("There is no text to paste"),
-            }
         }
         if let Some(wish) = self.file_wish.take() {
             self.choose_file(wish, cx);
