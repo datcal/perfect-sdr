@@ -113,7 +113,7 @@ impl Station {
         let hint = match rows.is_empty() {
             false => "",
             // It cannot reach USB sticks.
-            true if cfg!(target_os = "ios") => {
+            true if crate::MOBILE => {
                 "Radios are reached through the network: start rtl_tcp on the computer with the stick and add its address."
             }
             true => {

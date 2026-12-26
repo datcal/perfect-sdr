@@ -105,6 +105,10 @@ impl Station {
                 let busy = open || this.hint.is_some() || this.editing.is_some();
                 if (busy && event.keystroke.key != "f11") || !screen_key(event, window) {
                     this.at(At::Main, |s| s.key(event, cx));
+                    // Android would hand the letter over once more, as text.
+                    if cfg!(target_os = "android") {
+                        cx.stop_propagation();
+                    }
                 }
             }))
             .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, cx| this.moved(event, cx)))

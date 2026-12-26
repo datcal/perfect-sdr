@@ -423,7 +423,9 @@ The microphone can only be switched on by hand, in the app.
 | `crates/logbook` | Contacts, how they are kept on the disk, and ADIF files |
 | `crates/sync` | Copies those files between devices: a shared folder, WebDAV, Google Drive |
 | `apps/desktop` | The app for computers, the iPad and the iPhone: the GPUI interface and the settings file |
+| `crates/android` | The part of GPUI for Android: window, touches, keys, clipboard |
 | `apps/ios` | What only the iPad and the iPhone need: how the app is built, signed and installed there |
+| `apps/android` | How the app is built for Android phones and tablets, an early version |
 
 The radio receives 2.4 MHz at once if the network carries it (about 5 MB/s), else 1.92 or 0.96 MHz. When the connection was
 good for half a minute it tries more again, and less often each time that fails. Bandwidth in the ribbon

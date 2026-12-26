@@ -180,6 +180,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "android-activity"
+version = "0.6.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "39293b3bf2f082f97795562c97b34b3b0838d487ca06675fbb6756db721ffbaa"
+dependencies = [
+ "android_system_properties",
+ "bitflags",
+ "cc",
+ "jni",
+ "libc",
+ "log",
+ "ndk",
+ "ndk-context",
+ "ndk-sys",
+ "num_enum",
+ "thiserror 2.0.24",
+]
+
+[[package]]
 name = "android_system_properties"
 version = "0.1.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4022,6 +4041,7 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "objc2-ui-kit",
  "objc2-uniform-type-identifiers",
+ "perfect-sdr-android",
  "perfect-sdr-dsp",
  "perfect-sdr-engine",
  "perfect-sdr-logbook",
@@ -4038,6 +4058,23 @@ dependencies = [
  "tokio",
  "toml 1.2.3+spec-1.1.0",
  "ureq",
+]
+
+[[package]]
+name = "perfect-sdr-android"
+version = "0.0.0"
+dependencies = [
+ "android-activity",
+ "anyhow",
+ "futures-channel",
+ "gpui",
+ "gpui_renderer_wgpu",
+ "jni",
+ "log",
+ "ndk",
+ "ndk-sys",
+ "raw-window-handle",
+ "uuid",
 ]
 
 [[package]]

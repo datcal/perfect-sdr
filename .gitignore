@@ -11,3 +11,7 @@
 *.provisionprofile
 xcuserdata/
 DerivedData/
+
+# Android signing files are secret
+*.keystore
+*.jks

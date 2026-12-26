@@ -118,7 +118,7 @@ impl Station {
     /// Follows a finger that was taken, wherever it goes, and offers the keyboard while something can be typed.
     pub fn touches(&mut self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let station = cx.entity();
-        let types = cfg!(target_os = "ios") && self.types();
+        let types = crate::MOBILE && self.types();
         let show = std::mem::take(&mut self.wants_keyboard) && types;
         let focus = self.focus.clone();
         canvas(

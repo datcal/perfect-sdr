@@ -129,10 +129,10 @@ impl Tablet {
     }
 }
 
-/// Whether this can be an iPad. On a computer PERFECT_SDR_IPAD=1 shows the layout, to work on it.
+/// Whether this can be a tablet. On a computer PERFECT_SDR_IPAD=1 shows the layout, to work on it.
 pub fn fits_ipad() -> bool {
     static ASKED: OnceLock<bool> = OnceLock::new();
-    cfg!(target_os = "ios")
+    crate::MOBILE
         || *ASKED.get_or_init(|| std::env::var_os("PERFECT_SDR_IPAD").is_some_and(|v| v == "1"))
 }
 
