@@ -23,6 +23,8 @@ use perfect_sdr_propagation::reports::{BANDS, BROADCAST};
 use perfect_sdr_propagation::space;
 use serde_json::{Map, Value, json};
 
+use crate::card::{self, Design};
+use crate::cards;
 use crate::catalog::{self, Only};
 use crate::choice::At;
 use crate::config;
@@ -211,7 +213,7 @@ const TOOLS: &[Tool] = &[
             (
                 "window",
                 "string",
-                "radios, settings, recordings, schedule, layouts, reports or none",
+                "radios, settings, recordings, schedule, layouts, reports, card editor or none",
             ),
             ("page", "string", "Page of the settings"),
             (
@@ -417,6 +419,34 @@ const TOOLS: &[Tool] = &[
         "Lists the themes and what is wrong with their files, after reading changed files again. Themes are text files in \
          the folder it names. Choose one with set, for example {\"Theme\": \"Night station\", \"Signal display\": \"Glow\"}.",
         &[],
+    ),
+    tool(
+        "card_design",
+        false,
+        "The designs of the QSL cards. list (default) names them, the one that is used, and what is wrong with files. get \
+         returns a design as the text of a TOML file. save takes such a text, keeps it as an own design with the name in it and \
+         uses it; five designs come with the app and never change, so give a changed one a new name. rename and delete are for \
+         own designs. Choose one with set, for example {\"Card design\": \"Morse\"}; the contact tool saves a card as a picture to \
+         look at. A card is 1400 wide and 900 high. Copy how a part is written from the designs that are there. Kinds: text, box, \
+         picture, map, morse, earth. Fields in a text: {their_callsign}, {date} and so on, all in fields of the list. In \
+         what get returns, data = \"part 3\" stands for the picture of the third part, and save understands it for the same \
+         design. A new picture is file = \"/path/to/picture.jpg\". What cards say about the person is set with Operator name, City \
+         and country, Power on cards and Antenna on cards.",
+        &[
+            ("action", "string", "list, get, save, rename or delete"),
+            (
+                "name",
+                "string",
+                "Which design, for get, rename and delete. Without it, the one that is used",
+            ),
+            ("new_name", "string", "For rename"),
+            ("design", "string", "For save: the text of the TOML file"),
+            (
+                "from",
+                "string",
+                "For save: the design whose pictures data = \"part 3\" means, if it has another name",
+            ),
+        ],
     ),
     tool(
         "scan",
@@ -1183,6 +1213,7 @@ impl Station {
                     "problems": themes::problems(),
                 }));
             }
+            "card_design" => return self.card_command(given),
             "radio" => self.radio_command(given)?,
             "receiver" => {
                 let at = match given.text("screen")? {
@@ -1840,6 +1871,9 @@ impl Station {
                 .ok_or_else(|| format!("{kind} must be text"))?;
             self.choose_by_name(kind, wanted)?;
         } else if let Some(field) = self.texts.keys().copied().find(same) {
+            if cards::TYPED.contains(&field) {
+                return Err("Use card_design for what is on a card".into());
+            }
             if [sound::SPEAKER_NAME, sound::MICROPHONE_NAME].contains(&field) {
                 return Err("Set Speaker or Microphone instead".into());
             }
@@ -1871,6 +1905,55 @@ impl Station {
         Ok(())
     }
 
+    fn card_command(&mut self, given: &Given) -> Result<Value, String> {
+        let problems = self.reload_cards();
+        let used = self.card_design();
+        let name = given.text("name")?.unwrap_or(used.name.clone());
+        let (new, text) = (given.text("new_name")?, given.text("design")?);
+        let from = given.text("from")?;
+        let named = |name: &str| find("card design", name, card::designs(), |d| d.name.as_str());
+        match given.text("action")?.as_deref() {
+            None | Some("list") => {
+                let designs: Vec<Value> = card::designs()
+                    .iter()
+                    .map(|d| json!({"name": d.name, "own": !d.is_built_in()}))
+                    .collect();
+                let fields: Vec<&str> = card::FIELDS.iter().map(|f| f.0).collect();
+                let fonts: Vec<&str> = card::FONTS.iter().map(|f| f.0).collect();
+                return Ok(json!({
+                    "chosen": used.name,
+                    "designs": designs,
+                    "fields": fields,
+                    "fonts": fonts,
+                    "folder": card::folder(),
+                    "problems": problems,
+                }));
+            }
+            Some("get") => {
+                let design = named(&name)?;
+                return Ok(json!({"name": design.name, "design": design.write_short()}));
+            }
+            Some("save") => {
+                let text = text.ok_or("save needs design")?;
+                let from = from.map(|name| named(&name)).transpose()?;
+                let design = Design::read_with_pictures(&text, from.as_deref())?;
+                self.take_design(design)?;
+            }
+            Some("rename") => {
+                let new = new.ok_or("rename needs new_name")?;
+                self.choose_card(&named(&name)?.name);
+                self.rename_design(&new)?;
+                self.fill_card_fields();
+            }
+            Some("delete") => {
+                let name = named(&name)?.name.clone();
+                self.delete_design(&name)?;
+            }
+            Some(_) => return Err("action must be list, get, save, rename or delete".into()),
+        }
+        Ok(json!({"chosen": self.card_design().name}))
+    }
+
     fn show_command(&mut self, given: &Given) -> Result<(), String> {
         if let Some(name) = given.text("screen")? {
             self.show(find("screen", &name, Screen::ALL, |s| s.label())?);
@@ -1878,7 +1961,13 @@ impl Station {
         if let Some(name) = given.text("page")? {
             self.open_settings(find("page", &name, PAGES, |p| p)?);
         }
-        if let Some(name) = given.text("window")? {
+        let window = given.text("window")?;
+        let edits = window.as_deref() == Some("card editor");
+        if edits {
+            self.show(Screen::Logbook);
+            self.open_card_editor();
+        }
+        if let Some(name) = window.filter(|_| !edits) {
             let all = [
                 ("radios", Some(Dialog::Radios)),
                 ("settings", Some(Dialog::Settings)),
@@ -1889,6 +1978,7 @@ impl Station {
                 ("none", None),
             ];
             self.dialog = find("window", &name, all, |w| w.0)?.1;
+            self.close_card_editor();
             if self.dialog.is_none() {
                 self.tablet.leave();
             }
@@ -2017,6 +2107,7 @@ impl Station {
             "sstv": self.picture_state(),
             "transceiver": self.transceiver_state(),
             "screen": self.screen.label(),
+            "card_editor": self.cards.open,
             "window": self.opened().map(|d| match d {
                 Dialog::Radios => "radios",
                 Dialog::Settings => "settings",
@@ -2066,6 +2157,7 @@ impl Station {
             .map(|(name, slider)| (name.into(), self.value(slider).into()))
             .collect();
         let mut texts = self.texts.clone();
+        texts.retain(|name, _| !cards::TYPED.contains(name));
         // Where somebody lives is nothing for a report.
         texts.remove(crate::address::FIND);
         for name in sync::SECRETS {

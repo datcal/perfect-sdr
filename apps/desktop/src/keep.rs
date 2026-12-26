@@ -7,6 +7,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
+use crate::cards;
 use crate::catalog;
 use crate::commands::{LAYOUTS, SLIDERS, switches};
 use crate::layouts;
@@ -17,6 +18,7 @@ use crate::schedule;
 use crate::station::*;
 use crate::sync;
 use crate::tablet::quick_log;
+use crate::themes;
 
 /// Switches that start the same way every time, so that nothing is recorded or opened to others by itself.
 const NEVER: [&str; 5] = [
@@ -58,6 +60,7 @@ fn is_kept(name: &str) -> bool {
     let mut others = NEVER.iter().chain(&ELSEWHERE).chain(&PASSING).chain(view);
     !others.any(|o| *o == name)
         && !FORM.contains(&name)
+        && !cards::TYPED.contains(&name)
         && !ADDRESSES.contains(&name)
         && ![crate::phone::NEW, crate::phone::PORT].contains(&name)
         && !sync::SECRETS.contains(&name)
@@ -116,7 +119,10 @@ impl Station {
         let number = |name: &str| set.get(name)?.parse::<f64>().ok();
         for (name, value) in set.iter().filter(|s| is_kept(s.0)) {
             if let Some(option) = self.options.keys().copied().find(|o| o == name) {
-                if let Some(value) = Self::entries(option).into_iter().find(|e| e == value) {
+                // The design can be on another device only. Its name stays until there is another choice.
+                if option == cards::DESIGN {
+                    self.options.insert(option, themes::keep(value));
+                } else if let Some(value) = Self::entries(option).into_iter().find(|e| e == value) {
                     self.options.insert(option, value);
                 }
             } else if let Some(text) = self.texts.keys().copied().find(|t| t == name) {
@@ -169,7 +175,10 @@ impl Station {
             }
         } else if let Some(usual) = self.defaults.option(name) {
             let option = self.options.keys().copied().find(|o| *o == name);
-            let entry = Self::entries(name).into_iter().find(|e| Some(*e) == value);
+            let entry = match name {
+                cards::DESIGN => value.map(themes::keep),
+                _ => Self::entries(name).into_iter().find(|e| Some(*e) == value),
+            };
             if let Some(option) = option {
                 self.options.insert(option, entry.unwrap_or(usual));
             }

@@ -3,17 +3,19 @@
 //! Drawing in the units of the design, whatever size the area has.
 
 use std::cell::RefCell;
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
 use gpui::{
-    App, Bounds, ContentMask, FontWeight, Hsla, Path, PathBuilder, Pixels, Point, SharedString,
-    TextAlign, TextRun, Window, canvas, fill, font, point, prelude::*, px, rgb, size,
+    App, Bounds, ContentMask, Corners, FontWeight, Hsla, Path, PathBuilder, Pixels, Point,
+    RenderImage, SharedString, TextAlign, TextRun, Window, canvas, fill, font, point, prelude::*,
+    px, rgb, size,
 };
 
 use crate::themes::theme;
 
 pub struct Brush<'a> {
-    origin: Point<Pixels>,
+    /// Where 0, 0 is, in pixels. Exact, because it is far away on a map that shows single streets.
+    origin: (f64, f64),
     pub scale: f32,
     /// Size of the area in pixels.
     pub size: (f32, f32),
@@ -32,7 +34,10 @@ pub fn drawing(width: f32, paint: impl FnOnce(&mut Brush) + 'static) -> impl Int
         move |bounds, (), window, cx| {
             let area = (f32::from(bounds.size.width), f32::from(bounds.size.height));
             paint(&mut Brush {
-                origin: bounds.origin,
+                origin: (
+                    f64::from(f32::from(bounds.origin.x)),
+                    f64::from(f32::from(bounds.origin.y)),
+                ),
                 scale: area.0 / width,
                 size: area,
                 corner: bounds.origin,
@@ -55,8 +60,8 @@ pub fn section(
     drawing(1.0, move |b| {
         let (w, h) = b.size;
         b.scale = (w / view.2).min(h / view.3);
-        b.origin.x += px((w - view.2 * b.scale) / 2.0 - view.0 * b.scale);
-        b.origin.y += px((h - view.3 * b.scale) / 2.0 - view.1 * b.scale);
+        b.origin.0 += f64::from((w - view.2 * b.scale) / 2.0 - view.0 * b.scale);
+        b.origin.1 += f64::from((h - view.3 * b.scale) / 2.0 - view.1 * b.scale);
         let origin = b.at((view.0, view.1));
         let mask = Bounds {
             origin,
@@ -88,23 +93,25 @@ pub fn section(
 /// A map of the world. `view` says which place is in the middle of an area of this size, and how many pixels a degree has.
 /// It goes on where it ends, so that it can be moved around the whole earth.
 pub fn globe(
-    view: impl FnOnce((f32, f32)) -> ((f32, f32), f32) + 'static,
+    view: impl FnOnce((f32, f32)) -> ((f64, f64), f32) + 'static,
     paint: impl Fn(&mut Brush) + 'static,
 ) -> impl IntoElement {
     drawing(1.0, move |b| {
         let (w, h) = b.size;
         let (center, scale) = view(b.size);
-        let left = center.0 - w / scale / 2.0;
+        let exact = f64::from(scale);
+        let wide = f64::from(w) / exact;
+        let left = center.0 - wide / 2.0;
         let middle = b.origin;
         b.scale = scale;
         b.around = true;
-        b.origin.y += px(h / 2.0 - center.1 * scale);
+        b.origin.1 += f64::from(h) / 2.0 - center.1 * exact;
         for shift in [-360.0, 0.0, 360.0] {
             // Areas that lie across an edge are drawn in one piece, up to half around the earth.
-            if left > shift + 540.0 || left + w / scale < shift - 180.0 {
+            if left > shift + 540.0 || left + wide < shift - 180.0 {
                 continue;
             }
-            b.origin.x = middle.x + px((shift - left) * scale);
+            b.origin.0 = middle.0 + (shift - left) * exact;
             paint(b);
         }
     })
@@ -122,16 +129,35 @@ impl Brush<'_> {
     }
 
     pub fn at(&self, (x, y): (f32, f32)) -> Point<Pixels> {
+        self.exactly((f64::from(x), f64::from(y)))
+    }
+
+    fn exactly(&self, (x, y): (f64, f64)) -> Point<Pixels> {
+        let scale = f64::from(self.scale);
         point(
-            self.origin.x + px(x * self.scale),
-            self.origin.y + px(y * self.scale),
+            px((self.origin.0 + x * scale) as f32),
+            px((self.origin.1 + y * scale) as f32),
         )
+    }
+
+    /// A square picture with its upper left corner at this place.
+    pub fn image(&mut self, (x, y): (f64, f64), side: f64, image: Arc<RenderImage>) {
+        // Whole pixels, or there would be lines between pictures side by side.
+        let whole = |p: Point<Pixels>| p.map(|v| v.round());
+        let from = whole(self.exactly((x, y)));
+        let to = whole(self.exactly((x + side, y + side)));
+        let place = Bounds::from_corners(from, to);
+        let _ = self
+            .window
+            .paint_image(place, place, Corners::default(), image, 0, false);
     }
 
     /// What can be seen, in units: left, top, right and bottom.
     pub fn seen(&self) -> [f32; 4] {
-        let left = f32::from(self.corner.x - self.origin.x) / self.scale;
-        let top = f32::from(self.corner.y - self.origin.y) / self.scale;
+        let left =
+            ((f64::from(f32::from(self.corner.x)) - self.origin.0) / f64::from(self.scale)) as f32;
+        let top =
+            ((f64::from(f32::from(self.corner.y)) - self.origin.1) / f64::from(self.scale)) as f32;
         let (w, h) = self.size;
         [left, top, left + w / self.scale, top + h / self.scale]
     }
@@ -289,6 +315,7 @@ impl Brush<'_> {
 
     /// The continents. One unit is one degree, with 180° west and the north pole at 0, 0.
     pub fn land(&mut self, color: u32, coast: Option<u32>) {
+        let origin = self.exactly((0.0, 0.0));
         type Key = (Point<Pixels>, u32);
         /// Lines that begin outside of the window may still reach into it.
         const EDGE: f32 = 8.0;
@@ -298,7 +325,7 @@ impl Brush<'_> {
             // Preparing the outline takes a while, and the maps rarely move.
             static READY: RefCell<Vec<(Key, Path, Option<Path>)>> = const { RefCell::new(Vec::new()) };
         }
-        let key = (self.origin, self.scale.to_bits());
+        let key = (origin, self.scale.to_bits());
         READY.with_borrow_mut(|ready| {
             if !ready
                 .iter()
@@ -318,8 +345,8 @@ impl Brush<'_> {
                     let ((left, right), (top, bottom)) = (range(|p| p.0), range(|p| p.1));
                     let window = self.window.viewport_size();
                     !(self.around && left < AGAIN)
-                        && within(left, right, self.origin.x, f32::from(window.width))
-                        && within(top, bottom, self.origin.y, f32::from(window.height))
+                        && within(left, right, origin.x, f32::from(window.width))
+                        && within(top, bottom, origin.y, f32::from(window.height))
                 };
                 let build = |mut path: PathBuilder| {
                     for part in outline().iter().filter(seen) {
@@ -402,19 +429,6 @@ fn outline() -> &'static [Vec<(f32, f32)>] {
             .map(|line| line.split(' ').filter_map(corner).collect())
             .collect()
     })
-}
-
-/// Points on a curve from `a` to `c` that bends towards `b`.
-pub fn bend(a: (f32, f32), b: (f32, f32), c: (f32, f32)) -> Vec<(f32, f32)> {
-    (0..=40)
-        .map(|i| {
-            let t = i as f32 / 40.0;
-            let mix = |a: f32, b: f32, c: f32| {
-                (1.0 - t) * (1.0 - t) * a + 2.0 * t * (1.0 - t) * b + t * t * c
-            };
-            (mix(a.0, b.0, c.0), mix(a.1, b.1, c.1))
-        })
-        .collect()
 }
 
 #[cfg(test)]

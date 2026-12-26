@@ -8,7 +8,7 @@ use super::*;
 use crate::address;
 use crate::dialogs::{Item, items};
 use crate::phone::tools::SETTINGS;
-use crate::records::Contact;
+use crate::streets::{self, Streets};
 use perfect_sdr_orbit::Location;
 
 /// Width of the column.
@@ -16,7 +16,6 @@ const WIDE: f32 = 940.0;
 /// Up to so many choices stand beside each other. More are in a list.
 const FEW: usize = 5;
 const MAP_HIGH: f32 = 440.0;
-const DESIGN: &str = "Card design";
 
 /// One sentence about a setting. The info buttons say more. What explains itself is not here.
 const ABOUT: &[(&str, &str)] = &[
@@ -159,24 +158,12 @@ fn above_frame(name: impl Into<SharedString>) -> Div {
     dim(name).flex_none().pt(px(14.0)).pl(px(4.0))
 }
 
-/// What the card in the settings confirms while the logbook is empty.
-fn example() -> Contact {
-    Contact {
-        date: "2026-12-25".into(),
-        time: "16:52".into(),
-        call: "Q1ABC".into(),
-        band: "2 m".into(),
-        mode: "FM".into(),
-        sent: "59".into(),
-        ..Contact::default()
-    }
-}
-
 /// The grid locator of a place on the map.
-fn locator((x, y): (f32, f32)) -> String {
+fn locator(place: (f64, f64)) -> String {
+    let (latitude, longitude) = crate::atlas::position(place);
     let place = Location {
-        latitude: 90.0 - f64::from(y),
-        longitude: f64::from(x) - 180.0,
+        latitude,
+        longitude,
         height: 0.0,
     };
     place.grid().to_uppercase()
@@ -463,12 +450,28 @@ impl Station {
         let grid = self.text("Grid locator").trim().to_string();
         let place = Location::from_grid(&grid);
         let usual = match place {
-            Some(p) => (crate::orbit::spot(p.latitude, p.longitude), 9.0),
-            None => ((195.0, 42.0), 40.0),
+            Some(p) => (crate::atlas::spot(p.latitude, p.longitude), 13.0),
+            None => (crate::atlas::spot(48.0, 15.0), 60.0),
         };
-        self.tablet.place_globe().largest = 700.0;
+        let usual = ((usual.0.0 as f32, usual.0.1 as f32), usual.1);
+        let globe = self.tablet.place_globe();
+        globe.largest = streets::scale_of(18);
+        globe.edges = (-75.0, 255.0);
         let moved = self.is_globe_moved();
         let shown = grid.clone();
+        let mut near = false;
+        let pieces = match self.globe_scale() {
+            Some((area, scale)) => {
+                near = Streets::has(scale);
+                let center = self.tablet.place_globe().view(area).0;
+                self.streets.look(center, scale, area, cx)
+            }
+            None => Vec::new(),
+        };
+        let source = match pieces.is_empty() && self.streets.is_away() {
+            true => "The streets need the internet",
+            false => "\u{a9} OpenStreetMap contributors",
+        };
         // Somebody may have typed another place since.
         let pin = self
             .finder
@@ -476,7 +479,9 @@ impl Station {
             .clone()
             .filter(|f| locator(f.place) == grid);
         let pin = pin.map(|f| (f.place, f.name));
-        let paint = move |b: &mut crate::draw::Brush| crate::atlas::paint(b, &shown, pin.as_ref());
+        let paint = move |b: &mut crate::draw::Brush| {
+            crate::atlas::paint(b, &shown, pin.as_ref(), &pieces);
+        };
         let map = self
             .globe_view(usual, Vec::new(), |_, _| {}, paint, cx)
             .cursor(gpui::CursorStyle::Crosshair)
@@ -486,12 +491,12 @@ impl Station {
                     cx.notify();
                 }
             }));
-        let zoom = |id: &'static str, label: &'static str, factor: f32, cx: &mut Context<Self>| {
+        let zoom = |id: &'static str, label: &'static str, larger: bool, cx: &mut Context<Self>| {
             chip(id, label, false)
                 .w(px(38.0))
                 .px(px(0.0))
                 .bg(rgb(hue().panel))
-                .on_click(Self::act(cx, move |s| s.zoom_globe(factor)))
+                .on_click(Self::act(cx, move |s| s.zoom_globe(larger)))
         };
         let buttons = row()
             .absolute()
@@ -506,8 +511,8 @@ impl Station {
                         .on_click(Self::act(cx, Self::center_globe)),
                 )
             })
-            .child(zoom("map smaller", "\u{2212}", 0.5, cx))
-            .child(zoom("map larger", "+", 2.0, cx));
+            .child(zoom("map smaller", "\u{2212}", false, cx))
+            .child(zoom("map larger", "+", true, cx));
         let words = match grid.is_empty() {
             true => "No grid locator yet".to_string(),
             false => match place {
@@ -528,7 +533,7 @@ impl Station {
                     .gap(px(28.0))
                     .child(two_lines(
                         "Find it on the map",
-                        "Type your address or click on the map, and the grid locator is filled in.",
+                        "Type your address, or make the map larger until you see your street and click on it.",
                     ))
                     .child(
                         div()
@@ -543,6 +548,25 @@ impl Station {
                     .relative()
                     .h(px(MAP_HIGH))
                     .child(map)
+                    .when(near, |d| {
+                        d.child(
+                            div()
+                                .id("streets source")
+                                .absolute()
+                                .occlude()
+                                .left(px(12.0))
+                                .bottom(px(12.0))
+                                .px(px(8.0))
+                                .py(px(3.0))
+                                .rounded(px(6.0))
+                                .bg(rgb(hue().panel))
+                                .text_size(px(small()))
+                                .text_color(rgb(hue().text_soft))
+                                .cursor_pointer()
+                                .child(source)
+                                .on_click(|_, _, cx| cx.open_url(streets::RIGHTS)),
+                        )
+                    })
                     .child(buttons),
             )
             .child(corners(12.0, hue().background, None))
@@ -578,8 +602,8 @@ impl Station {
         let found: Vec<_> = found.collect();
         let note = match &self.finder.problem {
             Some(problem) => format!("{problem}."),
-            None => "Search by Photon, \u{a9} OpenStreetMap contributors. Only what you type here is sent, \
-                     when you press Find."
+            None => "Search by Photon, \u{a9} OpenStreetMap contributors. What you type is sent when you \
+                     press Find."
                 .into(),
         };
         column()
@@ -596,7 +620,7 @@ impl Station {
             )
     }
 
-    pub fn set_place(&mut self, place: (f32, f32)) {
+    pub fn set_place(&mut self, place: (f64, f64)) {
         self.editing = None;
         self.texts.insert("Grid locator", locator(place));
         self.unsaved = true;
@@ -604,17 +628,17 @@ impl Station {
 
     /// The designs of the QSL card with the own callsign. A click chooses one.
     fn card_designs(&mut self, cx: &mut Context<Self>) -> AnyElement {
-        let contact = self.contacts.first().cloned().unwrap_or_else(example);
-        let chosen = self.choice(DESIGN);
+        let contact = self.card_contact();
+        let chosen = self.card_design();
         let list = if self.window.0 < 1500.0 { 290.0 } else { 380.0 };
         // Menu, list and the gaps on both sides.
         let room = (self.window.0 - 88.0 - list - 84.0).min(WIDE);
         let width = ((room - 52.0 - 32.0) / 3.0 - 6.0).floor();
-        let cards = crate::panels::choices(DESIGN).iter().enumerate();
-        let cards = cards.map(|(i, name)| {
-            let on = i == chosen;
+        let cards = crate::card::designs().into_iter().map(|design| {
+            let on = design.name == chosen.name;
+            let name = SharedString::from(design.name.clone());
             column()
-                .id(("design", i))
+                .id(SharedString::from(format!("design {name}")))
                 .flex_none()
                 .gap(px(8.0))
                 .cursor_pointer()
@@ -623,7 +647,7 @@ impl Station {
                         .p(px(1.0))
                         .border_2()
                         .border_color(rgb(if on { hue().selected } else { hue().panel }))
-                        .child(self.card_in(i, width, &contact)),
+                        .child(self.card_in(&design, width, &contact)),
                 )
                 .child(
                     div()
@@ -631,9 +655,9 @@ impl Station {
                         .when(on, |d| {
                             d.font_weight(BOLD).text_color(rgb(hue().text_strong))
                         })
-                        .child(*name),
+                        .child(name.clone()),
                 )
-                .on_click(Self::act(cx, move |s| s.set_choice(DESIGN, i)))
+                .on_click(Self::act(cx, move |s| s.choose_card(&name)))
         });
         let cards: Vec<_> = cards.collect();
         column()
@@ -643,11 +667,26 @@ impl Station {
             .gap(px(14.0))
             .rounded(px(12.0))
             .bg(rgb(hue().panel))
-            .child(two_lines(
-                "QSL card",
-                "Click the design for your cards. The logbook makes a card from it for each contact.",
-            ))
-            .child(row().justify_between().children(cards))
+            .child(
+                row()
+                    .gap(px(14.0))
+                    .child(two_lines(
+                        "QSL card",
+                        "Click the design for your cards. The logbook makes a card from it for each contact.",
+                    ).flex_1())
+                    .child(
+                        pictured("edit card", "edit", "Edit", false)
+                            .flex_none()
+                            .on_click(Self::act(cx, Self::open_card_editor)),
+                    ),
+            )
+            .child(
+                row()
+                    .flex_wrap()
+                    .items_start()
+                    .gap(px(16.0))
+                    .children(cards),
+            )
             .into_any_element()
     }
 }

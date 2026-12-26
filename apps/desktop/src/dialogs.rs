@@ -9,6 +9,8 @@ use gpui::{
 
 use perfect_sdr_engine::usb;
 
+use crate::card;
+use crate::cards;
 use crate::correct;
 use crate::help;
 use crate::journal;
@@ -1149,6 +1151,10 @@ impl Station {
     pub fn entries(name: &str) -> Vec<&'static str> {
         let choices: &[&str] = match name {
             "Theme" => return themes::names(),
+            cards::DESIGN => {
+                let name = |d: std::sync::Arc<card::Design>| themes::keep(&d.name);
+                return card::designs().into_iter().map(name).collect();
+            }
             "Delay" => &["Low", "Normal", "Safe"],
             sound::LOW_CUT => &["Off", "100 Hz", "200 Hz", "300 Hz"],
             sound::HIGH_CUT => &["Off", "3 kHz", "5 kHz", "8 kHz"],

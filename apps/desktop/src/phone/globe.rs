@@ -10,6 +10,7 @@ use gpui::{
 use super::Page;
 use crate::draw::{Brush, globe};
 use crate::station::*;
+use crate::streets;
 use crate::theme::*;
 
 /// A finger that is this many pixels beside a mark still means it.
@@ -24,13 +25,15 @@ const BOTTOM: f32 = 172.0;
 #[derive(Clone, Copy, Debug)]
 pub struct Globe {
     /// Where somebody moved it, or nothing while it follows what it is about.
-    center: Option<(f32, f32)>,
+    center: Option<(f64, f64)>,
     /// Pixels for a degree, once somebody changed it.
     scale: Option<f32>,
     /// The middle by itself, and how many degrees the shorter side shows.
     usual: ((f32, f32), f32),
     /// Pixels for a degree at most.
     pub largest: f32,
+    /// What can be seen at most, from the top to the bottom.
+    pub edges: (f32, f32),
     /// How many pixels at the bottom are covered. The map can be moved up by so many more.
     pub covered: f32,
 }
@@ -42,6 +45,7 @@ impl Default for Globe {
             scale: None,
             usual: ((180.0, 90.0), 70.0),
             largest: LARGEST,
+            edges: (TOP, BOTTOM),
             covered: 0.0,
         }
     }
@@ -54,25 +58,26 @@ fn far(way: Point<Pixels>) -> bool {
 
 impl Globe {
     /// The middle and the pixels for a degree in an area of this size.
-    fn view(&self, (w, h): (f32, f32)) -> ((f32, f32), f32) {
+    pub fn view(&self, (w, h): (f32, f32)) -> ((f64, f64), f32) {
         let (usual, degrees) = self.usual;
         // Not smaller than the whole world.
         let least = w / 360.0;
         let scale = self.scale.unwrap_or(w.min(h) / degrees);
         let scale = scale.clamp(least, self.largest.max(least));
-        let (x, y) = self.center.unwrap_or(usual);
-        let half = h / scale / 2.0;
-        let bottom = BOTTOM + self.covered / scale;
-        let y = match bottom - TOP > 2.0 * half {
-            true => y.clamp(TOP + half, bottom - half),
-            false => (TOP + bottom) / 2.0,
+        let (x, y) = self.center.unwrap_or((usual.0.into(), usual.1.into()));
+        let half = f64::from(h / scale / 2.0);
+        let top = f64::from(self.edges.0);
+        let bottom = f64::from(self.edges.1 + self.covered / scale);
+        let y = match bottom - top > 2.0 * half {
+            true => y.clamp(top + half, bottom - half),
+            false => (top + bottom) / 2.0,
         };
         ((x.rem_euclid(360.0), y), scale)
     }
 
     fn pan(&mut self, area: (f32, f32), (dx, dy): (f32, f32)) {
         let ((x, y), scale) = self.view(area);
-        self.center = Some((x - dx / scale, y - dy / scale));
+        self.center = Some((x - f64::from(dx / scale), y - f64::from(dy / scale)));
         self.center = Some(self.view(area).0);
         self.scale = Some(scale);
     }
@@ -83,7 +88,7 @@ impl Globe {
         self.scale = Some(scale * factor);
         let new = self.view(area).1;
         self.scale = Some(new);
-        let shift = |at: f32| at / scale - at / new;
+        let shift = |at: f32| f64::from(at / scale - at / new);
         self.center = Some((x + shift(at.0), y + shift(at.1)));
         self.center = Some(self.view(area).0);
     }
@@ -92,8 +97,9 @@ impl Globe {
     fn away(&self, area: (f32, f32), at: (f32, f32), place: (f32, f32)) -> f32 {
         let (center, scale) = self.view(area);
         // The short way around the earth.
-        let x = (place.0 - center.0 + 180.0).rem_euclid(360.0) - 180.0;
-        (x * scale - at.0).hypot((place.1 - center.1) * scale - at.1)
+        let x = (f64::from(place.0) - center.0 + 180.0).rem_euclid(360.0) - 180.0;
+        let y = f64::from(place.1) - center.1;
+        (x as f32 * scale - at.0).hypot(y as f32 * scale - at.1)
     }
 }
 
@@ -164,8 +170,10 @@ impl Station {
         };
         let delta = event.delta.pixel_delta(px(18.0));
         let (x, y) = (f32::from(delta.x), f32::from(delta.y));
+        // From the whole world to one house is a long way.
+        let slow = if self.sets_place() { 110.0 } else { 200.0 };
         if event.source != ScrollSource::Touch {
-            return self.globe().zoom(area, at, (y / 200.0).exp());
+            return self.globe().zoom(area, at, (y / slow).exp());
         }
         if event.touch_phase == TouchPhase::Started {
             self.pinched = false;
@@ -183,7 +191,7 @@ impl Station {
     }
 
     /// The place on the map that was clicked, or nothing if the map was only moved.
-    pub fn clicked_place(&mut self, event: &ClickEvent) -> Option<(f32, f32)> {
+    pub fn clicked_place(&mut self, event: &ClickEvent) -> Option<(f64, f64)> {
         if matches!(event, ClickEvent::Mouse(e) if far(e.down.position - e.up.position)) {
             return None;
         }
@@ -191,18 +199,36 @@ impl Station {
         // The map stays where it is, although its middle may be the place that changes now.
         self.globe().pan(area, (0.0, 0.0));
         let ((x, y), scale) = self.globe().view(area);
-        Some(((x + at.0 / scale).rem_euclid(360.0), y + at.1 / scale))
+        Some((
+            (x + f64::from(at.0 / scale)).rem_euclid(360.0),
+            y + f64::from(at.1 / scale),
+        ))
     }
 
-    /// Makes the map so many times as large around its middle.
-    pub fn zoom_globe(&mut self, factor: f32) {
-        if let Some((area, _)) = self.on_globe(Point::default()) {
-            self.globe().zoom(area, (0.0, 0.0), factor);
-        }
+    /// Makes the map larger or smaller around its middle, with sharp pictures of the streets.
+    pub fn zoom_globe(&mut self, larger: bool) {
+        let Some((area, scale)) = self.globe_scale() else {
+            return;
+        };
+        let zoom = streets::zoom_of(scale);
+        // Quickly past the part without streets.
+        let step = if streets::Streets::has(scale) { 1 } else { 2 };
+        let zoom = match larger {
+            true => zoom + step,
+            false => zoom.saturating_sub(step),
+        };
+        let new = streets::scale_of(zoom);
+        self.globe().zoom(area, (0.0, 0.0), new / scale);
+    }
+
+    /// Size of the map in pixels, and how many of them a degree has.
+    pub fn globe_scale(&mut self) -> Option<((f32, f32), f32)> {
+        let (area, _) = self.on_globe(Point::default())?;
+        Some((area, self.globe().view(area).1))
     }
 
     /// Moves the map to a place, with so many pixels for a degree.
-    pub fn show_on_globe(&mut self, place: (f32, f32), scale: f32) {
+    pub fn show_on_globe(&mut self, place: (f64, f64), scale: f32) {
         let globe = self.globe();
         (globe.center, globe.scale) = (Some(place), Some(scale));
     }
@@ -295,15 +321,15 @@ mod tests {
         assert!((globe.view(AREA).0.0 - 20.0).abs() < 0.1);
         globe.pan(AREA, (0.0, 10_000.0));
         let ((_, y), scale) = globe.view(AREA);
-        assert!((y - AREA.1 / scale / 2.0 - TOP).abs() < 0.01);
+        assert!((y as f32 - AREA.1 / scale / 2.0 - TOP).abs() < 0.01);
     }
 
     #[test]
     fn what_is_between_the_fingers_stays_there() {
         let mut globe = Globe::default();
-        let place = (190.0, 80.0);
+        let place = (190.0f32, 80.0f32);
         let ((x, y), scale) = globe.view(AREA);
-        let at = ((place.0 - x) * scale, (place.1 - y) * scale);
+        let at = ((place.0 - x as f32) * scale, (place.1 - y as f32) * scale);
         globe.zoom(AREA, at, 1.7);
         assert!(globe.away(AREA, at, place) < 0.1);
         assert!((globe.view(AREA).1 / scale - 1.7).abs() < 1e-3);
@@ -317,7 +343,7 @@ mod tests {
         };
         globe.pan(AREA, (0.0, -10_000.0));
         let ((_, y), scale) = globe.view(AREA);
-        assert!(((BOTTOM - y) * scale - (AREA.1 / 2.0 - 200.0)).abs() < 0.1);
+        assert!(((BOTTOM - y as f32) * scale - (AREA.1 / 2.0 - 200.0)).abs() < 0.1);
     }
 
     #[test]

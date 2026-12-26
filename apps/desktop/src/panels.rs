@@ -13,11 +13,8 @@ use crate::theme::*;
 use crate::windows::Module;
 
 /// Rows of buttons of which one is chosen, and what is on them. The first is chosen at the start.
-pub const CHOICES: [(&str, &[&str]); 3] = [
-    ("Card design", &["Waterfall", "Orbit", "Plain"]),
-    ("Picture mode", &crate::sstv::MODES),
-    ("Group", &GROUPS),
-];
+pub const CHOICES: [(&str, &[&str]); 2] =
+    [("Picture mode", &crate::sstv::MODES), ("Group", &GROUPS)];
 
 /// The kinds of memories; the first shows them all.
 pub const GROUPS: [&str; 5] = ["All", "Satellites", "Repeaters", "Broadcast", "Other"];

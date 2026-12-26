@@ -16,12 +16,13 @@ Apple has no iCloud Drive for Linux. If one of your devices runs Linux, choose a
 ## What is copied
 
 - **Sync logbook:** all contacts.
-- **Sync settings:** the memories, your callsign and place, themes and the look of the signals, choices for satellites and
+- **Sync settings:** the memories, your callsign, place and what else QSL cards say about you, themes and the look of the signals, choices for satellites and
   propagation, and the addresses of radios on the network. Another device offers those radios in its list, but does not
   connect them by itself.
 
 Not copied: what belongs to one computer (sound devices, folders, windows, sticks on USB), what is used while listening
-(filters, steps, gain), the microphone, recordings, pictures, and theme files of your own.
+(filters, steps, gain), the microphone, recordings, pictures, and files of your own themes and card designs. A device
+that does not have the chosen card design uses Letterpress.
 
 When you switch it on, what the other devices already share counts more than the settings of the new one. If two devices
 change the same contact or setting, the later change counts. So keep the clocks right.

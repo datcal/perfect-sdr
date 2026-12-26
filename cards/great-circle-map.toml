@@ -1,0 +1,245 @@
+# SPDX-License-Identifier: MPL-2.0
+# The world as an antenna sees it: every direction and distance from the own station is right. The format is described in cards/README.md.
+
+format = 1
+name = "Great circle map"
+background = "#f6f3ea"
+
+[[part]]
+kind = "map"
+at = [14, 16]
+size = [852, 852]
+colors = ["#c8371f", "#b9c3a6", "#dde5e1", "#22302e"]
+
+[[part]]
+kind = "text"
+text = "To radio"
+at = [1340, 84]
+size = 30
+font = "Old Standard TT"
+italic = true
+color = "#22302e"
+align = "right"
+
+[[part]]
+kind = "text"
+text = "{their_callsign}"
+at = [1340, 142]
+size = 62
+font = "Old Standard TT"
+weight = 700
+color = "#c8371f"
+align = "right"
+fit = 430
+
+[[part]]
+kind = "text"
+text = "{my_callsign}"
+at = [905, 330]
+size = 190
+font = "Old Standard TT"
+weight = 700
+color = "#22302e"
+fit = 435
+
+[[part]]
+kind = "text"
+text = "{my_place}, {my_locator}"
+at = [905, 384]
+size = 33
+font = "Old Standard TT"
+italic = true
+color = "#22302e"
+fit = 435
+
+[[part]]
+kind = "box"
+at = [905, 413]
+size = [435, 3]
+color = "#22302e"
+
+[[part]]
+kind = "text"
+text = "Date"
+at = [905, 468]
+size = 31
+font = "Old Standard TT"
+italic = true
+color = "#22302e"
+
+[[part]]
+kind = "text"
+text = "{date}"
+at = [1340, 468]
+size = 36
+font = "Old Standard TT"
+weight = 700
+color = "#22302e"
+align = "right"
+fit = 270
+
+[[part]]
+kind = "box"
+at = [905, 482]
+size = [435, 1.3]
+color = "#a9b0a4"
+
+[[part]]
+kind = "text"
+text = "UTC"
+at = [905, 523]
+size = 31
+font = "Old Standard TT"
+italic = true
+color = "#22302e"
+
+[[part]]
+kind = "text"
+text = "{utc}"
+at = [1340, 523]
+size = 36
+font = "Old Standard TT"
+weight = 700
+color = "#22302e"
+align = "right"
+fit = 270
+
+[[part]]
+kind = "box"
+at = [905, 537]
+size = [435, 1.3]
+color = "#a9b0a4"
+
+[[part]]
+kind = "text"
+text = "Band"
+at = [905, 578]
+size = 31
+font = "Old Standard TT"
+italic = true
+color = "#22302e"
+
+[[part]]
+kind = "text"
+text = "{band}"
+at = [1340, 578]
+size = 36
+font = "Old Standard TT"
+weight = 700
+color = "#22302e"
+align = "right"
+fit = 270
+
+[[part]]
+kind = "box"
+at = [905, 592]
+size = [435, 1.3]
+color = "#a9b0a4"
+
+[[part]]
+kind = "text"
+text = "Mode"
+at = [905, 633]
+size = 31
+font = "Old Standard TT"
+italic = true
+color = "#22302e"
+
+[[part]]
+kind = "text"
+text = "{mode}"
+at = [1340, 633]
+size = 36
+font = "Old Standard TT"
+weight = 700
+color = "#22302e"
+align = "right"
+fit = 270
+
+[[part]]
+kind = "box"
+at = [905, 647]
+size = [435, 1.3]
+color = "#a9b0a4"
+
+[[part]]
+kind = "text"
+text = "Report"
+at = [905, 688]
+size = 31
+font = "Old Standard TT"
+italic = true
+color = "#22302e"
+
+[[part]]
+kind = "text"
+text = "{report}"
+at = [1340, 688]
+size = 36
+font = "Old Standard TT"
+weight = 700
+color = "#22302e"
+align = "right"
+fit = 270
+
+[[part]]
+kind = "box"
+at = [905, 702]
+size = [435, 1.3]
+color = "#a9b0a4"
+
+[[part]]
+kind = "text"
+text = "Distance"
+at = [905, 743]
+size = 31
+font = "Old Standard TT"
+italic = true
+color = "#22302e"
+needs = "distance"
+
+[[part]]
+kind = "text"
+text = "{distance}"
+at = [1340, 743]
+size = 36
+font = "Old Standard TT"
+weight = 700
+color = "#22302e"
+align = "right"
+fit = 270
+
+[[part]]
+kind = "box"
+at = [905, 757]
+size = [435, 1.3]
+color = "#a9b0a4"
+needs = "distance"
+
+[[part]]
+kind = "text"
+text = "Bearing"
+at = [905, 798]
+size = 31
+font = "Old Standard TT"
+italic = true
+color = "#22302e"
+needs = "distance"
+
+[[part]]
+kind = "text"
+text = "{bearing}"
+at = [1340, 798]
+size = 36
+font = "Old Standard TT"
+weight = 700
+color = "#22302e"
+align = "right"
+fit = 270
+
+[[part]]
+kind = "box"
+at = [905, 812]
+size = [435, 1.3]
+color = "#a9b0a4"
+needs = "distance"

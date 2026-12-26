@@ -667,8 +667,8 @@ pub fn prepare_folder() -> Result<PathBuf, String> {
     Ok(folder)
 }
 
-/// Names of options live as long as the app. There are only a few themes, so each name is kept once.
-fn keep(name: &str) -> &'static str {
+/// Names of options live as long as the app. There are only a few themes and card designs, so each name is kept once.
+pub fn keep(name: &str) -> &'static str {
     thread_local! {
         static NAMES: RefCell<BTreeSet<&'static str>> = const { RefCell::new(BTreeSet::new()) };
     }

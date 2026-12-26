@@ -26,8 +26,8 @@ pub struct Found {
     pub name: String,
     /// Town and country.
     pub about: String,
-    /// On the map: degrees from 180° west and from the north pole.
-    pub place: (f32, f32),
+    /// On the map of the atlas.
+    pub place: (f64, f64),
 }
 
 #[derive(Default)]
@@ -94,7 +94,7 @@ fn places(text: &str) -> Option<Vec<Found>> {
         let found = Found {
             name,
             about: words.join(", "),
-            place: crate::orbit::spot(north, east),
+            place: crate::atlas::spot(north, east),
         };
         // The parts of a long street are places of their own.
         let same = |f: &Found| f.name == found.name && f.about == found.about;
@@ -163,7 +163,7 @@ impl Station {
             return;
         };
         self.set_place(found.place);
-        self.show_on_globe(found.place, 260.0);
+        self.show_on_globe(found.place, crate::streets::scale_of(17));
         self.texts.insert(FIND, String::new());
         self.finder = Finder {
             chosen: Some(found),
@@ -193,8 +193,7 @@ mod tests {
         assert_eq!(found.len(), 2);
         assert_eq!(found[0].name, "Zeil 1");
         assert_eq!(found[0].about, "60313 Frankfurt, Hessen, Germany");
-        assert!((found[0].place.0 - 188.6821).abs() < 1e-3);
-        assert!((found[0].place.1 - 39.8891).abs() < 1e-3);
+        assert_eq!(found[0].place, crate::atlas::spot(50.1109, 8.6821));
         assert_eq!((&*found[1].name, &*found[1].about), ("Berlin", "Germany"));
         assert!(places("<html>").is_none());
         assert_eq!(places(r#"{"features":[]}"#), Some(Vec::new()));
