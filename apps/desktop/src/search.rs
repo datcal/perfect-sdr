@@ -602,6 +602,7 @@ impl Station {
     pub fn open_search(&mut self, cx: &mut Context<Self>) {
         (self.dialog, self.question, self.popup) = (None, None, None);
         (self.menu, self.hint, self.editing) = (None, None, None);
+        self.end_change();
         self.tablet.close();
         self.entry.clear();
         self.search.functions = self.functions(cx);

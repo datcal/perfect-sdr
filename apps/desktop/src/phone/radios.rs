@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: MPL-2.0
 
-//! To connect a radio on a phone: type its address, or touch one that was used before.
+//! To connect a radio on a phone: type its address, or touch one that was used before. Also changes such an address.
 
-use gpui::{Context, Div, div, prelude::*, px, rgb};
-use perfect_sdr_engine::Connection;
-use perfect_sdr_engine::usb;
+use std::net::Ipv6Addr;
+
+use gpui::{Context, Div, Stateful, div, prelude::*, px, rgb};
+use perfect_sdr_engine::{Connection, full_address, usb};
 
 use super::kit::*;
 use super::log::day_words;
@@ -24,8 +25,17 @@ fn whole_address(address: &str, port: &str) -> String {
     let (address, port) = (address.trim(), port.trim());
     match port {
         "" | USUAL_PORT => address.to_string(),
+        _ if address.parse::<Ipv6Addr>().is_ok() => format!("[{address}]:{port}"),
         _ if address.contains(':') => address.to_string(),
         _ => format!("{address}:{port}"),
+    }
+}
+
+/// With the port, so that nobody has to know the usual one.
+pub fn shown_address(address: &str) -> String {
+    match config::host_and_port(address) {
+        Some(_) => full_address(address),
+        None => address.to_string(),
     }
 }
 
@@ -36,11 +46,104 @@ impl Station {
 
     /// Connects what was typed. An attempt before that did not work is given up.
     pub fn connect_typed(&mut self) {
+        if self.changes_radio() {
+            return self.save_changed();
+        }
         let address = self.typed_radio();
         if address.is_empty() {
             return self.edit(NEW);
         }
         self.connect_again(&address);
+    }
+
+    // Changing an address
+
+    /// Whether the fields are there to change a radio and not to add one.
+    pub fn changes_radio(&self) -> bool {
+        let open = match self.tablet.on {
+            true => self.tablet.edits_radio(),
+            false => self.dialog == Some(Dialog::Radios),
+        };
+        open && self.phone.changing.is_some()
+    }
+
+    /// Opens the fields with the address of a radio on the network.
+    pub fn begin_change(&mut self, address: &str) {
+        let Some((host, port)) = config::host_and_port(address) else {
+            return self.say("Only a radio on the network has an address to change");
+        };
+        // It is kept, also if it does not answer.
+        self.phone.connecting = None;
+        self.phone.instead_of_samples = None;
+        self.phone.changing = Some(address.to_string());
+        self.texts.insert(NEW, host);
+        self.texts.insert(PORT, port);
+        match self.tablet.on {
+            true => self.tablet.edit_radio(),
+            false => self.dialog = Some(Dialog::Radios),
+        }
+        self.edit(NEW);
+    }
+
+    pub fn end_change(&mut self) {
+        if self.phone.changing.take().is_some() {
+            self.texts.insert(NEW, String::new());
+            self.texts.insert(PORT, String::new());
+        }
+        self.editing = None;
+        self.tablet.stop_editing_radio();
+    }
+
+    fn save_changed(&mut self) {
+        let Some(old) = self.phone.changing.clone() else {
+            return;
+        };
+        match self.change_address(&old, &self.typed_radio()) {
+            Ok(()) => self.end_change(),
+            Err(problem) => self.say(problem),
+        }
+    }
+
+    /// Gives a radio on the network another address. It keeps its settings and its receivers, and is connected again if
+    /// it was in use.
+    pub fn change_address(&mut self, old: &str, new: &str) -> Result<(), &'static str> {
+        let new = new.trim();
+        if config::host_and_port(old).is_none() {
+            return Err("Only a radio on the network has an address to change");
+        }
+        if config::host_and_port(new).is_none() {
+            return Err("This is no address. Write it like 192.168.1.20 and the port like 1234");
+        }
+        let place =
+            |s: &Self, a: &str| (0..ADDRESSES.len()).find(|d| config::is_same(s.address(*d), a));
+        let used = |s: &Self, a: &str| s.config.used.iter().position(|u| config::is_same(&u.0, a));
+        let (device, before) = (place(self, old), used(self, old));
+        if device.is_none() && before.is_none() {
+            return Err("There is no radio with this address");
+        }
+        if config::is_same(old, new) {
+            return Ok(());
+        }
+        if place(self, new).is_some() || used(self, new).is_some() {
+            return Err("Another radio in the list has this address already");
+        }
+        if let Some(before) = before {
+            self.config.used[before].0 = new.to_string();
+        }
+        if let Some(device) = device {
+            self.texts.insert(ADDRESSES[device], new.to_string());
+            self.config.radios[device].address = new.to_string();
+            // One that did not answer is tried again too, but not one that was stopped by hand.
+            let wanted = self
+                .radio(device)
+                .is_some_and(|r| r.running || r.problem().is_some());
+            if wanted {
+                self.set_running(device, false);
+                self.set_running(device, true);
+            }
+        }
+        self.save();
+        Ok(())
     }
 
     pub fn connect_again(&mut self, address: &str) {
@@ -118,6 +221,9 @@ impl Station {
 
     /// The page that is opened where a larger screen has the window with the radios.
     pub fn radio_page(&self, cx: &mut Context<Self>) -> Div {
+        if self.changes_radio() {
+            return self.change_page(cx);
+        }
         let mut content = Vec::new();
         let connected: Vec<_> = self
             .radios
@@ -136,7 +242,7 @@ impl Station {
                         .range()
                         .map(|(low, high)| format!("{} to {} MHz", low / 1e6, high / 1e6));
                     let parts = [
-                        Some(self.address(device).to_string()),
+                        Some(shown_address(self.address(device))),
                         range,
                         Some(radio.info()),
                     ];
@@ -153,6 +259,11 @@ impl Station {
                     .cursor_default()
                     .child(square(radio.color(), 12.0).rounded(px(6.0)))
                     .child(two_lines(radio.name(), state))
+                    .children(self.change_button(
+                        ("change radio", device),
+                        self.address(device),
+                        cx,
+                    ))
                     .child(
                         chip(("disconnect", device), "Disconnect", false)
                             .on_click(Self::act(cx, move |s| s.disconnect(device))),
@@ -208,6 +319,47 @@ impl Station {
             .flex_1()
             .min_h_0()
             .child(self.with_foot(list, [button], cx))
+    }
+
+    /// The same fields for a radio that is there already.
+    fn change_page(&self, cx: &mut Context<Self>) -> Div {
+        let content = vec![
+            caption("Change the address").into_any_element(),
+            self.address_box(false, cx).into_any_element(),
+            self.typing_line("Port", PORT, USUAL_PORT, cx)
+                .into_any_element(),
+            remark("The radio keeps its settings. If it is in use, it is connected again.")
+                .into_any_element(),
+        ];
+        let list = self.rolls("change page", div(), content, cx);
+        let cancel =
+            large_button("cancel", "Cancel", false).on_click(Self::act(cx, Self::end_change));
+        let save = large_button("save", "Save", true).on_click(Self::act(cx, Self::save_changed));
+        column()
+            .flex_1()
+            .min_h_0()
+            .child(self.with_foot(list, [cancel, save], cx))
+    }
+
+    /// Only radios on the network have an address to change.
+    fn change_button(
+        &self,
+        id: (&'static str, usize),
+        address: &str,
+        cx: &mut Context<Self>,
+    ) -> Option<Stateful<Div>> {
+        config::host_and_port(address)?;
+        let address = address.to_string();
+        Some(
+            row()
+                .id(id)
+                .flex_none()
+                .justify_center()
+                .size(px(HIGH))
+                .cursor_pointer()
+                .child(icon("edit", 19.0, hue().text_dim))
+                .on_click(Self::act(cx, move |s| s.begin_change(&address))),
+        )
     }
 
     fn address_box(&self, wrong: bool, cx: &mut Context<Self>) -> impl IntoElement {
@@ -289,11 +441,12 @@ impl Station {
             let gone = address.clone();
             let name = match usb::is_address(&address) {
                 true => "RTL-SDR stick".to_string(),
-                false => address.clone(),
+                false => shown_address(&address),
             };
             entry(("used", i))
                 .cursor_default()
                 .child(two_lines(name, about))
+                .children(self.change_button(("change", i), &address, cx))
                 .child(
                     row()
                         .id(("forget", i))
@@ -343,5 +496,6 @@ mod tests {
         assert_eq!(whole_address("192.0.2.4", "1234"), "192.0.2.4");
         assert_eq!(whole_address("192.0.2.4", " 7373 "), "192.0.2.4:7373");
         assert_eq!(whole_address("192.0.2.4:99", "7373"), "192.0.2.4:99");
+        assert_eq!(whole_address("fd00::1", "7373"), "[fd00::1]:7373");
     }
 }

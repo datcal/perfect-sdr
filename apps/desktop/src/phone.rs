@@ -33,7 +33,7 @@ mod tape;
 pub mod tools;
 
 use globe::Globe;
-pub use radios::{NEW, PORT};
+pub use radios::{NEW, PORT, shown_address};
 
 /// The shorter side of a phone is shorter than this, that of an iPad or a window on a computer is not.
 const WIDEST: f32 = 500.0;
@@ -61,6 +61,8 @@ pub struct Phone {
     picker: Option<&'static str>,
     /// The radio that was asked for last, until it answers.
     connecting: Option<usize>,
+    /// The address of the radio whose address is being changed.
+    changing: Option<String>,
     /// How the sample signals stood that made room for it. They come back if it does not answer.
     instead_of_samples: Option<Layout>,
     /// The contact that has a page now. Its place in the list may change.

@@ -113,7 +113,7 @@ const TOOLS: &[Tool] = &[
     tool(
         "radio",
         false,
-        "Connects, disconnects, starts or stops a radio, or changes its RF gain, the correction of its frequency or the part of \
+        "Connects, disconnects, starts or stops a radio, gives one on the network another address, or changes its RF gain, the correction of its frequency or the part of \
          the band it shows.",
         &[
             (
@@ -122,7 +122,17 @@ const TOOLS: &[Tool] = &[
                 "Its id from state, 'usb' for the first stick, usb:SERIAL, or host:port of an rtl_tcp server. \
                  Default: the radio of the selected receiver",
             ),
-            ("action", "string", "connect, disconnect, start or stop"),
+            (
+                "action",
+                "string",
+                "connect, disconnect, start, stop or change_address. The last one also works with a radio that is not \
+                 connected",
+            ),
+            (
+                "address",
+                "string",
+                "For change_address: the new address as host or host:port. The radio keeps its settings",
+            ),
             (
                 "gain",
                 "number",
@@ -1650,6 +1660,7 @@ impl Station {
     fn radio_command(&mut self, given: &Given) -> Result<(), String> {
         let wanted = given.text("radio")?;
         let action = given.text("action")?;
+        let address = given.text("address")?;
         if action.as_deref() == Some("connect") {
             let wanted = wanted.ok_or("connect needs a radio")?;
             let before = self.radios.len();
@@ -1679,6 +1690,13 @@ impl Station {
                 return Err("Four radios are connected already".into());
             }
             return Ok(());
+        }
+        if action.as_deref() == Some("change_address") {
+            let new = address.ok_or("change_address needs an address")?;
+            let wanted = wanted.ok_or("change_address needs a radio")?;
+            let known = wanted.parse::<usize>().ok().filter(|d| self.offered(*d));
+            let old = known.map_or(wanted, |d| self.address(d).to_string());
+            return Ok(self.change_address(&old, &new)?);
         }
         let device = self.connected(wanted)?;
         let correction = (
@@ -1712,7 +1730,11 @@ impl Station {
             }
             Some("start") => self.set_running(device, true),
             Some("stop") => self.set_running(device, false),
-            Some(_) => return Err("action must be connect, disconnect, start or stop".into()),
+            Some(_) => {
+                return Err(
+                    "action must be connect, disconnect, start, stop or change_address".into(),
+                );
+            }
         }
         let (gain, center, span) = (
             given.percent("gain")?,

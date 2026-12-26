@@ -7,8 +7,8 @@ use gpui::{Context, Div, div, prelude::*, px, rgb};
 use super::*;
 use crate::dialogs::{Item, items};
 use crate::phone::tools::SETTINGS;
-use crate::phone::{NEW, PORT};
-use crate::{themes, usb};
+use crate::phone::{NEW, PORT, shown_address};
+use crate::{config, themes, usb};
 
 /// Up to so many choices stand beside each other. More are in a list.
 const FEW: usize = 5;
@@ -225,9 +225,9 @@ impl Station {
             }
             let device = radio.device;
             let kind = match () {
-                () if radio.is_sample() => "Sample signals",
-                () if usb::is_address(self.address(device)) => "USB",
-                () => "Network",
+                () if radio.is_sample() => "Sample signals".to_string(),
+                () if usb::is_address(self.address(device)) => "USB".to_string(),
+                () => shown_address(self.address(device)),
             };
             let range = radio
                 .range()
@@ -243,6 +243,7 @@ impl Station {
                     .min_h(px(tight(58.0)))
                     .child(square(radio.color(), 13.0).rounded(px(tight(3.0))))
                     .child(two_lines(radio.name(), about))
+                    .children(self.change_radio(("change radio", device), self.address(device), cx))
                     .child(
                         chip(("disconnect", device), "Disconnect", false)
                             .h(px(tight(44.0)))
@@ -299,9 +300,10 @@ impl Station {
                 let gone = address.clone();
                 let name = match usb::is_address(&address) {
                     true => "RTL-SDR stick".to_string(),
-                    false => address.clone(),
+                    false => shown_address(&address),
                 };
                 offer(name, about)
+                    .children(self.change_radio(("change", i), &address, cx))
                     .child(
                         round(("forget", i), "trash", false)
                             .bg(gpui::transparent_black())
@@ -352,6 +354,55 @@ impl Station {
         rows
     }
 
+    /// Only radios on the network have an address to change.
+    fn change_radio(
+        &self,
+        id: (&'static str, usize),
+        address: &str,
+        cx: &mut Context<Self>,
+    ) -> Option<Stateful<Div>> {
+        config::host_and_port(address)?;
+        let address = address.to_string();
+        let button = chip(id, "Edit", false).h(px(tight(44.0)));
+        Some(button.on_click(Self::act(cx, move |s| s.begin_change(&address))))
+    }
+
+    /// The address and the port of a radio.
+    fn address_fields(&self, cx: &mut Context<Self>) -> Div {
+        row()
+            .items_stretch()
+            .gap(px(tight(10.0)))
+            .child(
+                self.named_field("Address", NEW, "Such as 192.168.1.20", cx)
+                    .flex_grow(3.0)
+                    .flex_basis(px(wide(10.0))),
+            )
+            .child(self.named_field("Port", PORT, "1234", cx).flex_1())
+    }
+
+    pub(super) fn edit_radio_sheet(&self, cx: &mut Context<Self>) -> Div {
+        let head = row()
+            .flex_none()
+            .gap(px(tight(8.0)))
+            .child(headline("Edit the radio").flex_1())
+            .child(
+                chip("cancel", "Cancel", false)
+                    .h(px(tight(44.0)))
+                    .on_click(Self::act(cx, Self::end_change)),
+            )
+            .child(
+                chip("save", "Save", true)
+                    .h(px(tight(44.0)))
+                    .on_click(Self::act(cx, Self::connect_typed)),
+            );
+        column()
+            .child(head)
+            .child(dim(
+                "The radio keeps its settings. If it is in use, it is connected again.",
+            ))
+            .child(self.address_fields(cx))
+    }
+
     pub(super) fn add_radio_sheet(&self, cx: &mut Context<Self>) -> Div {
         let attempt = self.attempt();
         let label = match attempt {
@@ -387,22 +438,13 @@ impl Station {
                 "{problem}{end} Check that rtl_tcp is running and the address is right."
             ))
         });
-        let fields = row()
-            .items_stretch()
-            .gap(px(tight(10.0)))
-            .child(
-                self.named_field("Address", NEW, "Such as 192.168.1.20", cx)
-                    .flex_grow(3.0)
-                    .flex_basis(px(wide(10.0))),
-            )
-            .child(self.named_field("Port", PORT, "1234", cx).flex_1());
         let offers = self.radio_offers(cx);
         column()
             .child(head)
             .child(dim(
                 "A network radio is a computer that runs rtl_tcp and is on the same network as this device.",
             ))
-            .child(fields)
+            .child(self.address_fields(cx))
             .children(problem)
             .when(!offers.is_empty(), |d| {
                 d.child(above("Used before")).child(column().children(offers))

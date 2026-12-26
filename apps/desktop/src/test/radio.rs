@@ -235,3 +235,80 @@ fn listens_to_the_past(cx: &mut TestAppContext) {
         s["radios"][0]["heard_seconds_ago"].is_null()
     });
 }
+
+/// A mistyped address is corrected in the list, and the radio keeps everything else.
+#[gpui::test]
+fn the_address_of_a_radio_can_be_changed(cx: &mut TestAppContext) {
+    let mut app = connected(cx);
+    let right = app.look(|s| s.address(s.current().unwrap().device).to_string());
+    let port = right.rsplit(':').next().unwrap().to_string();
+    let change =
+        |old: &str, new: &str| json!({"action": "change_address", "radio": old, "address": new});
+
+    // In use: it goes to the other address at once.
+    app.call("radio", change(&right, "127.0.0.1:1"));
+    app.until("it stays at the old address", |s| {
+        !s["radios"][0]["status"].as_str().unwrap().contains("MS/s")
+    });
+    assert_eq!(app.look(|s| s.receivers.len()), 1);
+    app.look(|s| s.dialog = Some(crate::station::Dialog::Radios));
+    app.wait(0.1);
+
+    // By hand, only the port is wrong.
+    app.look(|s| s.begin_change("127.0.0.1:1"));
+    app.wait(0.1);
+    app.look(|s| {
+        assert!(s.changes_radio());
+        assert_eq!(s.text(crate::phone::NEW), "127.0.0.1");
+        assert_eq!(s.text(crate::phone::PORT), "1");
+        s.edit(crate::phone::PORT);
+    });
+    app.call("input", json!({"action": "key", "text": "backspace"}));
+    app.call("input", json!({"action": "type", "text": port}));
+    app.call("input", json!({"action": "key", "text": "enter"}));
+    app.look(|s| {
+        assert!(!s.changes_radio());
+        assert_eq!(s.text(crate::phone::NEW), "");
+        assert_eq!(s.address(s.current().unwrap().device), right);
+    });
+    let state = app.until("the station does not come back", |s| {
+        receiver(s)["above_noise_db"]
+            .as_f64()
+            .is_some_and(|db| db > 15.0)
+    });
+    assert_eq!(receiver(&state)["frequency_hz"], STATION);
+    let kept = crate::config::load();
+    assert!(kept.radios.iter().any(|r| r.address == right));
+    assert!(kept.radios.iter().all(|r| r.address != "127.0.0.1:1"));
+
+    // Not connected, and what is no address or belongs to another radio.
+    app.call("radio", json!({"action": "disconnect"}));
+    app.call("radio", change(&right, "radio.local"));
+    app.look(|s| s.offer_radio("other.local"));
+    for wrong in ["other.local:1234", "", "a b", "host:99999", "usb:1"] {
+        assert!(
+            app.try_call("radio", change("radio.local", wrong)).is_err(),
+            "{wrong}"
+        );
+    }
+    assert!(
+        app.try_call("radio", change("nowhere.local", "a.local"))
+            .is_err()
+    );
+    app.call("radio", change("radio.local:1234", "radio.local:1235"));
+    app.look(|s| {
+        assert!(
+            s.addresses_before()
+                .iter()
+                .any(|a| a.0 == "radio.local:1235")
+        );
+        // Leaving it changes nothing.
+        s.begin_change("radio.local:1235");
+        s.end_change();
+        assert!(
+            s.addresses_before()
+                .iter()
+                .any(|a| a.0 == "radio.local:1235")
+        );
+    });
+}

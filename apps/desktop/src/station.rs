@@ -1931,6 +1931,7 @@ impl Station {
         // It was opened from there.
         self.dialog = (self.dialog == Some(Dialog::Reports)).then_some(Dialog::Settings);
         self.question = None;
+        self.end_change();
     }
 
     pub fn save(&mut self) {
@@ -3239,6 +3240,9 @@ impl Station {
         }
         if key.key == "escape" {
             self.entry.clear();
+            if self.changes_radio() {
+                return self.end_change();
+            }
             if self.hint.take().is_none()
                 && self.menu.take().is_none()
                 && self.popup.take().is_none()

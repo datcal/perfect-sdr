@@ -338,6 +338,16 @@ impl Config {
     }
 }
 
+/// Host and port of a radio on the network, with the usual port if none is named. `None` if this is no such address.
+pub fn host_and_port(address: &str) -> Option<(String, String)> {
+    let full = full_address(address);
+    let (host, port) = full.rsplit_once(':')?;
+    let host = host.trim_start_matches('[').trim_end_matches(']');
+    let fits =
+        !host.is_empty() && !host.contains(char::is_whitespace) && !crate::usb::is_address(&full);
+    (fits && port.parse::<u16>().is_ok()).then(|| (host.into(), port.into()))
+}
+
 /// Whether two addresses mean the same radio, also if only one of them names the usual port.
 pub fn is_same(a: &str, b: &str) -> bool {
     a == b || full_address(a) == full_address(b)

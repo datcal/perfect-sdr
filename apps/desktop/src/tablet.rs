@@ -124,6 +124,8 @@ pub enum Sheet {
     WebPages,
     Plan,
     AddRadio,
+    /// The address of a radio that is there already.
+    EditRadio,
     /// What can be done with this radio.
     Pane(usize),
     /// Layouts and windows of the parts.
@@ -183,6 +185,21 @@ impl Tablet {
     /// Whether the sheet to connect a radio is open.
     pub fn adds_radio(&self) -> bool {
         self.sheet == Some(Sheet::AddRadio)
+    }
+
+    /// Whether the sheet to change the address of a radio is open.
+    pub fn edits_radio(&self) -> bool {
+        self.sheet == Some(Sheet::EditRadio)
+    }
+
+    pub fn edit_radio(&mut self) {
+        self.sheet = Some(Sheet::EditRadio);
+    }
+
+    pub fn stop_editing_radio(&mut self) {
+        if self.edits_radio() {
+            self.sheet = None;
+        }
     }
 }
 
@@ -1019,6 +1036,7 @@ impl Station {
             Sheet::WebPages => (Stands::BelowRight("web pages"), 320.0, self.pages_sheet(cx)),
             Sheet::Plan => (Stands::Middle, 560.0, self.plan_sheet(cx)),
             Sheet::AddRadio => (Stands::Middle, 520.0, self.add_radio_sheet(cx)),
+            Sheet::EditRadio => (Stands::Middle, 520.0, self.edit_radio_sheet(cx)),
             Sheet::Pane(device) => {
                 let content = self.pane_sheet(device, cx)?;
                 (Stands::BelowRight(desk::PANES[device]), 300.0, content)
@@ -1140,6 +1158,7 @@ impl Station {
             if s.tablet.adds_radio() {
                 s.give_up();
             }
+            s.end_change();
             s.tablet.sheet = None;
             s.editing = None;
             s.entry.clear();
