@@ -53,7 +53,8 @@ use crate::sound::{self, Output};
 use crate::stay::Stay;
 use crate::streets::Streets;
 use crate::sync::{self, Sync};
-use crate::tablet::{Tablet, fits_ipad, quick_log};
+use crate::tablet::{Tablet, beside, fits_ipad, quick_log};
+use crate::theme::desk;
 use crate::themes::{self, Signal, theme};
 use crate::transceiver::{self, Transceiver};
 use crate::transmit;
@@ -641,8 +642,10 @@ pub const FORM: [&str; 11] = [
 ];
 
 /// Switches that are on at the start.
-pub const ON: [&str; 28] = [
+pub const ON: [&str; 30] = [
     "Controls",
+    beside::LOG,
+    beside::SEND,
     "Receivers",
     "Band plan",
     "Level scale",
@@ -996,6 +999,8 @@ impl Station {
                 (sound::MICROPHONE, String::new()),
                 (sound::MICROPHONE_NAME, String::new()),
                 (transmit::TEXT, String::new()),
+                (transmit::SHIFT, String::new()),
+                (transmit::SEND_MHZ, String::new()),
                 (correct::KNOWN, String::new()),
                 (qo100::LNB, qo100::USUAL_LNB.into()),
                 ("Folder", "Perfect SDR".into()),
@@ -1073,6 +1078,7 @@ impl Station {
                 (rewind::LEAD, "5 s"),
                 (transmit::LONGEST, "3 min"),
                 (transmit::SPEED, "20 wpm"),
+                (transmit::WAY, transmit::SAME),
                 (sync::PLACE, sync::HERE),
                 (transceiver::WAY, transceiver::HAMLIB),
                 (transceiver::FOLLOW, "Off"),
@@ -1911,6 +1917,9 @@ impl Station {
 
     pub fn show(&mut self, screen: Screen) {
         self.close_card_editor();
+        // A computer has the transmitter beside the waterfall.
+        let sends = desk() && screen == Screen::Transmit;
+        let screen = if sends { Screen::Receive } else { screen };
         self.screen = screen;
         if screen == Screen::Cards {
             self.fill_card_fields();
@@ -1921,6 +1930,9 @@ impl Station {
         self.hint = None;
         self.editing = None;
         self.entry.clear();
+        if sends {
+            self.open_beside(beside::SEND);
+        }
     }
 
     pub fn tab(&self) -> &'static str {
@@ -2423,7 +2435,12 @@ impl Station {
         if let Some(satellite) = self.heard_through() {
             self.quick_through(satellite);
         }
-        self.show_with_receiver(Screen::Logbook);
+        if desk() && self.screen == Screen::Receive {
+            self.show(Screen::Receive);
+            self.open_beside(beside::LOG);
+        } else {
+            self.show_with_receiver(Screen::Logbook);
+        }
         if self.tablet.on {
             self.edit(quick_log::LINE);
         } else {
@@ -3231,6 +3248,14 @@ impl Station {
         }
         if event.keystroke.key == "k" && event.keystroke.modifiers.secondary(cx) {
             return self.open_search(cx);
+        }
+        // Both also while a callsign is typed.
+        let pressed = event.keystroke.key.as_str();
+        if pressed == "escape" && self.is_speaking() {
+            return self.toggle_speaking();
+        }
+        if pressed == "enter" && event.keystroke.modifiers.secondary(cx) && self.can_send_here() {
+            return self.send_or_stop();
         }
         if let Some(field) = self.editing {
             return self.edit_key(field, event, cx);

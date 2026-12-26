@@ -907,7 +907,7 @@ impl Station {
                  station, type its frequency and press Calibrate. Sticks drift until they are warm, so wait a few minutes first."
             }
             _ => {
-                "For the tests on the Transmit screen, which become recordings. The app cannot send on the air."
+                "For the tests in the Transmit part of the Listen screen, which become recordings. The app cannot send on the air."
             }
         }
     }
@@ -1163,6 +1163,7 @@ impl Station {
             rewind::KEEP => rewind::KEEP_CHOICES,
             rewind::LEAD => rewind::LEAD_CHOICES,
             transmit::LONGEST => &["1 min", "3 min", "10 min"],
+            transmit::WAY => &[transmit::SAME, transmit::REPEATER, transmit::OTHER],
             transmit::SPEED => &["12 wpm", "16 wpm", "20 wpm", "25 wpm"],
             sync::PLACE => sync::PLACES,
             transceiver::WAY => transceiver::WAYS,

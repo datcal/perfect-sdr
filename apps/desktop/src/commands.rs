@@ -219,7 +219,8 @@ const TOOLS: &[Tool] = &[
             (
                 "screen",
                 "string",
-                "Receive, Scan, Satellites, Propagation, SSTV, Logbook or Transmit",
+                "Receive, Scan, Satellites, Propagation, SSTV, Logbook or Transmit. On a computer Transmit is a part of \
+                 Receive; the switches Controls, Log part and Transmit part open and close its parts",
             ),
             (
                 "window",

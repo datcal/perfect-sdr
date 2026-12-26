@@ -175,6 +175,8 @@ const MENUS: [(&str, &[Line]); 8] = [
             Line::Screen(Screen::Cards, "cmd-8"),
             Gap,
             Switch("Controls", "Controls"),
+            Switch("Log beside the waterfall", "Log part"),
+            Switch("Transmitter beside the waterfall", "Transmit part"),
             Switch("Receivers", "Receivers"),
             Do("Saved frequencies", "", Station::show_memories),
             Switch("Navigator", "Navigator"),

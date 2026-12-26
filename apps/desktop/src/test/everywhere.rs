@@ -19,7 +19,12 @@ fn draws_every_screen_and_page(cx: &mut TestAppContext) {
         );
         for screen in Screen::ALL {
             app.call("show", json!({"screen": screen.label()}));
-            assert_eq!(app.look(|s| s.screen), screen);
+            // On a computer it is a part of the Listen screen.
+            let shown = match device {
+                Device::Computer if screen == Screen::Transmit => Screen::Receive,
+                _ => screen,
+            };
+            assert_eq!(app.look(|s| s.screen), shown);
         }
         for page in PAGES {
             app.call("show", json!({"window": "settings", "page": page}));

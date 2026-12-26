@@ -613,7 +613,7 @@ impl Station {
             contrast: self.value(Slider::Contrast),
             peak_hold: self.config.peak_hold,
             transmitting: self.is_testing()
-                && self.place() == Screen::Transmit
+                && (self.place() == Screen::Transmit || desk() && self.place() == Screen::Receive)
                 && self.receiver().is_some_and(|r| r.device == device),
             marks: self.marks(device),
             aim: None,

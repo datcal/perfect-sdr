@@ -20,15 +20,14 @@ pub const PANES: [&str; 12] = [
 impl Station {
     pub(super) fn listen_desk(&mut self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let head = self.listen_desk_head(cx).into_any_element();
-        let here = |s: &Self, name, module| s.is_on(name) && !s.is_out(module);
-        let receiver = here(self, "Controls", Module::Controls).then(|| {
+        let receiver = self.has_receiver_part().then(|| {
             [
                 self.receiver_card(cx).into_any_element(),
                 self.border(Border::Part(Part::Controls), cx)
                     .into_any_element(),
             ]
         });
-        let table = here(self, "Receivers", Module::Receivers).then(|| {
+        let table = (self.is_on("Receivers") && !self.is_out(Module::Receivers)).then(|| {
             let table = self.table(cx);
             column()
                 .flex_none()
@@ -56,15 +55,17 @@ impl Station {
                     .min_h_0()
                     .child(self.panes(cx))
                     .children(table),
-            );
+            )
+            .children(self.beside(cx).into_iter().flatten());
         vec![head, body.into_any_element()]
     }
 
     fn listen_desk_head(&self, cx: &mut Context<Self>) -> Div {
         // They say less if there is little room for many.
-        let room = self.window.0 - 88.0 - self.receivers.len() as f32 * 130.0;
+        let room = self.window.0 - 88.0 - self.receivers.len() as f32 * 130.0 - 290.0;
         let narrow = room < 720.0;
         let small = room < 560.0;
+        let tiny = room < 400.0;
         let chips: Vec<_> = self
             .receivers
             .iter()
@@ -128,11 +129,10 @@ impl Station {
                 d.bg(rgb(hue().transmit)).text_color(rgb(0xffffff))
             })
             .child(div().flex_none().size(px(9.0)).rounded_full().bg(rgb(red)))
-            .child(if recording {
-                "Stop recording"
-            } else {
-                "Record"
-            });
+            .children((!tiny).then_some(match recording {
+                true => "Stop recording",
+                false => "Record",
+            }));
         let open = self.tablet.sheet;
         let sheet = |key: &'static str, name, sheet: Sheet, cx: &mut Context<Self>| {
             let on = open == Some(sheet)
@@ -141,8 +141,15 @@ impl Station {
             let button = pill(key, format!("{name} {DOWN}"), on);
             self.sheet_button(key, sheet, button, cx)
         };
-        let back = if small { "10 s" } else { "Go back 10 s" };
-        self.head(Some("Listen"), cx)
+        let back = match small {
+            true => "10 s",
+            false => "Go back 10 s",
+        };
+        let back = match tiny {
+            true => round("back", "back", false),
+            false => pictured("back", "back", back, false),
+        };
+        self.head((!tiny).then_some("Listen"), cx)
             .child(
                 row()
                     .id("receivers")
@@ -154,13 +161,11 @@ impl Station {
                     .child(add)
                     .children(self.info("Choose receiver", cx)),
             )
-            .child(
-                pictured("back", "back", back, false).on_click(Self::act(cx, |s| {
-                    if s.has_receiver() {
-                        s.jump_back()
-                    }
-                })),
-            )
+            .child(back.on_click(Self::act(cx, |s| {
+                if s.has_receiver() {
+                    s.jump_back()
+                }
+            })))
             // Only while something from before is heard.
             .when(!self.is_live(), |d| {
                 d.child(
@@ -173,6 +178,7 @@ impl Station {
             .child(sheet("saved", "Saved", Sheet::Saved, cx))
             .child(sheet("view", "View", Sheet::View, cx))
             .child(sheet("more", "More", Sheet::More, cx))
+            .child(self.part_buttons(!small, cx))
     }
 
     /// Everything about the selected receiver. Below frequency, level and volume each value has a line.
