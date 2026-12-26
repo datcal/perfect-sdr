@@ -10,7 +10,7 @@ plays FM, AM, SSB and Morse code (CW). It records the sound and the raw signal, 
 missed. It shows where satellites are and when they pass, and follows their Doppler shift. It decodes SSTV pictures, scans whole
 bands, shows the shortwave conditions, and keeps a logbook with QSL cards, memories and your settings.
 
-It runs on Linux, macOS and Windows, and on the iPad and the iPhone if you build it yourself. **It cannot send on the air**: the
+It runs on Linux, macOS, Windows and Android, and on the iPad and the iPhone if you build it yourself. **It cannot send on the air**: the
 Transmit part of the Listen screen makes the signal you would send and records it, so that you can hear how you sound.
 
 ## Screens
@@ -47,6 +47,16 @@ thumb.
 | Listen | Change a setting | Satellites | Logbook |
 |---|---|---|---|
 | <img src="docs/screens/iphone-listen.png" alt="Listen on the iPhone" width="200"> | <img src="docs/screens/iphone-setting.png" alt="The filter, opened from below" width="200"> | <img src="docs/screens/iphone-satellites.png" alt="Map with the ISS" width="200"> | <img src="docs/screens/iphone-logbook.png" alt="List of contacts" width="200"> |
+
+### Android
+
+On a phone the app looks as on the iPhone, on a tablet as on the iPad.
+
+![Listen on an Android tablet](docs/screens/android-tablet.png)
+
+| Listen | Satellites | Logbook |
+|---|---|---|
+| <img src="docs/screens/android-listen.png" alt="Listen on an Android phone" width="200"> | <img src="docs/screens/android-satellites.png" alt="Next passes of satellites on an Android phone" width="200"> | <img src="docs/screens/android-logbook.png" alt="List of contacts on an Android phone" width="200"> |
 
 ## Download
 
