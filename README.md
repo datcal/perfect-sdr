@@ -26,7 +26,7 @@ part can also have a window of its own.
 
 | Satellites | Logbook | SSTV |
 |---|---|---|
-| ![Satellites beside the map with the ISS, where to look and what to listen to](docs/screens/desktop-satellites.png) | ![List of contacts with a QSL card and a map](docs/screens/desktop-logbook.png) | ![A picture that is being received beside the waterfall](docs/screens/desktop-sstv.png) |
+| ![Satellites beside the map with SO-50, where to look and what to listen to](docs/screens/desktop-satellites.png) | ![List of contacts with a QSL card and a map](docs/screens/desktop-logbook.png) | ![A picture that is being received beside the waterfall](docs/screens/desktop-sstv.png) |
 
 ### iPad
 

@@ -9,6 +9,7 @@
 * **desktop:** find the grid locator by an address ([1cd9ba8](https://github.com/perfect-sdr/perfect-sdr/commit/1cd9ba8e12929174f224c342a5a4f0bdbb0f3919))
 * **desktop:** list every satellite and give each kind of signal a page ([4fee204](https://github.com/perfect-sdr/perfect-sdr/commit/4fee2047b90b357f31e319c3876bab950bc36841))
 * **desktop:** make the settings roomier and find the grid locator on a map ([895a9bb](https://github.com/perfect-sdr/perfect-sdr/commit/895a9bb2d4efaf2247b28abd6820d4946e12ce31))
+* **desktop:** put the menu on the left and open values in place ([5c6fc9f](https://github.com/perfect-sdr/perfect-sdr/commit/5c6fc9f943946d97cec7ed2eff105139d329fc16))
 * **desktop:** show the bands and services beside the waterfall ([e8eb5e6](https://github.com/perfect-sdr/perfect-sdr/commit/e8eb5e6e27e8e0f1b919ed0b3744c46c1885b1d8))
 * **desktop:** show the whole world and the pass on the satellite screen ([40d2bd4](https://github.com/perfect-sdr/perfect-sdr/commit/40d2bd4261e7e97f31f05b995e11b8866f79e1f3))
 * **desktop:** type contacts in one line while talking ([bca87ec](https://github.com/perfect-sdr/perfect-sdr/commit/bca87ecf5bd5736760310976ea7bb4c39427fef4))
