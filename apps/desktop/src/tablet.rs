@@ -12,6 +12,7 @@ mod desk;
 mod desk_screens;
 mod desk_settings;
 mod listen;
+mod log_places;
 mod logbook;
 pub mod quick_log;
 mod recordings;
@@ -128,6 +129,9 @@ pub enum Sheet {
     Windows,
     /// What the logbook shows.
     Filter,
+    /// Frequencies and modes for a contact.
+    LogPlaces,
+    LogModes,
     /// Working together with a transceiver on the cable.
     Transceiver,
 }
@@ -1017,6 +1021,8 @@ impl Station {
             }
             Sheet::Windows => (Stands::BelowRight("view"), 440.0, self.windows_sheet(cx)),
             Sheet::Filter => (Stands::Below("filter"), 330.0, self.filter_sheet(cx)),
+            Sheet::LogPlaces => (Stands::Below("log place"), 340.0, self.places_sheet(cx)),
+            Sheet::LogModes => (Stands::Below("log modes"), 200.0, self.modes_sheet(cx)),
         };
         Some(self.stand(stands, width, content, cx).into_any_element())
     }
@@ -1208,6 +1214,8 @@ mod tests {
             (Screen::Satellites, None, Sheet::Passes),
             (Screen::Satellites, None, Sheet::OnMap),
             (Screen::Logbook, None, Sheet::LogMore),
+            (Screen::Logbook, None, Sheet::LogPlaces),
+            (Screen::Logbook, None, Sheet::LogModes),
             (Screen::Scan, None, Sheet::ScanMode),
             (Screen::Propagation, None, Sheet::PropagationMap),
             (Screen::Propagation, None, Sheet::WebPages),

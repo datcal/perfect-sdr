@@ -761,6 +761,20 @@ fn contacts_are_typed_one_after_another(cx: &mut TestAppContext) {
             recent,
             [(7.11e6, "LSB".to_string()), (145.5e6, "FM".to_string())]
         );
+        // The large frequency: another one brings the usual mode, Escape brings the one before back.
+        app.look(|s| s.type_frequency());
+        app.call("input", json!({"action": "type", "text": "145,5"}));
+        let place = |app: &mut Running| {
+            app.look(|s| [quick_log::MHZ, quick_log::MODE].map(|t| s.text(t).to_string()))
+        };
+        assert_eq!(place(&mut app), ["145.500", "FM"]);
+        app.call("input", json!({"action": "key", "text": "escape"}));
+        assert_eq!(place(&mut app), ["7.110", "LSB"]);
+        app.look(|s| s.type_frequency());
+        app.call("input", json!({"action": "type", "text": "7120"}));
+        app.call("input", json!({"action": "key", "text": "enter"}));
+        assert_eq!(place(&mut app), ["7.120", "LSB"]);
+        assert_eq!(app.look(|s| s.editing), Some(quick_log::LINE));
         // What was typed goes along into the form with all fields.
         app.look(|s| s.edit(quick_log::LINE));
         app.call("input", json!({"action": "type", "text": "q7all 55 Jo"}));
@@ -774,7 +788,7 @@ fn contacts_are_typed_one_after_another(cx: &mut TestAppContext) {
         );
         assert_eq!(
             (&last["FREQ"], &last["SUBMODE"]),
-            (&json!("7.11"), &json!("LSB"))
+            (&json!("7.12"), &json!("LSB"))
         );
         app.wait(0.2);
     }

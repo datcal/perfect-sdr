@@ -963,6 +963,7 @@ impl Station {
                 ("Comment", String::new()),
                 ("Search", String::new()),
                 (quick_log::LINE, String::new()),
+                (quick_log::TYPED, String::new()),
                 (quick_log::MHZ, String::new()),
                 (quick_log::MODE, String::new()),
                 (catalog::FIND, String::new()),
