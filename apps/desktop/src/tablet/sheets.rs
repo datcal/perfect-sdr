@@ -269,7 +269,9 @@ impl Station {
             .children(save)
             .child(column().children(lines))
             .when(none, |d| d.child(dim("Nothing is saved here yet.")))
-            .when(desk(), |d| d.child(self.band_chips(cx)))
+            .when(desk() && !self.has_bands_beside(), |d| {
+                d.child(self.band_chips(cx))
+            })
     }
 
     fn editing_memory(&self) -> bool {

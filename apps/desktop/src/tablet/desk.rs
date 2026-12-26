@@ -301,7 +301,13 @@ impl Station {
             let content = (open == Some(name)).then(|| content.take()).flatten();
             self.value_line(name, help, value, content, cx)
         });
-        let card = card.child(top).children(lines);
+        let bands = div()
+            .flex_none()
+            .p(px(12.0))
+            .border_t_1()
+            .border_color(rgb(hue().line))
+            .child(self.band_chips(cx));
+        let card = card.child(top).children(lines).child(bands);
         self.scrolls("receiver", card, cx).into_any_element()
     }
 
@@ -649,26 +655,34 @@ impl Station {
             )
     }
 
-    /// Bands and services below what was saved.
+    /// Whether the receiver is beside the waterfall, with the bands below its values.
+    pub(super) fn has_bands_beside(&self) -> bool {
+        self.is_on("Controls") && !self.is_out(Module::Controls) && self.has_receiver_here()
+    }
+
+    /// Bands and services, one click away.
     pub(super) fn band_chips(&self, cx: &mut Context<Self>) -> Div {
         let tuned = self.receiver().map(|r| r.frequency);
-        let bands = |all: &[(&'static str, f64, Mode)], cx: &mut Context<Self>| {
-            wrap(all.iter().map(|&(name, mhz, mode)| {
+        let bands = |count, all: &[(&'static str, f64, Mode)], cx: &mut Context<Self>| {
+            let chips = all.iter().map(|&(name, mhz, mode)| {
                 let hz = (mhz * 1e6).round();
                 let here = tuned.is_some_and(|t| (t - hz).abs() < 500.0);
-                chip(name, name, here).on_click(Self::act(cx, move |s| {
-                    if s.has_radio() {
-                        s.jump_with(hz, mode)
-                    }
-                }))
-            }))
+                let chip = chip(name, name, here).h(px(27.0)).px(px(2.0));
+                chip.text_size(px(small()))
+                    .on_click(Self::act(cx, move |s| {
+                        if s.has_radio() {
+                            s.jump_with(hz, mode)
+                        }
+                    }))
+            });
+            columns(count, chips.collect::<Vec<_>>()).gap(px(5.0))
         };
         column()
-            .gap(px(8.0))
+            .gap(px(6.0))
             .child(above("Amateur bands"))
-            .child(bands(&AMATEUR, cx))
+            .child(bands(3, &AMATEUR, cx))
             .child(above("Services"))
-            .child(bands(&SERVICES, cx))
+            .child(bands(4, &SERVICES, cx))
     }
 
     /// Ready-made and own layouts, and which parts have a window of their own.
