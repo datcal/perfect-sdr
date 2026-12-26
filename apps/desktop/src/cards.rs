@@ -3,6 +3,8 @@
 //! The QSL cards on the screen, and what the card editor does with a design. How a card is drawn is in `card.rs`, how the
 //! editor looks in `tablet/card_editor.rs`.
 
+mod share;
+
 use std::cell::{Cell, RefCell};
 use std::path::Path;
 use std::rc::Rc;
@@ -108,6 +110,8 @@ pub struct Cards {
     step: Option<(&'static str, Option<usize>)>,
     /// The design has to be written to its file.
     unsaved: bool,
+    /// The designs here and on the other devices may differ.
+    pub changed: bool,
     slots: RefCell<Vec<Slot>>,
     count: Cell<u64>,
 }
@@ -330,6 +334,7 @@ impl Station {
 
     pub fn open_card_editor(&mut self) {
         self.cards.open = true;
+        self.cards.changed = true;
         self.cards.selected = None;
         self.cards.paint = 0;
         self.tablet.close();
@@ -372,6 +377,7 @@ impl Station {
         if !std::mem::take(&mut self.cards.unsaved) {
             return;
         }
+        self.cards.changed = true;
         if let Err(e) = self.write_design(Design::clone(&self.card_design())) {
             self.complain("files", e);
         }
@@ -401,6 +407,7 @@ impl Station {
         design.save(&card::folder().ok_or("There is no home folder")?)?;
         let name = design.name.clone();
         card::put(&name, Arc::new(design));
+        self.cards.changed = true;
         self.choose_card(&name);
         Ok(())
     }
@@ -454,6 +461,10 @@ impl Station {
         design.save(&card::folder().ok_or("There is no home folder")?)?;
         self.cards.unsaved = false;
         card::put(&old, Arc::new(design));
+        if share::key(&old) != share::key(name) {
+            self.forget_design(&old);
+        }
+        self.cards.changed = true;
         self.rename_pictures(&old, name);
         self.options.insert(DESIGN, themes::keep(name));
         self.unsaved = true;
@@ -482,6 +493,7 @@ impl Station {
             std::fs::remove_file(path).map_err(|e| format!("Cannot delete {name}: {e}"))?;
         }
         card::remove(name);
+        self.forget_design(name);
         Ok(format!("{name} is deleted"))
     }
 

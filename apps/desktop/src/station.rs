@@ -1342,6 +1342,7 @@ impl Station {
         if self.ticks.is_multiple_of(80) {
             self.follow_records();
             self.follow_sync();
+            self.share_designs();
             self.follow_journal();
         }
         if let Some(page) = self.shared.open.take() {

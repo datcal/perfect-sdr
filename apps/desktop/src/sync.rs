@@ -497,7 +497,7 @@ impl Station {
             folders.push("logbook");
         }
         if self.is_on("Sync settings") {
-            folders.extend(["memories", "settings"]);
+            folders.extend(["memories", "settings", "designs"]);
         }
         if folders.is_empty() {
             return Err("Nothing is chosen to be copied.");
@@ -555,6 +555,7 @@ impl Station {
                 _ => None,
             };
             self.shared.target = target;
+            self.cards.changed = true;
         }
         if let Some(status) = self.shared.worker.as_ref().map(Worker::status) {
             if status.lost && self.shared.is_signed_in() {
@@ -700,6 +701,15 @@ impl Station {
                     .worker
                     .as_ref()
                     .is_some_and(|w| w.status().done.is_some()))
+    }
+
+    /// Whether own card designs go to the other devices, and what those have was looked at in the last seconds.
+    pub fn designs_can_be_shared(&self, seconds: f64) -> bool {
+        let target = self.shared.target.as_ref();
+        let status = self.shared.worker.as_ref().map(Worker::status);
+        target.is_some_and(|t| t.folders.contains(&"designs"))
+            && status
+                .is_some_and(|s| s.problem.is_none() && s.done.is_some_and(|t| now() - t < seconds))
     }
 
     /// Writes changed settings into the file for the other devices, and uses those that came from them.

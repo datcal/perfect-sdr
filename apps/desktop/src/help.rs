@@ -578,7 +578,7 @@ const TEXTS: &[(&str, &str)] = &[
     ("Sync logbook", "Shares your contacts between your devices."),
     (
         "Sync settings",
-        "Shares memories, network radios, your station and the look of the app. What belongs to one computer, such as its speaker, and everything about transmitting stays here.",
+        "Shares memories, network radios, your station, your own card designs and the look of the app. What belongs to one computer, such as its speaker, and everything about transmitting stays here.",
     ),
     ("Shortcuts", "Keys that work anywhere in the main window."),
     (

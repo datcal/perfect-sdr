@@ -199,6 +199,10 @@ pub struct Records {
     memories: Kept,
     /// Settings that are the same on all devices, each with its name as id.
     settings: Kept,
+    /// Own designs of QSL cards for the other devices, and their pictures.
+    designs: Kept,
+    /// Another device has changed them.
+    new_designs: bool,
 }
 
 impl Records {
@@ -214,6 +218,8 @@ impl Records {
             device: device.into(),
             contacts: open("logbook", device),
             settings: open("settings", device),
+            designs: open("designs", device),
+            new_designs: false,
             memories,
         }
     }
@@ -269,6 +275,56 @@ impl Records {
             s.put(new)?;
             s.delete(&gone)
         })
+    }
+
+    /// Reads what came from other devices.
+    pub fn look_at_designs(&mut self) {
+        match &mut self.designs {
+            Ok(store) => match store.refresh() {
+                Ok(new) => self.new_designs |= new,
+                Err(e) => log::error!(target: "files", "Cannot read the designs again: {e}"),
+            },
+            Err(_) => {
+                self.designs = open("designs", &self.device);
+                self.new_designs |= self.designs.is_ok();
+            }
+        }
+    }
+
+    /// The shared designs with their texts; `None` is one that was deleted.
+    pub fn designs(&self) -> BTreeMap<String, Option<String>> {
+        let store = self.designs.iter();
+        let every = store.flat_map(Store::every);
+        every
+            .filter(|(id, _)| id.starts_with("design "))
+            .map(|(id, fields)| (id.into(), fields.and_then(|f| f.get("DESIGN").cloned())))
+            .collect()
+    }
+
+    pub fn design_picture(&self, name: &str) -> Option<String> {
+        self.designs.as_ref().ok()?.get(name)?.get("DATA").cloned()
+    }
+
+    /// Shares a design. A picture that is already there is not written again.
+    pub fn save_design(
+        &mut self,
+        id: &str,
+        text: &str,
+        pictures: BTreeMap<String, String>,
+    ) -> Result<(), String> {
+        change(&mut self.designs, |s| {
+            let mut new: Vec<_> = pictures
+                .into_iter()
+                .filter(|(name, _)| s.get(name).is_none())
+                .map(|(name, data)| (name, Fields::from([("DATA".into(), data)])))
+                .collect();
+            new.push((id.into(), Fields::from([("DESIGN".into(), text.into())])));
+            s.put(new)
+        })
+    }
+
+    pub fn delete_design(&mut self, id: &str) -> Result<(), String> {
+        change(&mut self.designs, |s| s.delete(&[id.to_string()]))
     }
 
     /// Reads what other programs changed, and tries again what could not be read.
@@ -379,6 +435,8 @@ impl Station {
         if self.records.refresh() {
             self.list_records();
         }
+        self.records.look_at_designs();
+        self.cards.changed |= std::mem::take(&mut self.records.new_designs);
     }
 
     // Contacts

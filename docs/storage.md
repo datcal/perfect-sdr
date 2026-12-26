@@ -9,6 +9,8 @@ on a Mac and `%APPDATA%\perfect-sdr` on Windows.
 | `logbook/DEVICE.jsonl` | Contacts that were written on this device |
 | `memories/DEVICE.jsonl` | Memories that were written on this device |
 | `settings/DEVICE.jsonl` | Settings for all devices that were changed on this device, only with sync |
+| `designs/DEVICE.jsonl` | Own card designs for all devices that were changed on this device, only with sync |
+| `cards-shared.json` | How each card design was when this device and the others last agreed, only with sync |
 | `accounts.json` | Passwords for sync and the transceiver, access for sync, and the address for errors. Never copied |
 | `error-reports.json` | Reports of errors, those that wait and those that were sent, see [errors.md](errors.md) |
 | `errors.txt`, `errors-old.txt` | The error log, see [errors.md](errors.md). On an iPad it is in the Files app |
@@ -32,7 +34,9 @@ A file is only ever added to. Each line is a JSON object, and is one version of 
   also if that one came from a device whose clock is ahead.
 - `fields` are the texts of the record. Those of a contact have the names of [ADIF](https://adif.org), and unknown ones are kept.
   Those of a memory are `NAME`, `FREQUENCY_HZ`, `MODE`, `GROUP` and `ORDER`. A shared setting has its name in `desktop.conf` as
-  `id` and its value in `VALUE`; a radio on the network has the `id` `radio HOST:PORT`.
+  `id` and its value in `VALUE`; a radio on the network has the `id` `radio HOST:PORT`. A card design has the `id`
+  `design NAME` in small letters and its text in `DESIGN`. Its pictures are records of their own, `picture SHA256` with
+  `DATA`, so that they are written only once.
 
 To read a logbook, take all lines of all `.jsonl` files. For each `id` the line with the latest `time` counts; at the same
 time, the one from the device whose name comes later in the alphabet. If that line says `deleted`, the record is gone.
