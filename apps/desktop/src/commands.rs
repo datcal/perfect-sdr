@@ -2066,6 +2066,8 @@ impl Station {
             .map(|(name, slider)| (name.into(), self.value(slider).into()))
             .collect();
         let mut texts = self.texts.clone();
+        // Where somebody lives is nothing for a report.
+        texts.remove(crate::address::FIND);
         for name in sync::SECRETS {
             if let Some(text) = texts.get_mut(name).filter(|t| !t.is_empty()) {
                 *text = "(set)".into();

@@ -5,6 +5,7 @@
 use gpui::{Context, Div, div, prelude::*, px, rgb};
 
 use super::*;
+use crate::address;
 use crate::dialogs::{Item, items};
 use crate::phone::tools::SETTINGS;
 use crate::records::Contact;
@@ -171,6 +172,16 @@ fn example() -> Contact {
     }
 }
 
+/// The grid locator of a place on the map.
+fn locator((x, y): (f32, f32)) -> String {
+    let place = Location {
+        latitude: 90.0 - f64::from(y),
+        longitude: f64::from(x) - 180.0,
+        height: 0.0,
+    };
+    place.grid().to_uppercase()
+}
+
 impl Station {
     /// Whether the map that finds the grid locator is shown.
     pub fn sets_place(&self) -> bool {
@@ -275,13 +286,15 @@ impl Station {
 
     /// The pages at the left.
     fn setting_list(&self, narrow: bool, cx: &mut Context<Self>) -> Div {
+        // All pages fit into a window 900 pixels high.
+        let low = self.window.1 < 1000.0;
         let mut lines: Vec<AnyElement> = Vec::new();
         for (group, pages) in SETTINGS {
             lines.push(
                 dim(group)
                     .flex_none()
                     .px(px(14.0))
-                    .pt(px(16.0))
+                    .pt(px(if low { 8.0 } else { 16.0 }))
                     .pb(px(4.0))
                     .text_size(px(small()))
                     .into_any_element(),
@@ -294,6 +307,8 @@ impl Station {
                         0 => "None".to_string(),
                         n => format!("{n} connected"),
                     },
+                    // There is no room for the locator as well.
+                    "Station" => self.text("Callsign").to_string(),
                     page => self.setting_value(page),
                 };
                 let name = match page {
@@ -305,7 +320,7 @@ impl Station {
                     row()
                         .id(name)
                         .flex_none()
-                        .h(px(44.0))
+                        .h(px(if low { 38.0 } else { 44.0 }))
                         .px(px(14.0))
                         .gap(px(12.0))
                         .rounded(px(9.0))
@@ -347,17 +362,9 @@ impl Station {
             .w(px(if narrow { 290.0 } else { 380.0 }))
             .min_h_0()
             .px(px(14.0))
-            .py(px(18.0))
+            .py(px(10.0))
             .rounded(px(10.0))
             .bg(rgb(hue().panel))
-            .child(
-                bold("Settings")
-                    .flex_none()
-                    .px(px(14.0))
-                    .text_size(px(normal() + 10.0))
-                    .line_height(px(34.0))
-                    .text_color(rgb(hue().text_strong)),
-            )
             .child(self.scrolls("settings pages", list, cx))
     }
 
@@ -462,7 +469,14 @@ impl Station {
         self.tablet.place_globe().largest = 700.0;
         let moved = self.is_globe_moved();
         let shown = grid.clone();
-        let paint = move |b: &mut crate::draw::Brush| crate::atlas::paint(b, &shown);
+        // Somebody may have typed another place since.
+        let pin = self
+            .finder
+            .chosen
+            .clone()
+            .filter(|f| locator(f.place) == grid);
+        let pin = pin.map(|f| (f.place, f.name));
+        let paint = move |b: &mut crate::draw::Brush| crate::atlas::paint(b, &shown, pin.as_ref());
         let map = self
             .globe_view(usual, Vec::new(), |_, _| {}, paint, cx)
             .cursor(gpui::CursorStyle::Crosshair)
@@ -514,7 +528,7 @@ impl Station {
                     .gap(px(28.0))
                     .child(two_lines(
                         "Find it on the map",
-                        "Click where your antenna is, and the grid locator is filled in. The wheel makes the map larger.",
+                        "Type your address or click on the map, and the grid locator is filled in.",
                     ))
                     .child(
                         div()
@@ -523,6 +537,7 @@ impl Station {
                             .child(words),
                     ),
             )
+            .child(self.address_search(cx))
             .child(
                 column()
                     .relative()
@@ -534,15 +549,56 @@ impl Station {
             .into_any_element()
     }
 
-    fn set_place(&mut self, (x, y): (f32, f32)) {
-        let place = Location {
-            latitude: 90.0 - f64::from(y),
-            longitude: f64::from(x) - 180.0,
-            height: 0.0,
+    /// The field for an address and what was found.
+    fn address_search(&self, cx: &mut Context<Self>) -> Div {
+        let looking = self.finder.is_looking();
+        let label = if looking { "Looking" } else { "Find" };
+        let field = row()
+            .gap(px(8.0))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .text_color(rgb(hue().text_strong))
+                    .child(self.field(address::FIND, "Street, number and town", cx)),
+            )
+            .child(chip("find address", label, true).on_click(Self::act(cx, Self::find_address)));
+        let found = self.finder.found.iter().enumerate().map(|(i, found)| {
+            row()
+                .id(("address", i))
+                .px(px(10.0))
+                .py(px(7.0))
+                .rounded(px(8.0))
+                .cursor_pointer()
+                .hover(|d| d.bg(rgb(hue().button)))
+                .child(two_lines(found.name.clone(), found.about.clone()))
+                .child(dim("Take this").flex_none())
+                .on_click(Self::act(cx, move |s| s.choose_address(i)))
+        });
+        let found: Vec<_> = found.collect();
+        let note = match &self.finder.problem {
+            Some(problem) => format!("{problem}."),
+            None => "Search by Photon, \u{a9} OpenStreetMap contributors. Only what you type here is sent, \
+                     when you press Find."
+                .into(),
         };
+        column()
+            .flex_none()
+            .px(px(26.0))
+            .pb(px(14.0))
+            .gap(px(8.0))
+            .child(field)
+            .children(found)
+            .child(
+                dim(note)
+                    .text_size(px(small()))
+                    .line_height(px((small() * 1.45).round())),
+            )
+    }
+
+    pub fn set_place(&mut self, place: (f32, f32)) {
         self.editing = None;
-        self.texts
-            .insert("Grid locator", place.grid().to_uppercase());
+        self.texts.insert("Grid locator", locator(place));
         self.unsaved = true;
     }
 

@@ -201,6 +201,12 @@ impl Station {
         }
     }
 
+    /// Moves the map to a place, with so many pixels for a degree.
+    pub fn show_on_globe(&mut self, place: (f32, f32), scale: f32) {
+        let globe = self.globe();
+        (globe.center, globe.scale) = (Some(place), Some(scale));
+    }
+
     /// Whether somebody moved the map.
     pub fn is_globe_moved(&mut self) -> bool {
         self.globe().center.is_some()

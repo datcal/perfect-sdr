@@ -584,6 +584,30 @@ fn finds_the_grid_locator_on_the_map(cx: &mut TestAppContext) {
     assert!(near.starts_with("JO40"), "{near}");
 }
 
+/// An address that was found fills in the grid locator, and what was typed goes nowhere else.
+#[gpui::test]
+fn takes_the_grid_locator_of_an_address(cx: &mut TestAppContext) {
+    use crate::address::{FIND, Found};
+
+    let mut app = Running::start(cx, Device::Computer);
+    app.call("show", json!({"window": "settings", "page": "Station"}));
+    app.look(|s| {
+        s.texts.insert(FIND, "Zeil 1, Frankfurt".into());
+        s.finder.found = vec![Found {
+            name: "Zeil 1".into(),
+            about: "Frankfurt, Germany".into(),
+            place: crate::orbit::spot(50.1109, 8.6821),
+        }];
+    });
+    assert!(!app.call("state", json!({})).to_string().contains("Zeil"));
+    app.look(|s| s.choose_address(0));
+    app.look(|s| {
+        assert_eq!(s.text("Grid locator"), "JO40IC");
+        assert_eq!(s.text(FIND), "");
+        assert!(s.finder.found.is_empty() && s.finder.chosen.is_some());
+    });
+}
+
 /// Typing while talking: the line needs no mouse, and the frequency of the other radio stays.
 #[gpui::test]
 fn contacts_are_typed_one_after_another(cx: &mut TestAppContext) {

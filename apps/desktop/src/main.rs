@@ -2,6 +2,7 @@
 
 //! Perfect SDR, the desktop app.
 
+mod address;
 mod anonymous;
 mod atlas;
 mod borders;
