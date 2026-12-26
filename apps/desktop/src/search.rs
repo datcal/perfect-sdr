@@ -404,7 +404,7 @@ impl Station {
         }
 
         // Things to do that are only beside a list, in a menu or on a key.
-        let more: [Extra; 12] = [
+        let more: [Extra; 13] = [
             (
                 "Sample signals",
                 "Recordings",
@@ -436,6 +436,7 @@ impl Station {
             ("Start or stop", "Radio", "Start or stop", |s| {
                 s.toggle_radio()
             }),
+            ("Public radios", "Radio", "Public radios", Self::show_shared),
             ("Edit QSL card", "QSL cards", "Card editor", |s| {
                 s.show(Screen::Cards);
                 s.open_card_editor()

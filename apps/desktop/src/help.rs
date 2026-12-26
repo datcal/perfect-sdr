@@ -1021,6 +1021,10 @@ const TEXTS: &[(&str, &str)] = &[
     ),
     ("Now", "Starts a recording right away."),
     (
+        "Public radios",
+        "Radios that people everywhere share through SpyServer. Each one can be used by a few listeners at a time. The owner decides what may be tuned and for how long, and sees your internet address. The list comes from airspy.com and is only loaded when you open it.",
+    ),
+    (
         "Add satellite",
         "Opens the list of all satellites that send something. The star makes one a favorite, and favorites are in front, on the map and in the passes.",
     ),

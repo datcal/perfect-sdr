@@ -821,7 +821,7 @@ impl Station {
             )
             .children(phone().then(|| {
                 dim("A network radio is a computer that runs rtl_tcp. Enter its IP address or its name. The port is \
-                     only needed if it is not 1234.")
+                     only needed if it is not 1234. The address of a SpyServer begins with sdr://.")
             }))
             .child(dim(
                 "Connect up to four radios. Each one gets its own spectrum, and any receiver can listen on any of them. \

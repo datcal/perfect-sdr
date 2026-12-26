@@ -7,19 +7,18 @@
 //! The server has no login and serves one client at a time.
 
 use std::io::{self, Read, Write};
-use std::net::{IpAddr, Shutdown, SocketAddr, TcpStream};
+use std::net::{Shutdown, TcpStream};
 use std::time::Duration;
 
-use dns_lookup::{AddrInfoHints, getaddrinfo};
 use num_complex::Complex32;
 
+use crate::address::{open, split};
 use crate::{
     Control, DIRECT_BELOW, Gain, R82XX_GAINS, Receiver, ReceiverInfo, SampleStream, level,
 };
 
 pub const DEFAULT_PORT: u16 = 1234;
 
-const CONNECT_TIMEOUT: Duration = Duration::from_secs(4);
 const READ_TIMEOUT: Duration = Duration::from_secs(5);
 /// 8 ms at 960 kS/s, 3 ms at 2.4 MS/s.
 const BLOCK_BYTES: usize = 16 * 1024;
@@ -34,9 +33,16 @@ const SET_GAIN_INDEX: u8 = 0x0d;
 /// The second converter, where sticks made for shortwave have their antenna.
 const Q_BRANCH: u32 = 2;
 
+/// The address without the `rtl_tcp://` that some programs write before it.
+pub(crate) fn without_scheme(address: &str) -> &str {
+    let address = address.trim();
+    address.strip_prefix("rtl_tcp://").unwrap_or(address)
+}
+
 /// Connects to `host`, `host:port` or `[ipv6]:port`.
 pub fn connect(address: &str) -> io::Result<Receiver> {
-    let (host, port) = split_address(address)?;
+    let address = without_scheme(address);
+    let (host, port) = split(address, DEFAULT_PORT)?;
     let mut stream = open(&host, port)?;
     stream.set_nodelay(true)?;
     stream.set_read_timeout(Some(READ_TIMEOUT))?;
@@ -66,88 +72,6 @@ pub fn connect(address: &str) -> io::Result<Receiver> {
         }),
         control: Box::new(control),
     })
-}
-
-/// The address with its port, written the same way for everybody who means the same server: `Radio.local` and
-/// `rtl_tcp://radio.local:1234` are both `radio.local:1234`. Other texts, such as sticks on USB, stay as they are.
-pub fn full_address(address: &str) -> String {
-    let address = address.trim();
-    if crate::rtl_usb::is_address(address) || crate::file::is_address(address) {
-        return address.into();
-    }
-    match split_address(address) {
-        Ok((host, port)) if host.contains(':') => {
-            format!("[{}]:{port}", host.to_ascii_lowercase())
-        }
-        Ok((host, port)) => format!("{}:{port}", host.to_ascii_lowercase()),
-        Err(_) => address.into(),
-    }
-}
-
-fn split_address(address: &str) -> io::Result<(String, u16)> {
-    let invalid = || {
-        io::Error::new(
-            io::ErrorKind::InvalidInput,
-            format!("invalid address \"{address}\""),
-        )
-    };
-    let address = address.trim();
-    let address = address.strip_prefix("rtl_tcp://").unwrap_or(address);
-    let (host, port) = if let Some(rest) = address.strip_prefix('[') {
-        let (host, rest) = rest.split_once(']').ok_or_else(invalid)?;
-        (host, rest.strip_prefix(':'))
-    } else if address.parse::<IpAddr>().is_ok() {
-        (address, None)
-    } else {
-        match address.split_once(':') {
-            Some((host, port)) => (host, Some(port)),
-            None => (address, None),
-        }
-    };
-    let port = match port {
-        Some(port) => port.parse().map_err(|_| invalid())?,
-        None => DEFAULT_PORT,
-    };
-    if host.is_empty() || host.contains(char::is_whitespace) {
-        return Err(invalid());
-    }
-    Ok((host.to_string(), port))
-}
-
-/// Tries every address of the host, IPv4 first.
-///
-/// `rtl_tcp` usually listens on IPv4 only, while resolvers often return just the IPv6 address of a `.local` name.
-/// Asking for the IPv4 addresses separately is what makes such names work.
-fn open(host: &str, port: u16) -> io::Result<TcpStream> {
-    let mut addresses: Vec<SocketAddr> = Vec::new();
-    let mut lookup_error = None;
-    for family in [dns_lookup::AddrFamily::Inet, dns_lookup::AddrFamily::Inet6] {
-        let hints = AddrInfoHints {
-            address: family.into(),
-            socktype: dns_lookup::SockType::Stream.into(),
-            ..Default::default()
-        };
-        match getaddrinfo(Some(host), Some(&port.to_string()), Some(hints)) {
-            Ok(found) => addresses.extend(found.flatten().map(|a| a.sockaddr)),
-            Err(e) => lookup_error = Some(io::Error::from(e)),
-        }
-    }
-    addresses.dedup();
-    let mut error =
-        lookup_error.unwrap_or_else(|| io::Error::new(io::ErrorKind::NotFound, "host not found"));
-    // If nothing answers, report the first address: the IPv4 one is where the server most likely is.
-    let mut first = true;
-    for address in addresses {
-        match TcpStream::connect_timeout(&address, CONNECT_TIMEOUT) {
-            Ok(stream) => return Ok(stream),
-            Err(e) if first => {
-                error = io::Error::new(e.kind(), format!("{address}: {e}"));
-                first = false;
-            }
-            Err(_) => {}
-        }
-    }
-    Err(error)
 }
 
 fn parse_header(header: &[u8; 12]) -> io::Result<ReceiverInfo> {
@@ -317,31 +241,6 @@ impl Control for RtlTcpControl {
 mod tests {
     use super::*;
     use std::net::TcpListener;
-
-    #[test]
-    fn the_same_server_has_one_full_address() {
-        for address in ["radio.local", " Radio.local:1234 ", "rtl_tcp://radio.local"] {
-            assert_eq!(full_address(address), "radio.local:1234");
-        }
-        assert_eq!(full_address("radio.local:1235"), "radio.local:1235");
-        assert_eq!(full_address("fe80::1"), "[fe80::1]:1234");
-        for same in ["[fe80::1]:1234", "usb:00000001", "", "host:"] {
-            assert_eq!(full_address(same), same);
-        }
-    }
-
-    #[test]
-    fn addresses() {
-        let ok = |a: &str| split_address(a).unwrap();
-        assert_eq!(ok("radio.local"), ("radio.local".into(), 1234));
-        assert_eq!(ok(" radio.local:4000 "), ("radio.local".into(), 4000));
-        assert_eq!(ok("rtl_tcp://10.0.0.2:1"), ("10.0.0.2".into(), 1));
-        assert_eq!(ok("[::1]:99"), ("::1".into(), 99));
-        assert_eq!(ok("fe80::1"), ("fe80::1".into(), 1234));
-        for bad in ["", "host:", "host:99999", ":1234", "a b"] {
-            assert!(split_address(bad).is_err(), "{bad}");
-        }
-    }
 
     #[test]
     fn talks_to_a_server() {

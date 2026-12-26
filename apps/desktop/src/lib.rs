@@ -51,6 +51,7 @@ mod scope;
 mod screen;
 mod scroll;
 mod search;
+mod shared;
 mod sound;
 mod sstv;
 mod start;
@@ -80,8 +81,9 @@ pub const VERSION: &str = env!("PERFECT_SDR_VERSION");
 
 const HELP: &str = "Usage: perfect-sdr [options] [usb | host:port ...]
 
-Receives with RTL-SDR sticks on USB and through rtl_tcp servers, up to four at once.
-With addresses it connects to those: usb is the first stick, host:port a server.
+Receives with RTL-SDR sticks on USB and through rtl_tcp and SpyServer servers, up to four at once.
+With addresses it connects to those: usb is the first stick, host:port an rtl_tcp
+server and sdr://host:port a SpyServer.
 Without one it connects to the radios that were connected when it was closed.
 
   --mute         start without sound

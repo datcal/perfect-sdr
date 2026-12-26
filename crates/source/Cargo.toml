@@ -1,6 +1,6 @@
 [package]
 name = "perfect-sdr-source"
-description = "Receivers for Perfect SDR. RTL-SDR on USB, rtl_tcp over the network, and recordings."
+description = "Receivers for Perfect SDR. RTL-SDR on USB, rtl_tcp and SpyServer over the network, and recordings."
 edition.workspace = true
 # The files under src/rtl_usb that say so are Apache-2.0.
 license = "MPL-2.0 AND Apache-2.0"

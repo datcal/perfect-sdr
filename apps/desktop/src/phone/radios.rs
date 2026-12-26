@@ -5,11 +5,13 @@
 use std::net::Ipv6Addr;
 
 use gpui::{Context, Div, Stateful, div, prelude::*, px, rgb};
-use perfect_sdr_engine::{Connection, full_address, usb};
+use perfect_sdr_engine::{Connection, full_address, spyserver, usb};
+use perfect_sdr_orbit::Location;
 
 use super::kit::*;
 use super::log::day_words;
 use crate::config;
+use crate::shared::{self, Shared};
 use crate::station::*;
 use crate::theme::*;
 
@@ -17,12 +19,22 @@ use crate::theme::*;
 pub const NEW: &str = "New address";
 pub const PORT: &str = "New port";
 const USUAL_PORT: &str = "1234";
+const SPYSERVER_PORT: &str = "5555";
 /// How often the address of a connected radio is noted, in seconds.
 const NOTED: f64 = 600.0;
 
 /// Address and port as one, without the usual port. The address may have a port already.
 fn whole_address(address: &str, port: &str) -> String {
     let (address, port) = (address.trim(), port.trim());
+    if let Some(host) = spyserver::without_scheme(address) {
+        let whole = match port {
+            "" => host.to_string(),
+            _ if host.parse::<Ipv6Addr>().is_ok() => format!("[{host}]:{port}"),
+            _ if host.contains(':') => host.to_string(),
+            _ => format!("{host}:{port}"),
+        };
+        return format!("{}{whole}", spyserver::SCHEME);
+    }
     match port {
         "" | USUAL_PORT => address.to_string(),
         _ if address.parse::<Ipv6Addr>().is_ok() => format!("[{address}]:{port}"),
@@ -53,6 +65,13 @@ impl Station {
         if address.is_empty() {
             return self.edit(NEW);
         }
+        // Nobody else uses this port, and what other programs show has no `sdr://` before it.
+        let address = match config::host_and_port(&address) {
+            Some((host, port)) if port == SPYSERVER_PORT && !address.contains("://") => {
+                whole_address(&format!("{}{host}", spyserver::SCHEME), &port)
+            }
+            _ => address,
+        };
         self.connect_again(&address);
     }
 
@@ -210,6 +229,7 @@ impl Station {
                 self.phone.connecting = None;
                 self.texts.insert(NEW, String::new());
                 if self.dialog == Some(Dialog::Radios) || self.tablet.adds_radio() {
+                    self.directory.open = false;
                     self.dialog = None;
                     self.tablet.leave();
                     self.show(Screen::Receive);
@@ -223,6 +243,9 @@ impl Station {
     pub fn radio_page(&self, cx: &mut Context<Self>) -> Div {
         if self.changes_radio() {
             return self.change_page(cx);
+        }
+        if self.directory.open {
+            return self.shared_page(cx);
         }
         let mut content = Vec::new();
         let connected: Vec<_> = self
@@ -273,9 +296,12 @@ impl Station {
         }
         content.push(caption("Add a radio").into_any_element());
         content.push(
-            remark("A network radio is a computer that runs rtl_tcp and is on the same network as this phone.")
-                .pt(px(4.0))
-                .into_any_element(),
+            remark(
+                "A network radio is a computer that runs rtl_tcp and is on the same network as this phone, or a \
+                 SpyServer anywhere, whose address begins with sdr://.",
+            )
+            .pt(px(4.0))
+            .into_any_element(),
         );
         let attempt = self.phone.connecting.and_then(|d| self.radio(d));
         let problem = attempt.and_then(|r| r.problem());
@@ -295,6 +321,7 @@ impl Station {
             self.typing_line("Port", PORT, USUAL_PORT, cx)
                 .into_any_element(),
         );
+        content.push(self.deed_line("Public radios", "On the internet", cx, Self::open_directory));
         content.extend(self.radios_before(cx));
         if !self.radios.iter().any(Radio::is_sample) {
             content.push(self.deed_line("Try with sample signals", "", cx, |s| {
@@ -319,6 +346,64 @@ impl Station {
             .flex_1()
             .min_h_0()
             .child(self.with_foot(list, [button], cx))
+    }
+
+    pub fn open_directory(&mut self) {
+        self.editing = None;
+        self.directory.open = true;
+        self.load_shared();
+    }
+
+    fn close_directory(&mut self) {
+        self.give_up();
+        self.editing = None;
+        self.directory.open = false;
+    }
+
+    /// The radios that others share.
+    fn shared_page(&self, cx: &mut Context<Self>) -> Div {
+        let mut content = vec![
+            remark(shared::ABOUT).into_any_element(),
+            self.typing_line("Look for", shared::FIND, "7.1 or HF+", cx)
+                .into_any_element(),
+            caption(self.directory_words()).into_any_element(),
+        ];
+        let home = self.location();
+        let found = self.shared_radios(self.text(shared::FIND));
+        for (i, radio) in found.into_iter().take(shared::MOST).enumerate() {
+            let address = radio.address.clone();
+            let (label, about) = self.shared_words(radio, home);
+            content.push(
+                entry(("shared", i))
+                    .cursor_default()
+                    .child(two_lines(radio.name.clone(), about))
+                    .child(
+                        chip(("connect shared", i), label, false)
+                            .on_click(Self::act(cx, move |s| s.connect_shared(&address))),
+                    )
+                    .into_any_element(),
+            );
+        }
+        let list = self.rolls("shared page", div(), content, cx);
+        let back =
+            large_button("back", "Back", false).on_click(Self::act(cx, Self::close_directory));
+        column()
+            .flex_1()
+            .min_h_0()
+            .child(self.with_foot(list, [back], cx))
+    }
+
+    /// The button beside a radio of the list and what is said about it. The one that is tried tells how it goes.
+    pub fn shared_words(&self, radio: &Shared, home: Option<Location>) -> (&'static str, String) {
+        let tried = self
+            .phone
+            .connecting
+            .filter(|d| config::is_same(self.address(*d), &radio.address));
+        match tried.and_then(|_| self.attempt()) {
+            Some(None) => ("Connecting", radio.about(home)),
+            Some(Some(problem)) => ("Try again", problem),
+            None => ("Connect", radio.about(home)),
+        }
     }
 
     /// The same fields for a radio that is there already.
@@ -497,5 +582,21 @@ mod tests {
         assert_eq!(whole_address("192.0.2.4", " 7373 "), "192.0.2.4:7373");
         assert_eq!(whole_address("192.0.2.4:99", "7373"), "192.0.2.4:99");
         assert_eq!(whole_address("fd00::1", "7373"), "[fd00::1]:7373");
+        assert_eq!(whole_address("sdr://192.0.2.4", ""), "sdr://192.0.2.4");
+        assert_eq!(
+            whole_address("SDR://192.0.2.4", "1234"),
+            "sdr://192.0.2.4:1234"
+        );
+        assert_eq!(whole_address("sdr://fd00::1", "99"), "sdr://[fd00::1]:99");
+        assert_eq!(whole_address("sdr://a:99", "5555"), "sdr://a:99");
+    }
+
+    #[test]
+    fn a_spyserver_can_be_changed_and_stays_one() {
+        for address in ["sdr://192.0.2.4:99", "sdr://[fd00::1]:5555"] {
+            let (host, port) = config::host_and_port(address).unwrap();
+            assert_eq!(whole_address(&host, &port), address);
+        }
+        assert_eq!(config::host_and_port("http://radio.local:8901/"), None);
     }
 }

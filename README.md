@@ -150,6 +150,7 @@ From the source:
 ```bash
 cargo run --release -p perfect-sdr -- usb
 cargo run --release -p perfect-sdr -- radio.local:1234
+cargo run --release -p perfect-sdr -- sdr://radio.local:5555
 ```
 
 `usb` is the first RTL-SDR stick that is plugged in. No other program may use it at the same time, also no `rtl_tcp`
@@ -157,6 +158,12 @@ on this computer. On Linux the udev rules of the rtl-sdr package give access to 
 (RTL-SDR v3) and FC0012 (cheap DVB-T sticks).
 
 For a stick on another computer, the other end is `rtl_tcp` from the rtl-sdr package: `rtl_tcp -a 0.0.0.0`. It has no login, so use it only in a trusted network.
+
+`sdr://host:port` is a radio behind a SpyServer, which many people share on the internet; without a port it is 5555. Public radios, beside
+Add radio, lists those that are [public](https://airspy.com/directory/), with their range, place and free places. Some owners fix the
+band or the time one may listen, and some radios in the list do not answer. WebSDR, KiwiSDR and OpenWebRX are web pages for a
+browser and cannot be added.
+
 A click on the selected receiver at the top opens the list of radios, and Add radio there shows the sticks that are plugged in and takes addresses. Without an address on the command line the app
 connects to the radios that were connected when it was closed, with the same receivers and settings. `--samples` adds radios
 that make up their signals, to look around without a radio. `--mute` starts without sound.
@@ -437,7 +444,7 @@ The microphone can only be switched on by hand, in the app.
 | `crates/dsp` | Filters, demodulators, modulators, Morse code, gain control, noise reduction, spectrum, SSTV decoder, kinds of signals, beacon and siren of QO-100. Pure computation |
 | `crates/orbit` | Positions, passes and Doppler shift of satellites. Pure computation |
 | `crates/propagation` | Shortwave conditions: beacons, reception reports, sun and magnetic field. Pure computation |
-| `crates/source` | Receivers, behind the traits `SampleStream` and `Control`. `rtl_usb` for sticks on USB, `rtl_tcp` for the network |
+| `crates/source` | Receivers, behind the traits `SampleStream` and `Control`. `rtl_usb` for sticks on USB, `rtl_tcp` and `spyserver` for the network |
 | `crates/engine` | Connection, tuning, scanning, audio output, the microphone, recordings, test transmissions and the threads. Everything an interface needs |
 | `crates/rig` | Frequency and mode of a transceiver, through rigctld or the network port of an Icom. Cannot transmit |
 | `crates/logbook` | Contacts, how they are kept on the disk, and ADIF files |
@@ -467,7 +474,7 @@ the left with Recordings, Search and Settings, and the radios keep playing when 
 do. `screen.rs` draws the window. `tablet.rs` and the files in `tablet` lay out the screens for the computer and the iPad: both have the
 same menu, `desk.rs` and `desk_screens.rs` hold what only a computer has, and `tight`, `wide` and `letters` in `theme.rs` make sizes smaller for
 a mouse. `phone.rs` and `phone` do it for the iPhone. The parts themselves come from `controls.rs`, `satellites.rs`,
-`propagation.rs`, `logbook.rs`, `scan.rs`, `sstv.rs`, `rewind.rs`, `transmit.rs`, `panels.rs` and `dialogs.rs`, with the movable borders from `borders.rs`. `scope.rs` is the spectrum with its waterfall, `measure.rs` the box to measure in it, `draw.rs` holds the drawing tools
+`propagation.rs`, `logbook.rs`, `scan.rs`, `sstv.rs`, `rewind.rs`, `transmit.rs`, `panels.rs` and `dialogs.rs`, with the public radios from `shared.rs` and the movable borders from `borders.rs`. `scope.rs` is the spectrum with its waterfall, `measure.rs` the box to measure in it, `draw.rs` holds the drawing tools
 and the world map, and `sample.rs` makes up signals. `update.rs` replaces the app with a newer version. `orbit.rs` knows the satellites and
 their passes, `qo100.rs` follows the beacon of QO-100 and knows its band plan (`assets/qo100-band-plan.txt`), `talk.rs` draws its screen, `passes.rs` records passes and reminds of them, `schedule.rs` records at chosen times, and `orbit_data.rs` loads and keeps their orbits; `propagation_data.rs` does the same for shortwave conditions. `windows.rs` gives parts their own
 windows. `records.rs` keeps contacts and memories, `keep.rs` the controls, `card.rs` reads the designs of QSL cards in `cards` and draws them, `cards.rs` shows and changes them, `tablet/card_editor.rs` is their editor, and `print.rs` puts them on pages. `layouts.rs` keeps arrangements of the window by name. `themes.rs` reads the themes in `themes`, and drawing code asks it for colors by what they are for. `mcp.rs` is the server for other programs and `commands.rs` what they can do; a test there checks that every
@@ -489,7 +496,7 @@ cargo run --release -p perfect-sdr-engine --example record -- radio.local:1234 1
 cargo test --release --workspace
 ```
 
-The tests need no receiver: a small server in the test plays the part of `rtl_tcp`.
+The tests need no receiver: small servers in the tests play the parts of `rtl_tcp` and SpyServer.
 
 After adding or updating a library, check that its license fits:
 

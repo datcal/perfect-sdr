@@ -319,6 +319,10 @@ pub(crate) fn connect(address: &str) -> io::Result<Receiver> {
             gain_count: 0,
             range: (center - half, center + half),
             fixed: Some((center, file.rate)),
+            bypass: false,
+            gain_is_fixed: false,
+            rates: Vec::new(),
+            is_shared: false,
         },
         stream: Box::new(FileStream {
             file,
