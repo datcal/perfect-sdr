@@ -620,6 +620,16 @@ fn finds_the_grid_locator_on_the_map(cx: &mut TestAppContext) {
     app.call("input", wheel);
     let after = app.look(|s| s.places.borrow()[&Place::Globe]);
     assert_eq!(after, map, "the page moved");
+    // While the page is being moved, the map under the mouse stays as it is, and the page goes on.
+    let before = app.look(|s| s.globe_scale());
+    app.look(|s| s.tablet.page_moved = Some(std::time::Instant::now()));
+    app.call(
+        "input",
+        json!({"action": "scroll", "x": middle.0, "y": middle.1, "steps": -1}),
+    );
+    assert_eq!(app.look(|s| s.globe_scale()), before);
+    app.look(|s| s.tablet.page_moved = None);
+    app.call("show", json!({"window": "settings", "page": "Station"}));
     app.call("input", click(200.0));
     let near = grid(&mut app);
     assert!(near.starts_with("JO40"), "{near}");
@@ -647,6 +657,18 @@ fn takes_the_grid_locator_of_an_address(cx: &mut TestAppContext) {
         assert_eq!(s.text(FIND), "");
         assert!(s.finder.found.is_empty() && s.finder.chosen.is_some());
     });
+    // The way back leads to the street, without an address to the town.
+    let scale = |app: &mut Running| app.look(|s| s.globe_scale().unwrap().1);
+    let street = scale(&mut app);
+    app.look(|s| s.center_globe());
+    assert!(scale(&mut app) < street);
+    app.look(|s| s.show_my_place());
+    assert_eq!(scale(&mut app), street);
+    app.look(|s| {
+        s.finder.chosen = None;
+        s.show_my_place();
+    });
+    assert_eq!(scale(&mut app), crate::streets::scale_of(12));
 }
 
 /// Typing while talking: the line needs no mouse, and the frequency of the other radio stays.
