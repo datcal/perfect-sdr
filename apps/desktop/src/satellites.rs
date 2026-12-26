@@ -115,7 +115,7 @@ impl Station {
         self.sky
             .passes(now)
             .filter(|p| p.rise < now + self.hours() * 3600.0 && p.highest >= lowest)
-            .filter(|p| self.is_on(p.satellite().list))
+            .filter(|p| self.has_satellite(p.satellite))
             .filter(|p| group == "All" || (group == "Weather") == p.satellite().weather())
             .collect()
     }
@@ -178,7 +178,7 @@ impl Station {
         let tuned = self.listened_mhz();
         let frequency = match satellite.channel_at(tuned) {
             Some(_) => tuned,
-            None => satellite.channels[0].down,
+            None => satellite.channels.first().map_or(tuned, |c| c.down),
         };
         let minus = |text: String| text.replace('-', "\u{2212}");
         let seen =
@@ -762,8 +762,25 @@ impl Station {
             )
     }
 
+    /// The pass that the table marks. On a computer it is always one of the followed satellite.
+    fn pass_chosen(&self) -> usize {
+        match desk() {
+            true => self.pass_in_view().map_or(usize::MAX, |p| p.number),
+            false => self.pass,
+        }
+    }
+
+    fn choose_pass(&mut self, number: usize) {
+        let satellite = self.sky.pass(number).map(|p| p.satellite);
+        if let Some(satellite) = satellite.filter(|s| desk() && *s != self.tracked) {
+            self.track(satellite);
+        }
+        self.pass = number;
+    }
+
     /// Every pass as a hill; higher is better.
-    fn timeline(&self, shown: &[&Pass], cx: &mut Context<Self>) -> Stateful<Div> {
+    pub fn timeline(&self, shown: &[&Pass], cx: &mut Context<Self>) -> Stateful<Div> {
+        let chosen = self.pass_chosen();
         let (now, whole) = (now(), self.hours() * 3600.0);
         // Leaves room for a pass that is running.
         let start = now - whole * 0.04;
@@ -777,7 +794,7 @@ impl Station {
                         (place(t), self.sky.elevation(p.satellite, t) as f32)
                     })
                     .collect();
-                (p.number == self.pass, line)
+                (p.number == chosen, line)
             })
             .collect();
         let first = (start / 3600.0).ceil() * 3600.0;
@@ -858,15 +875,16 @@ impl Station {
                         .iter()
                         .find(|p| (p.1 - near..=p.2 + near).contains(&t))
                     {
-                        this.pass = *index;
+                        this.choose_pass(*index);
                         cx.notify();
                     }
                 }),
             )
     }
 
-    fn pass_table(&self, shown: &[&Pass], cx: &mut Context<Self>) -> Stateful<Div> {
+    pub fn pass_table(&self, shown: &[&Pass], cx: &mut Context<Self>) -> Stateful<Div> {
         let now = now();
+        let chosen = self.pass_chosen();
         let line = |cells: [Div; 7]| {
             let [name, rise, wait, highest, length, path, record] = cells;
             if phone() {
@@ -945,8 +963,8 @@ impl Station {
                 .border_t_1()
                 .border_color(rgb(hue().line))
                 .cursor_pointer()
-                .when(i == self.pass, |d| d.bg(rgb(hue().row_selected)))
-                .on_click(Self::act(cx, move |s| s.pass = i))
+                .when(i == chosen, |d| d.bg(rgb(hue().row_selected)))
+                .on_click(Self::act(cx, move |s| s.choose_pass(i)))
             })
             .collect();
         self.scrolls(

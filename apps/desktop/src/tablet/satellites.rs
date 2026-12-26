@@ -41,7 +41,7 @@ impl Station {
     }
 
     /// The pass that the list, the map and the numbers are about.
-    pub(super) fn pass_in_view(&self) -> Option<Pass> {
+    pub fn pass_in_view(&self) -> Option<Pass> {
         let chosen = self.sky.pass(self.pass);
         let chosen = chosen.filter(|p| p.satellite == self.tracked && p.set > now());
         let next = match self.sky.outlook(self.tracked, now()) {
@@ -273,7 +273,7 @@ impl Station {
             .overflow_y_scroll()
             .children(rows)
             .children(none)
-            .when(!always.is_empty(), |d| {
+            .when(!always.is_empty() && !desk(), |d| {
                 d.child(above("Always there").pt(px(tight(9.0))))
                     .children(always)
             });
@@ -303,11 +303,11 @@ impl Station {
                             ),
                     )
                     .child(self.scrolls("passes list", list, cx))
-                    .child(every.border_b_0()),
+                    .when(!desk(), |d| d.child(every.border_b_0())),
             )
     }
 
-    fn pass_help(&self, cx: &mut Context<Self>) -> Div {
+    pub(super) fn pass_help(&self, cx: &mut Context<Self>) -> Div {
         let missing = self
             .satellites_wanted()
             .iter()
@@ -841,6 +841,28 @@ impl Station {
             .child(two_lines("Orbit data", self.orbit_note(self.tracked)))
             .child(chip("update", "Update", false).on_click(Self::act(cx, Self::update_orbits)))
             .border_b_0();
+        let location = line()
+            .id("my location")
+            .cursor_pointer()
+            .child(self.label("My location", "My location", cx).flex_1())
+            .child(dim(format!("{} {MORE}", self.text("Grid locator"))).flex_none())
+            .border_b_0()
+            .on_click(Self::act(cx, |s| {
+                s.tablet.sheet = None;
+                s.open_settings("Station")
+            }));
+        let remind = self.option_row("Remind me before a pass", passes::REMIND, cx);
+        // On a computer the rest has menus of its own.
+        let rest = match desk() {
+            true => column().child(remind).child(location),
+            false => column()
+                .child(self.switch_row("CubeSats too", orbit::CUBESATS, cx))
+                .child(remind)
+                .child(self.option_row("Record as", passes::RECORD_AS, cx))
+                .child(self.switch_row("Radio follows when I receive", "Follow receive", cx))
+                .child(self.switch_row("Radio follows when I send", "Follow send", cx))
+                .child(update),
+        };
         column()
             .child(self.sheet_head("Passes in the list", cx))
             .child(name("Hours ahead", cx))
@@ -853,15 +875,7 @@ impl Station {
                 &["All", "Amateur", "Weather"],
                 cx,
             ))
-            .child(
-                column()
-                    .child(self.switch_row("CubeSats too", orbit::CUBESATS, cx))
-                    .child(self.option_row("Remind me before a pass", passes::REMIND, cx))
-                    .child(self.option_row("Record as", passes::RECORD_AS, cx))
-                    .child(self.switch_row("Radio follows when I receive", "Follow receive", cx))
-                    .child(self.switch_row("Radio follows when I send", "Follow send", cx))
-                    .child(update),
-            )
+            .child(rest)
     }
 
     pub(super) fn on_map_sheet(&self, cx: &mut Context<Self>) -> Div {

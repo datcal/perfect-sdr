@@ -442,6 +442,11 @@ impl Station {
         all.extend(
             more.map(|(name, group, help, run)| Function::new(name, group, help, Kind::Do, run)),
         );
+        if desk() {
+            let run = Self::look_for_satellite;
+            let (name, group) = ("Add satellite", "Satellites");
+            all.push(Function::new(name, group, name, Kind::Do, run));
+        }
         for (output, name) in ["both ears", "left", "right"].into_iter().enumerate() {
             let run = move |s: &mut Self| {
                 if s.selected() < s.receivers.len() {

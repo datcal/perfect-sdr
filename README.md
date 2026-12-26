@@ -186,15 +186,18 @@ in the wrong place. The step counts from the first frequency. Listening to some 
 
 Enter your grid locator, such as JO40 or JO40ab, in Settings, Callsign and place. The Satellites screen then shows the passes of the ISS,
 SO-50, RS-44, AO-7, FO-29 and Meteor-M2 4 over your station, and where QO-100 stands in your sky. While a satellite is followed,
-a receiver on one of its frequencies moves along with the Doppler shift. **CubeSats too** under Passes adds AO-73, AO-91, JO-97 and
-SONATE-2, and **Radio follows when I send** there shows where to send to be heard where you listen.
+a receiver on one of its frequencies moves along with the Doppler shift. **Add satellite** above the list
+finds any other by name or catalog number and brings its frequencies along; the cross at a satellite takes it out again. The
+**Orbit data** menu switches whole groups, such as the CubeSats AO-73, AO-91, JO-97 and SONATE-2. **Show where to send** under
+**Radio follows** tells where to send to be heard where you listen. On an iPad and an iPhone both are under Passes, and
+satellites are added on a computer.
 
-Tick a pass in the list and it is recorded by itself, from rise to set; **Record every pass** below the list does that for all of them.
+Tick a pass in the list and it is recorded by itself, from rise to set; **Record every pass** under Recording does that for all of them.
 The receiver of the Satellites screen is tuned to the satellite and goes back afterwards. **Record as** chooses sound, spectrum or
 both. The app and your desktop remind you before the satellite you follow rises, and before a pass that will be recorded.
 
 The orbits come from [CelesTrak](https://celestrak.org), once a day while the app runs, or as chosen in Settings, Satellites. When
-it does not answer, they come from [SatNOGS DB](https://db.satnogs.org) (CC BY-SA 4.0). They are
+it does not answer, they come from [SatNOGS DB](https://db.satnogs.org) (CC BY-SA 4.0), as do the names and frequencies of satellites you add. They are
 kept in the settings folder, so everything also works without internet, for about two weeks well. Your location is not sent.
 
 ### QO-100

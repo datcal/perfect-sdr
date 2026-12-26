@@ -5,6 +5,7 @@
 mod anonymous;
 mod borders;
 mod card;
+mod catalog;
 mod choice;
 mod commands;
 mod config;

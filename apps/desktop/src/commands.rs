@@ -490,6 +490,23 @@ const TOOLS: &[Tool] = &[
                 "boolean",
                 "Load the orbits from the internet if they are more than two hours old",
             ),
+            (
+                "find",
+                "string",
+                "Looks for satellites that can be added, by name or catalog number, and returns them. The first time the \
+                 names are loaded from the internet: ask again while it says loading",
+            ),
+            (
+                "add",
+                "integer",
+                "Catalog number of a satellite to put in the list, from find. Its frequencies and orbit arrive a few \
+                 seconds later, and it is followed then",
+            ),
+            (
+                "remove",
+                "string",
+                "Name of a satellite to take out of the list",
+            ),
         ],
     ),
     tool(
@@ -1177,6 +1194,30 @@ impl Station {
             }
             "window" => self.window_command(given)?,
             "satellite" => {
+                if let Some(text) = given.text("find")? {
+                    self.load_names();
+                    self.follow_catalog();
+                    let found = self.satellites_to_add(&text).into_iter().take(50);
+                    let found: Vec<Value> = found
+                        .map(|e| json!({"number": e.number, "name": e.name, "other_names": e.others}))
+                        .collect();
+                    return Ok(json!({
+                        "loading": self.catalog.is_loading(), "problem": self.catalog.problem, "satellites": found,
+                    }));
+                }
+                if let Some(number) = given.whole("add")? {
+                    let found = self.satellites_to_add(&number.to_string());
+                    let found = found.iter().find(|e| e.number == number as u64);
+                    let entry =
+                        found.ok_or("Nothing is known about this number. Look with find first")?;
+                    self.add_satellite(&entry.clone());
+                }
+                if let Some(name) = given.text("remove")? {
+                    let all = SATELLITES.iter().enumerate();
+                    let all = all.filter(|s| self.has_satellite(s.0));
+                    let index = find("satellite", &name, all, |s| s.1.name)?.0;
+                    self.remove_satellite(index);
+                }
                 if let Some(name) = given.text("satellite")? {
                     let all = SATELLITES.iter().enumerate();
                     let found = find("satellite", &name, all, |s| s.1.name)?;
@@ -2163,6 +2204,8 @@ impl Station {
             .collect();
         json!({
             "satellite": satellite.name,
+            "number": satellite.number,
+            "in_list": self.has_satellite(index),
             "outlook": outlook,
             "latitude": at.map(|p| p.latitude),
             "longitude": at.map(|p| p.longitude),

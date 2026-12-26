@@ -20,7 +20,7 @@ tells them neither your callsign nor your place.
 
 | Service | What for | When |
 |---|---|---|
-| [CelesTrak](https://celestrak.org) and [SatNOGS DB](https://db.satnogs.org) | Orbits of satellites | Once a day, or as chosen in Settings, Satellites |
+| [CelesTrak](https://celestrak.org) and [SatNOGS DB](https://db.satnogs.org) | Orbits of satellites; names and frequencies of those you add | Once a day, or as chosen in Settings, Satellites, and when you look for a satellite to add |
 | [NOAA](https://www.swpc.noaa.gov) and [wspr.live](https://wspr.live) | Space weather and reception reports | On the Propagation screen |
 | [GitHub](https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement) | New versions. Not on iPhone and iPad | After the start and every six hours; can be switched off in Settings, About |
 

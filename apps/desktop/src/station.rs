@@ -23,6 +23,7 @@ use perfect_sdr_engine::{
 use perfect_sdr_orbit::Location;
 
 use crate::borders::{Border, Pull};
+use crate::catalog::{self, Catalog};
 use crate::choice::{At, Choice, next_number};
 use crate::config::{self, Config, Heard};
 use crate::correct;
@@ -798,6 +799,8 @@ pub struct Station {
     pub history: Vec<(f64, Mode, f64)>,
 
     pub sky: Sky,
+    /// Satellites that can be added.
+    pub catalog: Catalog,
     pub propagation: Propagation,
     pub transponder: Transponder,
     pub scan: Scan,
@@ -950,6 +953,7 @@ impl Station {
                 ("Satellite", String::new()),
                 ("Comment", String::new()),
                 ("Search", String::new()),
+                (catalog::FIND, String::new()),
                 ("Sent", "59".into()),
                 ("Received", "59".into()),
                 ("Callsign", String::new()),
@@ -1081,6 +1085,7 @@ impl Station {
             defaults: Defaults::default(),
             history: Vec::new(),
             sky: Sky::new(),
+            catalog: Catalog::default(),
             propagation: Propagation::new(),
             transponder: Transponder::default(),
             scan: Scan::new(),
@@ -1402,6 +1407,7 @@ impl Station {
     /// Keeps orbits, passes and the shift of the receivers up to date.
     fn follow_satellites(&mut self) {
         let now = now();
+        self.follow_catalog();
         if self.ticks.is_multiple_of(20) || self.ticks == 1 {
             let every = match self.option("Orbit data") {
                 "Daily" => Some(86_400.0),
@@ -1455,10 +1461,10 @@ impl Station {
         })
     }
 
-    /// Satellites whose list is switched on.
+    /// Satellites that are in the list.
     pub fn satellites_wanted(&self) -> Vec<usize> {
         (0..SATELLITES.len())
-            .filter(|i| self.is_on(SATELLITES[*i].list))
+            .filter(|i| self.has_satellite(*i))
             .collect()
     }
 
@@ -1477,8 +1483,9 @@ impl Station {
     /// Tunes to what the followed satellite sends, unless a receiver is there already.
     pub fn tune_to_satellite(&mut self) {
         let satellite = &SATELLITES[self.tracked];
-        if satellite.channel_at(self.listened_mhz()).is_none() {
-            let channel = &satellite.channels[0];
+        if satellite.channel_at(self.listened_mhz()).is_none()
+            && let Some(channel) = satellite.channels.first()
+        {
             let hz = (channel.down * 1e6 - self.converter()).round();
             self.jump_with(hz, channel.receive_mode());
         }
@@ -3089,6 +3096,9 @@ impl Station {
 
     pub fn edit(&mut self, field: &'static str) {
         self.show_field(field);
+        if field == catalog::FIND {
+            self.load_names();
+        }
         self.editing = Some(field);
         self.wants_keyboard = true;
     }
@@ -3110,6 +3120,7 @@ impl Station {
                     match field {
                         _ if FORM.contains(&field) => self.save_contact(),
                         "Memory name" => self.rename_memory(),
+                        catalog::FIND => self.add_found(),
                         crate::phone::NEW | crate::phone::PORT => self.connect_typed(),
                         layouts::NAME => self.save_typed_layout(),
                         _ if schedule::FIELDS.contains(&field) => self.add_typed_plan(),

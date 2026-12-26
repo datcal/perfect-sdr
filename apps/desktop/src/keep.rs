@@ -7,6 +7,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
+use crate::catalog;
 use crate::commands::{LAYOUTS, SLIDERS, switches};
 use crate::layouts;
 use crate::orbit::SATELLITES;
@@ -35,7 +36,14 @@ const ELSEWHERE: [&str; 5] = [
 ];
 
 /// Filters of the logbook, which would hide contacts after a start.
-const PASSING: [&str; 5] = ["Search", "Band", "Contact mode", "Card state", "Group"];
+const PASSING: [&str; 6] = [
+    catalog::FIND,
+    "Search",
+    "Band",
+    "Contact mode",
+    "Card state",
+    "Group",
+];
 
 const STEP: &str = "Step, kHz";
 const LAYOUT: &str = "Layout";
@@ -92,6 +100,7 @@ impl Station {
 
     /// Sets the controls as they were when the app was closed. What the file says wrong is left out.
     pub fn restore(&mut self) {
+        self.learn_satellites();
         let set = self.config.set.clone();
         for (name, on) in kept_switches(&set) {
             if on {
@@ -136,6 +145,14 @@ impl Station {
 
     /// Sets one of them while the app runs, because it was changed on another device; `None` is the first state.
     pub fn set_control(&mut self, name: &str, value: Option<&str>) {
+        if Self::is_satellite_line(name) {
+            match value {
+                Some(value) => _ = self.config.set.insert(name.into(), value.into()),
+                None => _ = self.config.set.remove(name),
+            }
+            self.learn_satellites();
+            return;
+        }
         if !is_kept(name) {
             return;
         }

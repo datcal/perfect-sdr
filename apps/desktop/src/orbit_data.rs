@@ -27,7 +27,7 @@ const PAUSE: Duration = Duration::from_secs(2 * 60 * 60);
 /// When CelesTrak failed last.
 static FAILED: Mutex<Option<Instant>> = Mutex::new(None);
 
-fn folder() -> Option<PathBuf> {
+pub fn folder() -> Option<PathBuf> {
     Some(config::folder()?.join("orbits"))
 }
 

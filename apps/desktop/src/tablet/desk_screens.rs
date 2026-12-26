@@ -16,6 +16,8 @@ use crate::windows::{Inside, Module};
 
 /// Width of what is at the left of a map.
 const LIST: f32 = 320.0;
+/// Width of the table of passes.
+const PASSES: f32 = 640.0;
 /// Width of what is at the right of a picture or a list.
 const SIDE: f32 = 372.0;
 
@@ -50,7 +52,6 @@ impl Station {
     pub(super) fn satellite_desk(&mut self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let listening = self.tablet.listening && self.has_receiver_here();
         let both = self.tablet.both;
-        let open = self.tablet.sheet;
         let head = self.head(Some("Satellites"), cx);
         let head = match listening {
             true => {
@@ -65,6 +66,14 @@ impl Station {
                 )
                 .child(self.radio_button(cx))
                 .child(div().flex_1())
+                .children(
+                    self.satellite_menus(cx)
+                        .into_iter()
+                        .take(match self.window.0 {
+                            w if w < 1400.0 => 1,
+                            _ => 5,
+                        }),
+                )
                 .child(self.audio_button(cx))
                 .child(
                     pill("map too", "Show the map too", both)
@@ -75,28 +84,10 @@ impl Station {
                         .on_click(Self::act(cx, |s| s.tablet.listening = false)),
                 )
             }
-            false => {
-                let hours = format!(
-                    "Passes: {}, above {} {DOWN}",
-                    self.option("Hours ahead"),
-                    self.option("Lowest pass")
-                );
-                let map = format!("On the map {DOWN}");
-                head.child(self.radio_button(cx))
-                    .child(div().flex_1())
-                    .child(self.sheet_button(
-                        "passes",
-                        Sheet::Passes,
-                        pill("passes", hours, open == Some(Sheet::Passes)),
-                        cx,
-                    ))
-                    .child(self.sheet_button(
-                        "on map",
-                        Sheet::OnMap,
-                        pill("on map", map, open == Some(Sheet::OnMap)),
-                        cx,
-                    ))
-            }
+            false => head
+                .child(self.radio_button(cx))
+                .child(div().flex_1())
+                .children(self.satellite_menus(cx)),
         };
         let list = match listening {
             true => self.or_away(
@@ -104,7 +95,7 @@ impl Station {
                 |s, cx| s.satellite_receiver(cx).into_any_element(),
                 cx,
             ),
-            false => self.pass_list(cx).size_full().into_any_element(),
+            false => self.satellite_side(cx).into_any_element(),
         };
         let map = (!listening || both).then(|| match self.is_out(Module::Map) {
             true => self.away(vec![Module::Map], cx),
@@ -114,7 +105,23 @@ impl Station {
             }
         });
         let high = self.world_height();
-        let below = (!listening).then(|| self.pass_panel(cx));
+        let below = (!listening).then(|| {
+            let passes = self.is_roomy().then(|| {
+                div()
+                    .flex()
+                    .flex_none()
+                    .w(px(PASSES))
+                    .min_h_0()
+                    .child(self.passes_card(cx))
+            });
+            div()
+                .flex()
+                .flex_1()
+                .min_h_0()
+                .gap(px(8.0))
+                .child(self.pass_panel(cx).min_w_0())
+                .children(passes)
+        });
         let signal = listening.then(|| div().flex().flex_1().min_h_0().child(self.panes(cx)));
         let body = body()
             .child(

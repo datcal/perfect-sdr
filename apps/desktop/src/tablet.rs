@@ -12,6 +12,7 @@ mod desk_screens;
 mod listen;
 mod logbook;
 mod recordings;
+mod sat_menus;
 mod satellites;
 mod scan;
 mod settings;
@@ -94,6 +95,11 @@ pub enum Sheet {
     Tune,
     Passes,
     OnMap,
+    /// What the radio does while a satellite comes by, on a computer.
+    Follows,
+    PassRecording,
+    Orbits,
+    AddSatellite,
     LogMore,
     ScanMode,
     PropagationMap,
@@ -957,6 +963,16 @@ impl Station {
             Sheet::Tune => (Stands::Above("frequency"), 760.0, self.tune_sheet(cx)),
             Sheet::Passes => (Stands::BelowRight("passes"), 400.0, self.passes_sheet(cx)),
             Sheet::OnMap => (Stands::BelowRight("on map"), 300.0, self.on_map_sheet(cx)),
+            Sheet::Follows => (Stands::BelowRight("follows"), 300.0, self.follows_sheet(cx)),
+            Sheet::PassRecording => {
+                let content = self.pass_recording_sheet(cx);
+                (Stands::BelowRight("pass recording"), 300.0, content)
+            }
+            Sheet::Orbits => (Stands::BelowRight("orbits"), 300.0, self.orbits_sheet(cx)),
+            Sheet::AddSatellite => {
+                let content = self.add_satellite_sheet(cx);
+                (Stands::Below("add satellite"), 420.0, content)
+            }
             Sheet::LogMore => (Stands::BelowRight("log more"), 330.0, self.log_sheet(cx)),
             Sheet::ScanMode => (Stands::Middle, 420.0, self.scan_sheet(cx)),
             Sheet::PropagationMap => {
