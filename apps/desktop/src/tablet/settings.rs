@@ -40,13 +40,18 @@ impl Station {
                         .py(px(tight(3.0)))
                         .cursor_pointer()
                         .when(on, |d| d.bg(rgb(hue().button)).rounded(px(tight(10.0))))
-                        .child(div().flex_1().min_w_0().truncate().child(
-                            if page == "Radios" && !narrow {
-                                "Radios and correction"
-                            } else {
-                                name
-                            },
-                        ))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .truncate()
+                                .child(match (page, narrow) {
+                                    // The narrow list has no room for more.
+                                    ("Radios", true) => "Radios",
+                                    ("Radios", false) => "Radios and correction",
+                                    _ => name,
+                                }),
+                        )
                         .child(dim(format!("{value} {MORE}")).flex_none())
                         .on_click(Self::act(cx, move |s| {
                             s.page = page;
