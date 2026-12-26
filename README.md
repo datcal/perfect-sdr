@@ -19,14 +19,14 @@ The signals, callsigns and contacts in these pictures are made up; `--samples` s
 
 ### Desktop
 
-One screen for each job, and up to four radios at once, each with its own spectrum and waterfall. Every part can also have a
-window of its own.
+One screen for each job in the menu at the left, and up to four radios at once, each with its own spectrum and waterfall. Every
+part can also have a window of its own.
 
-![Receive on the desktop: a radio on the 2 m band and one on the 70 cm band](docs/screens/desktop-receive.png)
+![Listen on the desktop: a radio on the 2 m band and one on the 70 cm band](docs/screens/desktop-receive.png)
 
 | Satellites | Logbook | SSTV |
 |---|---|---|
-| ![Map with the ISS, its frequencies and the next passes](docs/screens/desktop-satellites.png) | ![List of contacts with a QSL card and a map](docs/screens/desktop-logbook.png) | ![A picture that is being received beside the waterfall](docs/screens/desktop-sstv.png) |
+| ![Satellites beside the map with the ISS, where to look and what to listen to](docs/screens/desktop-satellites.png) | ![List of contacts with a QSL card and a map](docs/screens/desktop-logbook.png) | ![A picture that is being received beside the waterfall](docs/screens/desktop-sstv.png) |
 
 ### iPad
 
