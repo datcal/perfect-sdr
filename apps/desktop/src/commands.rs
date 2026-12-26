@@ -1270,6 +1270,9 @@ impl Station {
                             self.way_back()
                                 .ok_or("The receiver did not come here from another frequency")?;
                             self.leave_qo100();
+                            if crate::theme::desk() {
+                                self.tablet.stop_listening();
+                            }
                         }
                         None => self.show_transponder(),
                     }

@@ -66,6 +66,8 @@ pub struct Tablet {
     listening: bool,
     /// Which signal of the followed satellite that page is about, on a computer.
     signal: usize,
+    /// Where its receiver was before.
+    stay: Option<sat_page::Stay>,
     /// The list has all satellites and not only the favorites, and which of them.
     every: bool,
     only: crate::catalog::Only,

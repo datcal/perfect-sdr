@@ -9,6 +9,7 @@ use super::{ADIF, Device, Running};
 use crate::commands;
 use crate::config::Place;
 use crate::mcp;
+use crate::orbit::SATELLITES;
 use crate::records::Ask;
 
 /// Each tool answers without arguments or says what it needs, and refuses an argument that it does not know.
@@ -446,6 +447,42 @@ fn satellites_rise_and_the_way_back_from_qo_100_works(cx: &mut TestAppContext) {
     }
     app.call("satellite", json!({"go": "Back"}));
     assert_eq!(receiver(&mut app), before);
+
+    // Leaving the page of a signal does the same, also after several of them.
+    for signals in [&["SSTV", "Repeater"][..], &["Transponder"]] {
+        let satellite = if signals.len() > 1 { "ISS" } else { "QO-100" };
+        app.call("satellite", json!({"satellite": satellite}));
+        for signal in signals {
+            app.call("satellite", json!({"listen": signal}));
+            assert_ne!(receiver(&mut app), before, "{signal}");
+        }
+        app.call("satellite", json!({"listen": "none"}));
+        assert_eq!(receiver(&mut app), before, "{satellite}");
+        assert_eq!(app.look(|s| SATELLITES[s.tracked].name), satellite);
+    }
+
+    // The picture of the transponder is kept in the middle, which must not open its page again.
+    app.call(
+        "satellite",
+        json!({"satellite": "QO-100", "listen": "Transponder"}),
+    );
+    app.wait(1.0);
+    app.look(|s| s.tablet.stop_listening());
+    app.wait(3.0);
+    assert!(app.look(|s| s.signal_shown().is_none()));
+    app.look(|s| s.tune_back());
+
+    // Another satellite, too, but not once it was tuned somewhere else by hand.
+    app.call("satellite", json!({"satellite": "ISS", "listen": "SSTV"}));
+    app.call("satellite", json!({"satellite": "RS-44"}));
+    assert_eq!(receiver(&mut app), before);
+    app.call("satellite", json!({"listen": "Transponder"}));
+    app.call(
+        "receiver",
+        json!({"screen": "Satellites", "frequency_hz": 145.2e6}),
+    );
+    app.call("satellite", json!({"listen": "none"}));
+    assert_eq!(receiver(&mut app).0, 145.2e6);
 }
 
 #[gpui::test]

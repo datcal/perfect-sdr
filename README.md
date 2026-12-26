@@ -192,7 +192,8 @@ weather or fixed ones. The star makes one a favorite, and the favorites are in f
 the CubeSats AO-73, AO-91, JO-97 and SONATE-2.
 
 **Listen** at a signal opens a page made for it: pictures for SSTV, the frequency to send on, a microphone test and the log for
-repeaters and transponders, recording for the rest. The button at the upper left leads back. This is on computers; an iPad and an
+repeaters and transponders, recording for the rest. The button at the upper left leads back, and the
+radio to what it received before, unless it is recording. This is on computers; an iPad and an
 iPhone have the satellites that came with the app and the favorites synced from a computer.
 
 Tick a pass in the list and it is recorded by itself, from rise to set; **Record every pass** under Recording does that for all of them.

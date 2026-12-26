@@ -390,7 +390,10 @@ impl Station {
             return;
         }
         let hz = (channel.down * 1e6 - self.converter()).round();
-        self.jump_with(hz, channel.receive_mode());
+        match desk() {
+            true => self.tune_to_signal(hz, channel.receive_mode()),
+            false => self.jump_with(hz, channel.receive_mode()),
+        }
         self.tablet.listening = true;
     }
 
@@ -986,6 +989,9 @@ impl Station {
             .min_h_0()
             // Upright, all lines of the beacon need this much.
             .map(|d| match upright {
+                _ if desk() => d
+                    .flex_none()
+                    .h(px((self.window.1 * 0.3).clamp(268.0, 330.0))),
                 true => d.flex_none().h(px(tight(290.0))),
                 false => d.flex_1().min_h(px(tight(290.0))),
             })
@@ -998,8 +1004,13 @@ impl Station {
                     .overflow_hidden()
                     .child(rounded_off(tight(14.0), None)),
             )
-            .child(self.beacon_card(cx).flex_1().min_w_0())
-            .child(self.dish_card(cx).flex_1().min_w_0());
+            .children(
+                match desk() {
+                    true => [self.dish_desk(cx), self.beacon_desk(cx)],
+                    false => [self.beacon_card(cx), self.dish_card(cx)],
+                }
+                .map(|c| c.flex_1().min_w_0()),
+            );
         let signal = column()
             .flex_1()
             .min_w_0()
