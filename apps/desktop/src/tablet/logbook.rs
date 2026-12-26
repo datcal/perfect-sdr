@@ -329,15 +329,7 @@ impl Station {
         // The card is drawn 12 pixels away from each side.
         let width = wide(if upright { 392.0 } else { 360.0 }) + 24.0;
         let picture = self.within_area(inside, (width, width * 2.0), |s| s.card_picture(&c));
-        let design = self.choice("Card design");
-        let designs = crate::panels::choices("Card design");
-        let designs = Self::segments(
-            "designs",
-            designs.iter().copied().enumerate(),
-            Some(design),
-            cx,
-            |s, i| s.set_choice("Card design", i),
-        );
+        let designs = self.design_chips(cx);
         let (sent, received) = (c.card_sent, c.card == "Received");
         let (id, same) = (c.id.clone(), c.id.clone());
         let buttons = [
@@ -679,6 +671,12 @@ impl Station {
                         "out",
                         "Export ADIF file".into(),
                         |s| s.file_wish = Some(FileWish::Export),
+                        cx,
+                    ))
+                    .child(deed(
+                        "edit",
+                        "Edit the QSL card".into(),
+                        Self::open_card_editor,
                         cx,
                     ))
                     .child(deed(

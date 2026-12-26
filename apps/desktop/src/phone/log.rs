@@ -7,6 +7,7 @@ use perfect_sdr_orbit::Location;
 
 use super::Page;
 use super::kit::*;
+use crate::cards::DESIGN;
 use crate::logbook::distance;
 use crate::orbit;
 use crate::records::{Contact, FileWish};
@@ -396,15 +397,17 @@ impl Station {
         // The card is drawn 12 pixels away from each side.
         let width = area.0.min(520.0).min(area.1 * 1.3);
         let card = self.within_area(inside, (width, width * 2.0), |s| s.card_picture(&c));
-        let design = self.choice("Card design");
-        let designs = crate::panels::choices("Card design")
-            .iter()
-            .enumerate()
-            .map(|(i, name)| {
-                chip(*name, *name, i == design)
-                    .on_click(Self::act(cx, move |s| s.set_choice("Card design", i)))
-            });
+        let chosen = self.card_design();
+        let designs = Self::entries(DESIGN).into_iter().map(|name| {
+            chip(name, name, name == chosen.name)
+                .on_click(Self::act(cx, move |s| s.choose_card(name)))
+        });
         let mut designs: Vec<_> = designs.collect();
+        // In front, because the others do not fit beside each other.
+        designs.insert(
+            0,
+            chip("edit card", "Edit card", false).on_click(Self::act(cx, Self::open_card_editor)),
+        );
         designs.push(
             chip("save card", "Save card", false).on_click(Self::act(cx, Self::save_selected_card)),
         );
@@ -489,6 +492,12 @@ impl Station {
             remark(count).into_any_element(),
             self.option_line("Show contacts with card", "Card state", cx),
             caption("Cards").into_any_element(),
+            self.deed_line(
+                "Edit card",
+                self.card_design().name.clone(),
+                cx,
+                Self::open_card_editor,
+            ),
             self.deed_line("Save all waiting cards", "", cx, Self::ask_save_cards),
             self.deed_line("Print waiting cards", "", cx, Self::ask_print_cards),
             caption("ADIF file").into_any_element(),

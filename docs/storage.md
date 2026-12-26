@@ -13,6 +13,7 @@ on a Mac and `%APPDATA%\perfect-sdr` on Windows.
 | `error-reports.json` | Reports of errors, those that wait and those that were sent, see [errors.md](errors.md) |
 | `errors.txt`, `errors-old.txt` | The error log, see [errors.md](errors.md). On an iPad it is in the Files app |
 | `unsent-errors.json` | Errors that wait for your server, only if you have set one |
+| `cards/` | Your own designs of QSL cards, see [cards/README.md](../cards/README.md). On an iPad they are in the Files app, in Cards beside Themes |
 | `themes/` | Your own themes. On an iPad they are in the Files app, under On My iPad, Perfect SDR, Perfect SDR, Themes |
 
 `DEVICE` is a random name that a computer gets at its first start. It is the line `device` in `desktop.conf`.

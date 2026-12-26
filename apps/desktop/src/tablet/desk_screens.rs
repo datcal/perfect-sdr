@@ -406,14 +406,7 @@ impl Station {
         let (sent, received) = (c.card_sent, c.card == "Received");
         let content = (self.tablet.line == Some("Card")).then(|| {
             let (id, same) = (c.id.clone(), c.id.clone());
-            let designs = crate::panels::choices("Card design").iter().copied();
-            let designs = Self::segments(
-                "designs",
-                designs.enumerate(),
-                Some(self.choice("Card design")),
-                cx,
-                |s, i| s.set_choice("Card design", i),
-            );
+            let designs = self.design_chips(cx);
             column().gap(px(8.0)).child(designs).child(
                 row()
                     .gap(px(10.0))
@@ -434,6 +427,7 @@ impl Station {
             (true, _) => "Sent",
             _ => "Not sent",
         };
+        let state = format!("{}, {}", self.card_design().name, state.to_lowercase());
         let card_line = self.value_line("Card", "Card design", state, content, cx);
         let card = card()
             .id("card")

@@ -55,8 +55,12 @@ const PAUSE: Duration = Duration::from_secs(15 * 60);
 
 /// Settings that a person wants everywhere. What is not here belongs to one computer: its devices and folders, what is
 /// used while listening, such as filters and steps, and the microphone.
-const EVERYWHERE: [&str; 15] = [
+const EVERYWHERE: [&str; 19] = [
     "Callsign",
+    crate::cards::OWN[0].0,
+    crate::cards::OWN[1].0,
+    crate::cards::OWN[2].0,
+    crate::cards::OWN[3].0,
     "Grid locator",
     "Height, m",
     "Reconnect by itself",
@@ -852,7 +856,8 @@ mod tests {
             let known = crate::commands::switches().any(|s| s == name)
                 || crate::panels::CHOICES.iter().any(|c| c.0 == name)
                 || !Station::entries(name).is_empty()
-                || ["Callsign", "Grid locator", "Height, m"].contains(&name);
+                || ["Callsign", "Grid locator", "Height, m"].contains(&name)
+                || crate::cards::OWN.iter().any(|o| o.0 == name);
             assert!(known, "{name}");
         }
     }

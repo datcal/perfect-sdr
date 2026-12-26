@@ -1,4 +1,4 @@
-land.txt is the 1:110m land outline of Natural Earth 4.1.0 (https://www.naturalearthdata.com, public domain),
+land.txt and antarctica.txt are the 1:110m land outline of Natural Earth 4.1.0 (https://www.naturalearthdata.com, public domain),
 taken from the file land-110m.json of the npm package world-atlas 2.0.2 and rounded to 0.1 degree.
 The package has this license:
 

@@ -28,7 +28,7 @@ dns-lookup = "3"
 nusb = "0.2"
 gpui = { version = "0.3", default-features = false, features = ["font-kit"] }
 gpui_platform = { version = "0.3", features = ["font-kit"] }
-image = { version = "0.25", default-features = false, features = ["png"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 gpui_renderer_wgpu = "0.3"
 gpui_platform_ios = "0.3"
 objc2 = "0.6"
@@ -52,7 +52,7 @@ toml = "1"
 base64 = "0.22"
 log = "0.4"
 uuid = { version = "1", features = ["v4"] }
-resvg = { version = "0.49", default-features = false, features = ["text"] }
+resvg = { version = "0.49", default-features = false, features = ["text", "raster-images"] }
 
 # What GPUI cannot do on Linux yet; see CHANGES.md in both folders.
 [patch.crates-io]

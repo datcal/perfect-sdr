@@ -1,0 +1,184 @@
+# SPDX-License-Identifier: MPL-2.0
+# A picture of your own with the details below it. The format is described in cards/README.md.
+
+format = 1
+name = "Photo"
+background = "#ffffff"
+
+[[part]]
+kind = "picture"
+at = [0, 0]
+size = [1400, 735]
+file = "example"
+
+[[part]]
+kind = "box"
+at = [0, 0]
+size = [1400, 300]
+color = "#0b1c2c"
+opacity = 0.5
+fade = true
+
+[[part]]
+kind = "text"
+text = "{my_callsign}"
+at = [56, 190]
+size = 168
+font = "Work Sans"
+weight = 700
+color = "#ffffff"
+spacing = -3
+fit = 840
+
+[[part]]
+kind = "text"
+text = "{my_place}, {my_locator}"
+at = [62, 262]
+size = 33
+font = "Work Sans"
+weight = 500
+color = "#ffffff"
+fit = 800
+
+[[part]]
+kind = "text"
+text = "To radio"
+at = [1344, 76]
+size = 26
+font = "Work Sans"
+weight = 500
+color = "#ffffff"
+align = "right"
+
+[[part]]
+kind = "text"
+text = "{their_callsign}"
+at = [1344, 138]
+size = 62
+font = "Work Sans"
+weight = 700
+color = "#ffffff"
+align = "right"
+spacing = -1
+fit = 420
+
+[[part]]
+kind = "text"
+text = "Photo: NASA/JPL-Caltech"
+at = [1376, 720]
+size = 17
+font = "Work Sans"
+color = "#ffffff"
+align = "right"
+needs = "example_photo"
+
+[[part]]
+kind = "text"
+text = "Date"
+at = [60, 790]
+size = 24
+font = "Work Sans"
+color = "#6d6a66"
+
+[[part]]
+kind = "text"
+text = "{date}"
+at = [60, 842]
+size = 44
+font = "Work Sans"
+weight = 700
+color = "#16181a"
+fit = 279.2
+
+[[part]]
+kind = "text"
+text = "UTC"
+at = [353.2, 790]
+size = 24
+font = "Work Sans"
+color = "#6d6a66"
+
+[[part]]
+kind = "text"
+text = "{utc}"
+at = [353.2, 842]
+size = 44
+font = "Work Sans"
+weight = 700
+color = "#16181a"
+fit = 153.6
+
+[[part]]
+kind = "text"
+text = "Band"
+at = [520.8, 790]
+size = 24
+font = "Work Sans"
+color = "#6d6a66"
+
+[[part]]
+kind = "text"
+text = "{band}"
+at = [520.8, 842]
+size = 44
+font = "Work Sans"
+weight = 700
+color = "#16181a"
+fit = 153.6
+
+[[part]]
+kind = "text"
+text = "Mode"
+at = [688.4, 790]
+size = 24
+font = "Work Sans"
+color = "#6d6a66"
+
+[[part]]
+kind = "text"
+text = "{mode}"
+at = [688.4, 842]
+size = 44
+font = "Work Sans"
+weight = 700
+color = "#16181a"
+fit = 153.6
+
+[[part]]
+kind = "text"
+text = "Report"
+at = [855.9, 790]
+size = 24
+font = "Work Sans"
+color = "#6d6a66"
+
+[[part]]
+kind = "text"
+text = "{report}"
+at = [855.9, 842]
+size = 44
+font = "Work Sans"
+weight = 700
+color = "#16181a"
+fit = 120.1
+
+[[part]]
+kind = "text"
+text = "Operator"
+at = [1340, 790]
+size = 24
+font = "Work Sans"
+color = "#6d6a66"
+align = "right"
+needs = "my_name"
+
+[[part]]
+kind = "text"
+text = "{my_name}"
+at = [1340, 842]
+size = 44
+font = "Work Sans"
+weight = 700
+color = "#16181a"
+align = "right"
+fit = 340

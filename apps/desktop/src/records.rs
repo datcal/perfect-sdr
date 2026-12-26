@@ -6,6 +6,7 @@
 //! disk; if that fails the person is told, and what they typed stays in the fields.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use gpui::Context;
 #[cfg(not(target_os = "ios"))]
@@ -14,11 +15,11 @@ use std::collections::BTreeMap;
 
 use perfect_sdr_logbook::{Card, Contact as Entry, Fields, Store, adif, new_id};
 
+use crate::card::{Design, Facts};
 use crate::files::{self, Folder};
 use crate::panels::GROUPS;
 use crate::station::*;
-use crate::theme::theme;
-use crate::{card, config, print};
+use crate::{config, print};
 
 /// A contact as the screens show it.
 #[derive(Clone, Default)]
@@ -303,6 +304,8 @@ pub enum FileWish {
     Recording,
     /// The folder that all devices share.
     SyncFolder,
+    /// For the card editor.
+    CardPicture,
 }
 
 /// What a question in the middle of the window is about.
@@ -311,6 +314,7 @@ pub enum Ask {
     DeleteContact(String),
     DeleteMemory(String),
     DeleteRecording(PathBuf),
+    DeleteCardDesign(String),
     SaveCards,
     PrintCards,
 }
@@ -570,6 +574,10 @@ impl Station {
                     "Delete",
                 )
             }
+            Some(Ask::DeleteCardDesign(name)) => (
+                format!("Delete the card design {name}? It cannot be brought back."),
+                "Delete",
+            ),
             Some(Ask::SaveCards) => {
                 let count = plural(self.waiting_cards().map_or(0, |w| w.len()), "card");
                 (
@@ -596,6 +604,7 @@ impl Station {
             Some(Ask::DeleteContact(id)) => self.delete_contact(&id),
             Some(Ask::DeleteMemory(id)) => self.delete_memory(&id),
             Some(Ask::DeleteRecording(path)) => self.delete_recording(&path),
+            Some(Ask::DeleteCardDesign(name)) => self.delete_design(&name),
             Some(Ask::SaveCards) => self.save_cards(cx),
             Some(Ask::PrintCards) => self.print_cards(cx),
             None => return,
@@ -718,7 +727,7 @@ impl Station {
         use crate::ios::{Choice, choose};
         self.choosing = Some((wish, String::new()));
         match wish {
-            FileWish::Import | FileWish::Recording => choose(Choice::Open),
+            FileWish::Import | FileWish::Recording | FileWish::CardPicture => choose(Choice::Open),
             FileWish::SyncFolder => choose(Choice::Folder),
             FileWish::Export => {
                 let path = std::env::temp_dir().join(format!("Logbook {}.adi", date()));
@@ -744,6 +753,7 @@ impl Station {
                 self.tell(Ok(done));
             }
             FileWish::Recording => self.play_chosen(&path),
+            FileWish::CardPicture => self.use_picture(&path),
             FileWish::SyncFolder => self.use_sync_folder(&path),
         }
     }
@@ -782,22 +792,23 @@ impl Station {
                 })
                 .detach();
             }
-            FileWish::Recording => {
+            FileWish::Recording | FileWish::CardPicture => {
+                let plays = matches!(wish, FileWish::Recording);
                 let paths = cx.prompt_for_paths(PathPromptOptions {
                     files: true,
                     directories: false,
                     multiple: false,
-                    prompt: Some("Play".into()),
+                    prompt: Some(if plays { "Play" } else { "Use this picture" }.into()),
                 });
                 cx.spawn(async move |this, cx| {
                     let chosen = paths.await;
                     let _ = this.update(cx, |this, cx| {
                         match chosen {
-                            Ok(Ok(Some(paths))) => {
-                                if let Some(path) = paths.first() {
-                                    this.play_chosen(path);
-                                }
-                            }
+                            Ok(Ok(Some(paths))) => match paths.first() {
+                                Some(path) if plays => this.play_chosen(path),
+                                Some(path) => this.use_picture(path),
+                                None => {}
+                            },
                             Ok(Err(e)) => this.say(format!("No window to choose a file: {e}")),
                             _ => return,
                         }
@@ -858,24 +869,25 @@ impl Station {
     // Cards
 
     /// Folder and name for the picture of a card, and what is needed to draw it.
-    fn card_job(&self) -> Result<(PathBuf, usize, String, String), String> {
-        let own = self.text("Callsign").trim().to_uppercase();
-        if own.is_empty() {
+    fn card_job(&self) -> Result<(PathBuf, Arc<Design>), String> {
+        if self.text("Callsign").trim().is_empty() {
             return Err("Enter your callsign first".into());
         }
-        let folder = files::folder(Folder::Pictures)?;
-        Ok((
-            folder,
-            self.choice("Card design"),
-            own,
-            theme().font.to_string(),
-        ))
+        Ok((files::folder(Folder::Pictures)?, self.card_design()))
+    }
+
+    fn with_facts(&self, contacts: Vec<Contact>) -> Vec<(Contact, Facts)> {
+        let facts = |c: Contact| {
+            let facts = self.card_facts(&c);
+            (c, facts)
+        };
+        contacts.into_iter().map(facts).collect()
     }
 
     pub fn save_card(&mut self, id: &str) -> Result<PathBuf, String> {
-        let (folder, design, own, font) = self.card_job()?;
+        let (folder, design) = self.card_job()?;
         let contact = self.contact_by_id(id).ok_or("There is no such contact")?;
-        write_card(&folder, design, &own, &font, contact)
+        write_card(&folder, &design, &self.card_facts(contact), contact)
     }
 
     pub fn save_selected_card(&mut self) {
@@ -929,14 +941,14 @@ impl Station {
 
     /// Draws all waiting cards beside the window, which goes on.
     pub fn save_cards(&mut self, cx: &mut Context<Self>) -> Result<String, String> {
-        let (folder, design, own, font) = self.card_job()?;
-        let contacts = self.waiting_cards()?;
+        let (folder, design) = self.card_job()?;
+        let contacts = self.with_facts(self.waiting_cards()?);
         let what = format!("{} in {}", plural(contacts.len(), "card"), folder.display());
         let done = format!("Saved {what}");
         let work = cx.background_executor().spawn(async move {
             contacts
                 .iter()
-                .try_for_each(|c| write_card(&folder, design, &own, &font, c).map(|_| ()))
+                .try_for_each(|(c, facts)| write_card(&folder, &design, facts, c).map(|_| ()))
         });
         cx.spawn(async move |this, cx| {
             let result = work.await.map(|()| done);
@@ -970,7 +982,8 @@ impl Station {
         contacts: Vec<Contact>,
         cx: &mut Context<Self>,
     ) -> Result<String, String> {
-        let (_, design, own, font) = self.card_job()?;
+        let (_, design) = self.card_job()?;
+        let contacts = self.with_facts(contacts);
         let name = format!("QSL cards {} {}", date(), clock_at(now()).replace(':', ""));
         let path = files::folder(Folder::Documents)?.join(format!("{name}.pdf"));
         let what = format!("{} in {}", plural(contacts.len(), "card"), path.display());
@@ -978,7 +991,7 @@ impl Station {
         let work = cx.background_executor().spawn(async move {
             let cards = contacts
                 .iter()
-                .map(|c| card::png(design, &own, &font, c))
+                .map(|(_, facts)| design.png(facts))
                 .collect::<Result<Vec<_>, _>>()?;
             perfect_sdr_logbook::write_safely(&file, &print::pdf(&cards)?)
                 .map_err(|e| format!("Cannot write {}: {e}", file.display()))
@@ -1103,12 +1116,11 @@ impl Station {
 
 fn write_card(
     folder: &Path,
-    design: usize,
-    own: &str,
-    font: &str,
+    design: &Design,
+    facts: &Facts,
     c: &Contact,
 ) -> Result<PathBuf, String> {
-    let file = card::png(design, own, font, c)?;
+    let file = design.png(facts)?;
     // A card that is made again replaces the older picture of the same contact.
     let name = format!("QSL {} {} {}", c.call, c.date, c.time.replace(':', ""));
     let path = folder.join(format!("{}.png", files::clean(name.trim())));

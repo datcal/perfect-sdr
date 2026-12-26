@@ -366,6 +366,8 @@ impl Station {
         }
         add(self.shared.google_access(), "(secret)");
         add(self.text("Callsign"), "(callsign)");
+        add(self.text(crate::cards::OWN[0].0), "(name)");
+        add(self.text(crate::cards::OWN[1].0), "(place)");
         let grid = self.text("Grid locator").trim();
         add(grid, "(place)");
         add(grid.get(..4).unwrap_or_default(), "(place)");

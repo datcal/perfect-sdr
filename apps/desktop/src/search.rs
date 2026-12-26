@@ -403,7 +403,7 @@ impl Station {
         }
 
         // Things to do that are only beside a list, in a menu or on a key.
-        let more: [Extra; 11] = [
+        let more: [Extra; 12] = [
             (
                 "Sample signals",
                 "Recordings",
@@ -434,6 +434,10 @@ impl Station {
             ("Mute or unmute", "Receiver", "Mute", Self::toggle_mute),
             ("Start or stop", "Radio", "Start or stop", |s| {
                 s.toggle_radio()
+            }),
+            ("Edit QSL card", "Logbook", "Card editor", |s| {
+                s.show(Screen::Logbook);
+                s.open_card_editor()
             }),
             ("Open theme folder", "Look", "Theme", |s| {
                 s.open_themes = true
@@ -574,7 +578,6 @@ impl Station {
         }
         for (name, labels) in CHOICES {
             let screen = match name {
-                "Card design" => Screen::Logbook,
                 "Picture mode" => Screen::Sstv,
                 _ => Screen::Receive,
             };
