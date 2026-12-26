@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 
-//! The transmitter, a part of the Listen screen on a computer and a screen of its own elsewhere: what would be sent is made as a transmitter makes it, and goes into a recording, which the app
+//! The transmitter, a part of the Listen screen where that has three columns, and a screen of its own elsewhere: what would be sent is made as a transmitter makes it, and goes into a recording, which the app
 //! then receives like any other signal. So one hears how one would sound. Nothing goes on the air: there is no code that
 //! reaches a transmitter.
 
@@ -147,15 +147,15 @@ impl Station {
         }
     }
 
-    /// Whether one can choose where to send: only a computer shows it, and QO-100 has its own rule.
+    /// Whether one can choose where to send: only the three columns show it, and QO-100 has its own rule.
     pub fn chooses_way(&self) -> bool {
-        desk() && self.receiver().is_some() && self.qo100_downlink().is_none()
+        self.has_columns() && self.receiver().is_some() && self.qo100_downlink().is_none()
     }
 
     /// Without a receiver there is nothing to send on the frequency of.
     pub fn sending_way(&self) -> &'static str {
         match self.receiver() {
-            _ if !desk() => SAME,
+            _ if !self.has_columns() => SAME,
             None => OTHER,
             Some(_) => self.option(WAY),
         }

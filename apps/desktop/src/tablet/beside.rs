@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 
-//! What a contact needs beside the waterfall of the Listen screen of a computer: the log, and below it the transmitter.
+//! What a contact needs beside the waterfall of the Listen screen: the log, and below it the transmitter.
 //! One hears a station, answers it and writes it down without leaving the screen.
 
 use gpui::{Context, Div, Stateful, div, prelude::*, px, rgb};
@@ -83,10 +83,15 @@ impl Station {
 
     /// Whether the part to transmit is in front of the person.
     pub fn can_send_here(&self) -> bool {
-        desk()
+        self.has_columns()
             && self.screen == Screen::Receive
             && self.tablet.page.is_none()
             && self.has_beside(SEND)
+    }
+
+    /// Whether the keyboard on the screen covers a part of it. The narrow strip of a real keyboard does not count.
+    fn is_covered(&self) -> bool {
+        self.tablet.keyboard > 150.0
     }
 
     /// Shows a part of the Listen screen.
@@ -165,17 +170,32 @@ impl Station {
 
     /// The third column: the log, and below it the transmitter.
     pub(super) fn beside(&self, cx: &mut Context<Self>) -> Option<[AnyElement; 2]> {
-        let (log, send) = (self.has_beside(LOG), self.has_beside(SEND));
+        let (mut log, mut send) = (self.has_beside(LOG), self.has_beside(SEND));
         if !log && !send {
             return None;
         }
+        // Above the keyboard on the screen there is only room for what is typed into, and to stop.
+        let typed = self.editing.filter(|_| self.is_covered());
+        let sent = [SHIFT, transmit::SEND_MHZ, transmit::TEXT];
+        let mut button = false;
+        if typed.is_some_and(|field| sent.contains(&field)) {
+            log = false;
+        } else if typed.is_some() && log {
+            button = send && (self.is_testing() || self.window.1 >= 560.0);
+            send = false;
+        }
+        let button = button.then(|| {
+            let morse = self.sending_place().mode == Mode::Cw;
+            card().flex_none().child(self.send_button(morse, cx))
+        });
         let parts = column()
             .flex_none()
             .w(px(self.extent(Part::Beside)))
             .min_h_0()
             .gap(px(8.0))
             .children(log.then(|| self.log_part(cx)))
-            .children(send.then(|| self.send_part(log, cx)));
+            .children(send.then(|| self.send_part(log, cx)))
+            .children(button);
         let border = self.border(Border::Part(Part::Beside), cx);
         Some([border.into_any_element(), parts.into_any_element()])
     }
@@ -183,8 +203,9 @@ impl Station {
     fn log_part(&self, cx: &mut Context<Self>) -> Div {
         let typed = !self.text(LINE).trim().is_empty();
         let since = self.tablet.quick.since.filter(|_| typed);
+        let low = self.is_covered();
         // In a low window the transmitter needs the place of the last contacts.
-        let roomy = self.window.1 >= 780.0 || !self.has_beside(SEND);
+        let roomy = self.window.1 >= sized(900.0, 780.0) || !self.has_beside(SEND);
         let head = row()
             .flex_none()
             .gap(px(8.0))
@@ -209,7 +230,7 @@ impl Station {
             );
         card()
             .flex_1()
-            .min_h(px(290.0))
+            .min_h(px(if low { 0.0 } else { sized(364.0, 290.0) }))
             .child(head)
             .child(self.log_place(cx))
             .child(
@@ -315,29 +336,23 @@ impl Station {
         {
             known.child(format!("From now on {} {mode}", short(*hz)))
         } else if self.quick_by_hand() {
-            known.child(dim("The frequency was typed.")).child(
-                div()
-                    .id("as receiver")
-                    .cursor_pointer()
-                    .underline()
-                    .child("Take that of the receiver")
-                    .on_click(Self::act(cx, |s| {
-                        s.quick_from_receiver();
-                        s.edit(LINE);
-                    })),
-            )
+            let back = chip("as receiver", "As the receiver", false);
+            known.child(aside(
+                "Typed frequency".into(),
+                back.on_click(Self::act(cx, |s| {
+                    s.quick_from_receiver();
+                    s.edit(LINE);
+                })),
+            ))
         } else if let Some(satellite) = self.tablet.quick.satellite {
-            known.child(dim(format!("Through {satellite}"))).child(
-                div()
-                    .id("no satellite")
-                    .cursor_pointer()
-                    .underline()
-                    .child("Not through the satellite")
-                    .on_click(Self::act(cx, |s| {
-                        s.tablet.quick.satellite = None;
-                        s.edit(LINE);
-                    })),
-            )
+            let back = chip("no satellite", "Not through it", false);
+            known.child(aside(
+                format!("Through {satellite}"),
+                back.on_click(Self::act(cx, |s| {
+                    s.tablet.quick.satellite = None;
+                    s.edit(LINE);
+                })),
+            ))
         } else {
             known
                 .child(dim("Callsign, reports, name, then Enter."))
@@ -394,14 +409,14 @@ impl Station {
                 row()
                     .id(("last contact", i))
                     .flex_none()
-                    .h(px(27.0))
+                    .h(px(sized(40.0, 27.0)))
                     .gap(px(8.0))
                     .border_t_1()
                     .border_color(rgb(hue().line))
                     .whitespace_nowrap()
                     .cursor_pointer()
                     .text_size(px(small()))
-                    .child(dim(when).flex_none().w(px(58.0)).truncate())
+                    .child(dim(when).flex_none().w(px(sized(72.0, 58.0))).truncate())
                     .child(
                         bold(c.call.clone())
                             .flex_1()
@@ -410,7 +425,7 @@ impl Station {
                             .text_color(rgb(hue().text_strong)),
                     )
                     .child(div().flex_1().min_w_0().truncate().child(c.name.clone()))
-                    .child(dim(c.band.clone()).flex_none().w(px(44.0)))
+                    .child(dim(c.band.clone()).flex_none().w(px(sized(50.0, 44.0))))
                     .on_click(Self::act(cx, move |s| {
                         s.show_with_receiver(Screen::Logbook);
                         s.contact = i;
@@ -437,7 +452,7 @@ impl Station {
                     .when(self.can_correct_last(), |d| {
                         d.child(
                             chip("quick again", "Correct last", false)
-                                .h(px(22.0))
+                                .h(px(sized(32.0, 22.0)))
                                 .on_click(Self::act(cx, Self::quick_again)),
                         )
                     }),
@@ -467,8 +482,8 @@ impl Station {
             .whitespace_nowrap()
             .child(
                 div()
-                    .text_size(px(28.0))
-                    .line_height(px(32.0))
+                    .text_size(px(sized(34.0, 28.0)))
+                    .line_height(px(sized(40.0, 32.0)))
                     .font_family(theme().numbers.clone())
                     .text_color(rgb(hue().text_strong))
                     .child(mhz(place.hz)),
@@ -530,7 +545,7 @@ impl Station {
                     )
                     .child(
                         pictured("play", "play", "Listen", false)
-                            .h(px(26.0))
+                            .h(px(sized(38.0, 26.0)))
                             .on_click(Self::act(cx, Self::hear_test)),
                     )
             }));
@@ -538,7 +553,7 @@ impl Station {
             .relative()
             .min_h(px(170.0))
             .overflow_hidden()
-            .p(px(10.0))
+            .p(px(tight(14.0)))
             .gap(px(8.0))
             .rounded(px(tight(14.0)))
             .bg(rgb(hue().panel))
@@ -549,7 +564,7 @@ impl Station {
             }))
             .when(!below, |d| d.flex_1())
             .child(head)
-            .child(values)
+            .child(self.scrolls("send values", values, cx))
             .child(self.send_button(morse, cx))
     }
 
@@ -590,7 +605,7 @@ impl Station {
         let gain = format!("{gain:.0} %");
         [
             self.slide_row("Mic gain", Slider::Microphone, gain, cx)
-                .min_h(px(26.0)),
+                .min_h(px(sized(44.0, 26.0))),
             voice,
         ]
     }
@@ -616,7 +631,10 @@ impl Station {
                     true => "Test in Morse".into(),
                     false => "Speak a test".into(),
                 },
-                format!("Not on the air. {SEND_KEYS}"),
+                match desk() {
+                    true => format!("Not on the air. {SEND_KEYS}"),
+                    false => "Not on the air. Press again to stop".into(),
+                },
             ),
         };
         row()
@@ -624,7 +642,7 @@ impl Station {
             .flex_none()
             .justify_center()
             .gap(px(14.0))
-            .h(px(60.0))
+            .h(px(sized(84.0, 60.0)))
             .rounded(px(10.0))
             .cursor_pointer()
             .bg(rgb(match state.is_some() {
@@ -632,11 +650,15 @@ impl Station {
                 false => hue().transmit_ready,
             }))
             .text_color(rgb(hue().text_strong))
-            .child(icon("tx", 24.0, hue().text_strong))
+            .child(icon("tx", sized(32.0, 24.0), hue().text_strong))
             .child(
                 column()
                     .whitespace_nowrap()
-                    .child(bold(label).text_size(px(17.0)).line_height(px(22.0)))
+                    .child(
+                        bold(label)
+                            .text_size(px(sized(21.0, 17.0)))
+                            .line_height(px(sized(28.0, 22.0))),
+                    )
                     .child(div().text_size(px(small())).child(about)),
             )
             .on_click(Self::act(cx, Self::send_or_stop))
@@ -706,6 +728,14 @@ impl Station {
         };
         (joined([band, relation]), true)
     }
+}
+
+/// Something unusual, and the button to end it.
+fn aside(words: String, button: Stateful<Div>) -> Div {
+    row()
+        .gap(px(8.0))
+        .child(dim(words).flex_1().min_w_0().truncate())
+        .child(button)
 }
 
 fn known_lines(known: String, new: bool) -> Div {

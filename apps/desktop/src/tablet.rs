@@ -33,6 +33,7 @@ use gpui::{
     SharedString, Size, Stateful, canvas, div, point, prelude::*, px, rgb, rgba,
 };
 
+use crate::borders::Part;
 use crate::phone::globe::Globe;
 use crate::phone::is_phone;
 use crate::station::*;
@@ -465,6 +466,8 @@ enum Stands {
     /// Below it, from its left or its right edge.
     Below(&'static str),
     BelowRight(&'static str),
+    /// To the right of it.
+    Beside(&'static str),
     /// In the middle, over a darker screen.
     Middle,
 }
@@ -482,6 +485,14 @@ impl Station {
             })
     }
 
+    /// Whether the Listen screen has the receiver, the waterfall and the log beside each other. An iPad that is held
+    /// upright has the receiver below the waterfall.
+    pub fn has_columns(&self) -> bool {
+        // The keyboard on the screen makes the window lower, but nobody turned it.
+        let height = self.window.1 + f32::from(self.tablet.edges.bottom);
+        desk() || tablet() && self.window.0 > height
+    }
+
     fn is_upright(&self) -> bool {
         self.window.0 < self.window.1
     }
@@ -489,8 +500,8 @@ impl Station {
     /// Everything between the edges, and what lies over it.
     pub fn tablet_screen(&mut self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         self.follow_dialog();
-        // The window was that of a phone before.
-        if desk() && self.screen == Screen::Transmit && self.tablet.page.is_none() {
+        // The window was that of a phone before, or the iPad was upright.
+        if self.has_columns() && self.screen == Screen::Transmit && self.tablet.page.is_none() {
             self.show(Screen::Transmit);
         }
         let page = self.tablet.page;
@@ -498,6 +509,7 @@ impl Station {
             (Some(Page::Recordings), _) => self.recordings_screen(cx),
             (Some(Page::Settings), _) => self.settings_screen(cx),
             (None, Screen::Receive) if desk() => self.listen_desk(cx),
+            (None, Screen::Receive) if self.has_columns() => self.listen_wide(cx),
             (None, Screen::Receive) => self.listen_screen(cx),
             (None, Screen::Satellites) if desk() => self.satellite_desk(cx),
             (None, Screen::Satellites) if self.shows_qo100() => self.qo100_wide(cx),
@@ -622,8 +634,8 @@ impl Station {
                 entry("Recordings", "folder", page == Some(Page::Recordings))
                     .on_click(Self::act(cx, Self::show_recordings)),
             )
-            // On a computer it is a part of the Listen screen.
-            .when(!desk(), |d| {
+            // Beside the waterfall it is a part of the Listen screen.
+            .when(!self.has_columns(), |d| {
                 d.child(
                     entry("Transmit", "tx", transmit)
                         .on_click(Self::act(cx, |s| s.show(Screen::Transmit))),
@@ -817,7 +829,11 @@ impl Station {
     /// Of the values that share a sheet it stands above the one that was touched.
     fn above_one_of(&self, all: &[&'static str]) -> Stands {
         let touched = all.iter().find(|k| **k == self.tablet.opener);
-        Stands::Above(touched.unwrap_or(&all[0]))
+        let key = touched.unwrap_or(&all[0]);
+        match self.has_columns() && self.screen == Screen::Receive {
+            true => Stands::Beside(key),
+            false => Stands::Above(key),
+        }
     }
 
     /// A button that opens the list of what can be chosen for an option.
@@ -1065,6 +1081,9 @@ impl Station {
                 self.noise_sheet(cx),
             ),
             Sheet::Tune if desk() => (Stands::Below("step"), 300.0, self.step_sheet(cx)),
+            Sheet::Tune if self.has_columns() && self.screen == Screen::Receive => {
+                (Stands::Beside("frequency"), 760.0, self.tune_sheet(cx))
+            }
             Sheet::Tune => (Stands::Above("frequency"), 760.0, self.tune_sheet(cx)),
             Sheet::Passes => (Stands::BelowRight("passes"), 400.0, self.passes_sheet(cx)),
             Sheet::OnMap => (Stands::BelowRight("on map"), 300.0, self.on_map_sheet(cx)),
@@ -1111,9 +1130,10 @@ impl Station {
         );
         let width = wide(width).min(whole.0 - RAIL - 28.0);
         let opener = match stands {
-            Stands::Above(key) | Stands::Below(key) | Stands::BelowRight(key) => {
-                self.places.borrow().get(&Place::Opener(key)).copied()
-            }
+            Stands::Above(key)
+            | Stands::Below(key)
+            | Stands::BelowRight(key)
+            | Stands::Beside(key) => self.places.borrow().get(&Place::Opener(key)).copied(),
             Stands::Middle => None,
         };
         let (left, right, top, bottom) = opener.map_or((RAIL + 14.0, whole.0, 90.0, 90.0), |p| {
@@ -1127,6 +1147,8 @@ impl Station {
         let x = match stands {
             Stands::BelowRight(_) => right - width,
             Stands::Middle => (whole.0 - width) / 2.0,
+            // Not over the other values.
+            Stands::Beside(_) => right.max(RAIL + 12.0 + self.extent(Part::Controls)) + 10.0,
             _ => left,
         };
         let x = x.min(whole.0 - width - 14.0).max(RAIL + 14.0);
@@ -1170,6 +1192,10 @@ impl Station {
                 };
                 box_.top(px(top)).max_h(px(floor - top))
             }
+            Stands::Beside(_) => {
+                let top = top.min(floor - 440.0).max(ceiling);
+                box_.top(px(top)).max_h(px(floor - top))
+            }
             _ => {
                 let top = (bottom + 8.0).min(floor - 200.0);
                 box_.top(px(top)).max_h(px(floor - top))
@@ -1199,7 +1225,7 @@ impl Station {
             .h(px(tight(10.0)))
         });
         let above = match stands {
-            Stands::Above(key) => Some(key),
+            Stands::Above(key) | Stands::Beside(key) => Some(key),
             _ => None,
         };
         Self::cover("sheet cover", cx, |s| {

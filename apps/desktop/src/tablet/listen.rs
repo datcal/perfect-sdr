@@ -5,6 +5,7 @@
 use gpui::{Context, Div, Hsla, Stateful, div, prelude::*, px, relative, rgb};
 
 use super::*;
+use crate::borders::{Border, Part};
 use crate::screen::{khz, mhz};
 use crate::themes::Meter;
 
@@ -44,10 +45,79 @@ impl Station {
         [head, panes].into_iter().chain(deck).collect()
     }
 
+    /// The receiver at the left, the waterfall, and the log with the transmitter at the right.
+    pub(super) fn listen_wide(&mut self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let head = self.listen_head(cx).into_any_element();
+        let receiver = self.has_receiver_part().then(|| {
+            [
+                self.receiver_column(cx).into_any_element(),
+                self.border(Border::Part(Part::Controls), cx)
+                    .into_any_element(),
+            ]
+        });
+        let body = div()
+            .flex()
+            .flex_1()
+            .min_h_0()
+            .px(px(12.0))
+            .pb(px(10.0))
+            .children(receiver.into_iter().flatten())
+            .child(column().flex_1().min_w_0().min_h_0().child(self.panes(cx)))
+            .children(self.beside(cx).into_iter().flatten());
+        vec![head, body.into_any_element()]
+    }
+
+    /// The same as below the waterfall of an upright iPad, below each other.
+    fn receiver_column(&self, cx: &mut Context<Self>) -> Div {
+        let width = self.extent(Part::Controls);
+        let frame = card().flex_none().w(px(width)).min_h_0().p(px(0.0));
+        let (Some(rx), Some(radio), Some(tiles)) =
+            (self.receiver(), self.current(), self.value_tiles(cx))
+        else {
+            return frame.p(px(14.0)).child(headline("No receiver")).child(dim(
+                "Frequency, mode, filter and volume are here as soon as a radio is connected.",
+            ));
+        };
+        let name = row()
+            .flex_none()
+            .gap(px(9.0))
+            .child(square(radio.color(), 11.0).rounded(px(2.0)))
+            .child(headline(format!("Receiver {}", self.selected() + 1)))
+            .children(self.info("Frequency", cx));
+        let digits = self.large_digits(width - 30.0, cx).id("frequency");
+        let volume = row()
+            .flex_none()
+            .gap(px(12.0))
+            .child(self.mute_button(rx, cx))
+            .child(
+                self.slide_row("", Slider::Volume, format!("{:.0} %", rx.volume), cx)
+                    .flex_1()
+                    .min_w_0(),
+            )
+            .children(self.info("Volume", cx));
+        let list = column()
+            .id("receiver")
+            .flex_1()
+            .min_h_0()
+            .p(px(14.0))
+            .gap(px(11.0))
+            .overflow_y_scroll()
+            .child(name)
+            .child(self.opens("frequency", digits.relative().flex_none()))
+            .child(self.level_bar().flex_none())
+            .child(self.step_row(cx).flex_none())
+            .child(volume)
+            .child(columns(2, tiles).gap(px(8.0)))
+            .child(self.ear_segments(rx, cx))
+            .child(self.band_chips(cx).flex_none());
+        frame.child(self.scrolls("receiver", list, cx))
+    }
+
     fn listen_head(&self, cx: &mut Context<Self>) -> Div {
         // They say less if there are many.
         let upright = self.is_upright();
-        let narrow = upright || self.receivers.len() > 3;
+        let columns = self.has_columns();
+        let narrow = upright || columns || self.receivers.len() > 3;
         let small = self.window.0 < wide(900.0);
         let chips: Vec<_> = self
             .receivers
@@ -57,7 +127,7 @@ impl Station {
                 let on = i == self.selected();
                 let color = if on { hue().selected_text } else { hue().text };
                 let mut text = mhz(rx.frequency + self.shown_offset(rx));
-                if !narrow || on && !small {
+                if !narrow || on && !small && !columns {
                     text = format!("{text} {}", rx.mode.label());
                 }
                 let sound = match rx.muted {
@@ -136,6 +206,9 @@ impl Station {
             .child(sheet("view", "color", Sheet::View, cx))
             .child(sheet("more", "more", Sheet::More, cx))
             .child(record_button(recording).on_click(Self::act(cx, |s| s.toggle(RECORDINGS[0]))))
+            .when(columns, |d| {
+                d.child(self.part_buttons(self.window.0 >= 1250.0, cx))
+            })
     }
 
     /// Above the spectrum of a radio.
@@ -317,11 +390,8 @@ impl Station {
         self.digits(self.selected(), (width / digits).min(1.5), cx)
     }
 
-    /// Everything that is set often, with its value.
-    fn deck(&self, cx: &mut Context<Self>) -> Option<Div> {
-        let (rx, values) = (self.receiver()?, self.values()?);
-        let upright = self.is_upright();
-        let open = self.tablet.sheet;
+    /// The step, and a step down or up.
+    fn step_row(&self, cx: &mut Context<Self>) -> Div {
         let step = |id: &'static str, label: &'static str, way: f64, cx: &mut Context<Self>| {
             pill(id, label, false)
                 .w(px(wide(58.0)))
@@ -330,6 +400,54 @@ impl Station {
         let steps = pill("step", format!("{} kHz", self.step / 1e3), false)
             .flex_1()
             .on_click(Self::act(cx, |s| s.open_keys(s.selected())));
+        row()
+            .gap(px(tight(7.0)))
+            .child(step("down", "\u{2212}", -1.0, cx))
+            .child(steps)
+            .child(step("up", "+", 1.0, cx))
+            .children(self.info("Step, kHz", cx))
+    }
+
+    /// What is set often, with its value. Each opens its sheet.
+    fn value_tiles(&self, cx: &mut Context<Self>) -> Option<[Stateful<Div>; 8]> {
+        let (rx, values) = (self.receiver()?, self.values()?);
+        let open = self.tablet.sheet;
+        let tiles = [
+            ("Mode", rx.mode.label().to_string(), Sheet::Mode),
+            ("Filter", values.filter, Sheet::Mode),
+            ("Squelch", values.squelch, Sheet::Gain),
+            ("RF gain", values.gain, Sheet::Gain),
+            ("AGC", self.option("AGC").into(), Sheet::Gain),
+            ("Noise reduction", values.reduction, Sheet::Noise),
+            ("Noise blanker", values.blanker, Sheet::Noise),
+            ("Notch", values.notch, Sheet::Noise),
+        ];
+        Some(tiles.map(|(name, value, sheet)| {
+            let lit = open == Some(sheet) && self.tablet.opener == name;
+            self.sheet_button(name, sheet, tile(name, value, lit), cx)
+        }))
+    }
+
+    fn mute_button(&self, rx: &Receiver, cx: &mut Context<Self>) -> Stateful<Div> {
+        round("mute", if rx.muted { "mute" } else { "sound" }, rx.muted)
+            .on_click(Self::act(cx, Self::toggle_mute))
+    }
+
+    /// In which ear it is heard.
+    fn ear_segments(&self, rx: &Receiver, cx: &mut Context<Self>) -> Stateful<Div> {
+        let index = self.selected();
+        let ears = [(1, "L"), (0, "Both"), (2, "R")];
+        Self::segments("ear", ears, Some(rx.output), cx, move |s, ear| {
+            if index < s.receivers.len() {
+                s.set_output(index, ear)
+            }
+        })
+    }
+
+    /// Everything that is set often, below the waterfall.
+    fn deck(&self, cx: &mut Context<Self>) -> Option<Div> {
+        let (rx, tiles) = (self.receiver()?, self.value_tiles(cx)?);
+        let upright = self.is_upright();
         let dials = column()
             .flex_none()
             .gap(px(tight(8.0)))
@@ -344,53 +462,17 @@ impl Station {
                 ),
             )
             .child(self.level_bar())
-            .child(
-                row()
-                    .gap(px(tight(7.0)))
-                    .child(step("down", "\u{2212}", -1.0, cx))
-                    .child(steps)
-                    .child(step("up", "+", 1.0, cx))
-                    .children(self.info("Step, kHz", cx)),
-            );
-        let tiles = [
-            ("Mode", rx.mode.label().to_string(), Sheet::Mode),
-            ("Filter", values.filter, Sheet::Mode),
-            ("Squelch", values.squelch, Sheet::Gain),
-            ("RF gain", values.gain, Sheet::Gain),
-            ("AGC", self.option("AGC").into(), Sheet::Gain),
-            ("Noise reduction", values.reduction, Sheet::Noise),
-            ("Noise blanker", values.blanker, Sheet::Noise),
-            ("Notch", values.notch, Sheet::Noise),
-        ];
-        let tiles = tiles.map(|(name, value, sheet)| {
-            let lit = open == Some(sheet) && self.tablet.opener == name;
-            self.sheet_button(name, sheet, tile(name, value, lit), cx)
-        });
-        let ear = rx.output;
-        let index = self.selected();
+            .child(self.step_row(cx));
         let sound = row()
             .gap(px(tight(12.0)))
-            .child(
-                round("mute", if rx.muted { "mute" } else { "sound" }, rx.muted)
-                    .on_click(Self::act(cx, Self::toggle_mute)),
-            )
+            .child(self.mute_button(rx, cx))
             .child(
                 self.slide_row("", Slider::Volume, format!("{:.0} %", rx.volume), cx)
                     .flex_1()
                     .min_w_0(),
             )
             .children(self.info("Volume", cx))
-            .child(Self::segments(
-                "ear",
-                [(1, "L"), (0, "Both"), (2, "R")],
-                Some(ear),
-                cx,
-                move |s, ear| {
-                    if index < s.receivers.len() {
-                        s.set_output(index, ear)
-                    }
-                },
-            ))
+            .child(self.ear_segments(rx, cx))
             .children(self.info("Out", cx));
         Some(
             div()

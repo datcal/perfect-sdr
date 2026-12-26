@@ -54,7 +54,6 @@ use crate::stay::Stay;
 use crate::streets::Streets;
 use crate::sync::{self, Sync};
 use crate::tablet::{Tablet, beside, fits_ipad, quick_log};
-use crate::theme::desk;
 use crate::themes::{self, Signal, theme};
 use crate::transceiver::{self, Transceiver};
 use crate::transmit;
@@ -1917,8 +1916,8 @@ impl Station {
 
     pub fn show(&mut self, screen: Screen) {
         self.close_card_editor();
-        // A computer has the transmitter beside the waterfall.
-        let sends = desk() && screen == Screen::Transmit;
+        // Then the transmitter is beside the waterfall.
+        let sends = self.has_columns() && screen == Screen::Transmit;
         let screen = if sends { Screen::Receive } else { screen };
         self.screen = screen;
         if screen == Screen::Cards {
@@ -2435,7 +2434,7 @@ impl Station {
         if let Some(satellite) = self.heard_through() {
             self.quick_through(satellite);
         }
-        if desk() && self.screen == Screen::Receive {
+        if self.has_columns() && self.screen == Screen::Receive {
             self.show(Screen::Receive);
             self.open_beside(beside::LOG);
         } else {

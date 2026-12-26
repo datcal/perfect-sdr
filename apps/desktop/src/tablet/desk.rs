@@ -673,7 +673,7 @@ impl Station {
             let chips = all.iter().map(|&(name, mhz, mode)| {
                 let hz = (mhz * 1e6).round();
                 let here = tuned.is_some_and(|t| (t - hz).abs() < 500.0);
-                let chip = chip(name, name, here).h(px(27.0)).px(px(2.0));
+                let chip = chip(name, name, here).h(px(sized(40.0, 27.0))).px(px(2.0));
                 chip.text_size(px(small()))
                     .on_click(Self::act(cx, move |s| {
                         if s.has_radio() {

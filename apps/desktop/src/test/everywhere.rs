@@ -19,9 +19,9 @@ fn draws_every_screen_and_page(cx: &mut TestAppContext) {
         );
         for screen in Screen::ALL {
             app.call("show", json!({"screen": screen.label()}));
-            // On a computer it is a part of the Listen screen.
+            // Beside the waterfall it is a part of the Listen screen.
             let shown = match device {
-                Device::Computer if screen == Screen::Transmit => Screen::Receive,
+                Device::Computer | Device::Ipad if screen == Screen::Transmit => Screen::Receive,
                 _ => screen,
             };
             assert_eq!(app.look(|s| s.screen), shown);

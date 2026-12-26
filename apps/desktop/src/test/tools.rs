@@ -800,58 +800,60 @@ fn a_contact_is_made_beside_the_waterfall(cx: &mut TestAppContext) {
     use crate::tablet::beside::{LOG, SEND};
     use crate::transmit::{OTHER, REPEATER, SEND_MHZ, SHIFT, WAY};
 
-    let mut app = Running::start(cx, Device::Computer);
-    app.call("show", json!({"screen": "Receive"}));
-    app.look(|s| assert!(s.can_send_here() && s.is_on(LOG)));
-    app.look(|s| s.jump_with(145.6e6, Mode::Nfm));
-    let hz = app.look(|s| s.receiver().unwrap().frequency);
-    // The key for the log stays on the screen, and Enter saves on the frequency that is heard.
-    app.look(|s| {
-        s.toggle(LOG);
-        s.start_contact();
-        assert_eq!(
-            (s.screen, s.editing),
-            (Screen::Receive, Some(quick_log::LINE))
+    for device in [Device::Computer, Device::Ipad] {
+        let mut app = Running::start(cx, device);
+        app.call("show", json!({"screen": "Receive"}));
+        app.look(|s| assert!(s.can_send_here() && s.is_on(LOG)));
+        app.look(|s| s.jump_with(145.6e6, Mode::Nfm));
+        let hz = app.look(|s| s.receiver().unwrap().frequency);
+        // The key for the log stays on the screen, and Enter saves on the frequency that is heard.
+        app.look(|s| {
+            s.toggle(LOG);
+            s.start_contact();
+            assert_eq!(
+                (s.screen, s.editing),
+                (Screen::Receive, Some(quick_log::LINE))
+            );
+            assert!(s.is_on(LOG));
+        });
+        app.call(
+            "input",
+            json!({"action": "type", "text": "q1abc 57 59 Maria"}),
         );
-        assert!(s.is_on(LOG));
-    });
-    app.call(
-        "input",
-        json!({"action": "type", "text": "q1abc 57 59 Maria"}),
-    );
-    app.call("input", json!({"action": "key", "text": "enter"}));
-    let found = app.call("contacts", json!({"fields": true}));
-    let first = &found["contacts"][0]["fields"];
-    assert_eq!(
-        (&first["CALL"], &first["MODE"]),
-        (&json!("Q1ABC"), &json!("FM"))
-    );
-    let mhz: f64 = first["FREQ"].as_str().unwrap().parse().unwrap();
-    assert!((mhz * 1e6 - hz).abs() < 1.0);
-    // Where one sends.
-    let sends = |app: &mut Running| app.look(|s| s.sending_place().hz);
-    assert_eq!(sends(&mut app), hz);
-    app.call("set", json!({"values": {WAY: REPEATER}}));
-    assert!((sends(&mut app) - hz + 0.6e6).abs() < 1.0);
-    app.call("set", json!({"values": {SHIFT: "-1,6"}}));
-    assert!((sends(&mut app) - hz + 1.6e6).abs() < 1.0);
-    app.call("set", json!({"values": {WAY: OTHER, SEND_MHZ: "146.5"}}));
-    assert_eq!(sends(&mut app), 146.5e6);
-    // The old name of the screen leads to its part.
-    app.look(|s| s.toggle(SEND));
-    app.call("show", json!({"screen": "Logbook"}));
-    app.call("show", json!({"screen": "Transmit"}));
-    app.look(|s| {
-        assert_eq!(s.screen, Screen::Receive);
-        assert!(s.can_send_here());
-    });
-    // A program must not switch the microphone on, with the keys either.
-    app.look(|s| s.edit(quick_log::LINE));
-    let key = if cfg!(target_os = "macos") {
-        "cmd-enter"
-    } else {
-        "ctrl-enter"
-    };
-    app.call("input", json!({"action": "key", "text": key}));
-    app.look(|s| assert!(!s.is_testing()));
+        app.call("input", json!({"action": "key", "text": "enter"}));
+        let found = app.call("contacts", json!({"fields": true}));
+        let first = &found["contacts"][0]["fields"];
+        assert_eq!(
+            (&first["CALL"], &first["MODE"]),
+            (&json!("Q1ABC"), &json!("FM"))
+        );
+        let mhz: f64 = first["FREQ"].as_str().unwrap().parse().unwrap();
+        assert!((mhz * 1e6 - hz).abs() < 1.0);
+        // Where one sends.
+        let sends = |app: &mut Running| app.look(|s| s.sending_place().hz);
+        assert_eq!(sends(&mut app), hz);
+        app.call("set", json!({"values": {WAY: REPEATER}}));
+        assert!((sends(&mut app) - hz + 0.6e6).abs() < 1.0);
+        app.call("set", json!({"values": {SHIFT: "-1,6"}}));
+        assert!((sends(&mut app) - hz + 1.6e6).abs() < 1.0);
+        app.call("set", json!({"values": {WAY: OTHER, SEND_MHZ: "146.5"}}));
+        assert_eq!(sends(&mut app), 146.5e6);
+        // The old name of the screen leads to its part.
+        app.look(|s| s.toggle(SEND));
+        app.call("show", json!({"screen": "Logbook"}));
+        app.call("show", json!({"screen": "Transmit"}));
+        app.look(|s| {
+            assert_eq!(s.screen, Screen::Receive);
+            assert!(s.can_send_here());
+        });
+        // A program must not switch the microphone on, with the keys either.
+        app.look(|s| s.edit(quick_log::LINE));
+        let key = if cfg!(target_os = "macos") {
+            "cmd-enter"
+        } else {
+            "ctrl-enter"
+        };
+        app.call("input", json!({"action": "key", "text": key}));
+        app.look(|s| assert!(!s.is_testing()));
+    }
 }
