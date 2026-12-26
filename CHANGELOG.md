@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.20.1](https://github.com/perfect-sdr/perfect-sdr/compare/v0.20.0...v0.20.1) (2026-12-26)
+
+
+### Bug Fixes
+
+* **desktop:** keep an open window up to date ([3a9961d](https://github.com/perfect-sdr/perfect-sdr/commit/3a9961d7415de35574b86defca7efd5ab742d0dd))
+
 ## [0.20.0](https://github.com/perfect-sdr/perfect-sdr/compare/v0.19.1...v0.20.0) (2026-12-25)
 
 
