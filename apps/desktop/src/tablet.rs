@@ -69,8 +69,6 @@ pub struct Tablet {
     contact_map: bool,
     /// The value of the receiver that is being changed, on a computer.
     line: Option<&'static str>,
-    /// All numbers about the tracked satellite are shown over the map of a computer.
-    details: bool,
     /// The map is shown above the signal of the satellite, on a computer.
     both: bool,
 }
@@ -526,8 +524,16 @@ impl Station {
             ("Propagation", "map", Screen::Propagation),
         ]
         .map(|(label, picture, screen)| {
-            entry(label, picture, page.is_none() && self.screen == screen)
-                .on_click(Self::act(cx, move |s| s.show(screen)))
+            entry(label, picture, page.is_none() && self.screen == screen).on_click(Self::act(
+                cx,
+                move |s| {
+                    s.show(screen);
+                    // The menu of a computer leads to the passes, not to where somebody was once.
+                    if desk() && screen == Screen::Satellites && crate::qo100::is_it(s.tracked) {
+                        s.to_the_passes();
+                    }
+                },
+            ))
         });
         let transmit = page.is_none() && self.screen == Screen::Transmit;
         let search = cx.listener(|this, _: &gpui::ClickEvent, _, cx| {

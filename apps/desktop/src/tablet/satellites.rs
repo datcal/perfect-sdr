@@ -48,7 +48,21 @@ impl Station {
             Outlook::Pass(pass) => Some(pass),
             _ => None,
         };
-        chosen.or(next).copied()
+        // Rather one that the list shows than one that is left out for being too low.
+        let shown = self.passes_shown().into_iter();
+        let listed = shown
+            .filter(|p| p.satellite == self.tracked && p.set > now())
+            .find(|_| desk());
+        chosen.or(listed).or(next).copied()
+    }
+
+    /// Goes from QO-100 back to the satellites that come by.
+    pub(super) fn to_the_passes(&mut self) {
+        let to = self.tablet.before.take();
+        let other = (0..SATELLITES.len()).find(|i| !qo100::is_it(*i));
+        if let Some(i) = to.or(other) {
+            self.track(i)
+        }
     }
 
     pub(super) fn satellite_screen(&mut self, cx: &mut Context<Self>) -> Vec<AnyElement> {
@@ -191,8 +205,9 @@ impl Station {
         let current = self.pass_in_view().map(|p| p.number);
         let rows: Vec<_> = shown
             .iter()
-            .filter(|p| Some(p.number) != current)
+            .filter(|p| desk() || Some(p.number) != current)
             .map(|p| {
+                let chosen = Some(p.number) == current;
                 let (number, satellite) = (p.number, p.satellite);
                 let left = match p.rise - now {
                     s if s <= 0.0 => "Now".to_string(),
@@ -208,6 +223,8 @@ impl Station {
                 line()
                     .id(("pass", number))
                     .cursor_pointer()
+                    .when(desk(), |d| d.px(px(9.0)))
+                    .when(chosen, |d| d.bg(rgb(hue().button)).rounded(px(7.0)))
                     .child(two_lines(p.satellite().name, about))
                     .child(dim(left).flex_none())
                     .child(
@@ -264,7 +281,8 @@ impl Station {
             .flex_none()
             .min_h_0()
             .gap(px(tight(10.0)))
-            .child(top)
+            // On a computer it is a line like the others, and the numbers are below the map.
+            .when(!desk(), |d| d.child(top))
             .child(
                 card()
                     .flex_1()
@@ -367,17 +385,21 @@ impl Station {
         self.tablet.listening = true;
     }
 
-    pub(super) fn wide_map(&mut self, thumb: bool, cx: &mut Context<Self>) -> Div {
-        let index = self.tracked;
-        let time = now();
-        // Another moment of the pass, if the slider was moved.
+    /// The pass that is shown, and now or another moment of it, if the slider was moved.
+    pub(super) fn moment(&self) -> (Option<Pass>, f64) {
         let pass = self.pass_in_view();
         let moment = match pass {
             Some(p) if self.tablet.ahead => {
                 p.rise + (p.set - p.rise) * f64::from(self.value(Slider::PassTime)) / 100.0
             }
-            _ => time,
+            _ => now(),
         };
+        (pass, moment)
+    }
+
+    pub(super) fn wide_map(&mut self, thumb: bool, cx: &mut Context<Self>) -> Div {
+        let index = self.tracked;
+        let (pass, moment) = self.moment();
         let color = self.mark_color();
         let at = self.sky.at(index, moment);
         let spot = |i: usize| {
@@ -390,6 +412,7 @@ impl Station {
             .filter(|_| self.is_on("Footprint"))
             .map(|p| orbit::footprint(&p));
         let dark = self.is_on("Night").then(|| orbit::night(moment));
+        let shade = if desk() { 0x00000050 } else { 0x0000006b };
         let names = self.is_on("Names");
         let wanted = self.satellites_wanted().into_iter();
         let others: Vec<_> = wanted
@@ -402,6 +425,8 @@ impl Station {
         let (x, y) = middle(mine, dot);
         // The card with the numbers covers the lower part.
         let usual = match thumb {
+            // The whole world, where everybody finds their own place.
+            _ if desk() => ((180.0, 84.0), 360.0),
             true => ((x, y - 4.0), 52.0),
             false => ((x - 2.0, y + 16.0), 125.0),
         };
@@ -414,7 +439,7 @@ impl Station {
             b.land(theme().land, None);
             grid(b, 1.0);
             if let Some(dark) = &dark {
-                b.shape(dark, None, rgba(0x0000006b));
+                b.shape(dark, None, rgba(shade));
             }
             if let Some(foot) = &foot {
                 b.shapes(foot, None, None, clear(color, 0x33));
@@ -450,19 +475,18 @@ impl Station {
             s.track(i);
             s.tablet.ahead = false;
         };
-        self.tablet.globe(Screen::Satellites).covered = if thumb { 0.0 } else { tight(236.0) };
-        // The short card leaves most of the map free.
-        if desk() && !self.tablet.details {
-            self.tablet.globe(Screen::Satellites).covered = 0.0;
-        }
+        self.tablet.globe(Screen::Satellites).covered = match thumb || desk() {
+            true => 0.0,
+            false => 236.0,
+        };
         let map = self.globe_view(usual, marks, choose, paint, cx);
         let pane = column()
             .relative()
             .overflow_hidden()
             .child(map)
             .child(rounded_off(tight(14.0), None));
-        if !thumb && desk() && !self.tablet.details {
-            return pane.child(self.short_card(pass, moment, cx));
+        if !thumb && desk() {
+            return pane;
         }
         if !thumb {
             return pane.child(self.satellite_card(pass, moment, cx));
@@ -634,12 +658,6 @@ impl Station {
                             chip("now", "Now", true)
                                 .h(px(tight(30.0)))
                                 .on_click(Self::act(cx, |s| s.tablet.ahead = false)),
-                        )
-                    })
-                    .when(desk(), |d| {
-                        d.child(
-                            chip("less", "Less", false)
-                                .on_click(Self::act(cx, |s| s.tablet.details = false)),
                         )
                     })
                     .children(self.info("Sky plot", cx)),
@@ -881,13 +899,8 @@ impl Station {
                 None => s.show_transponder(),
             }
         });
-        let back = pill("satellites", "\u{2039} Satellites", false).on_click(Self::act(cx, |s| {
-            let to = s.tablet.before.take();
-            let other = (0..SATELLITES.len()).find(|i| !qo100::is_it(*i));
-            if let Some(i) = to.or(other) {
-                s.track(i)
-            }
-        }));
+        let back = pill("satellites", "\u{2039} Satellites", false)
+            .on_click(Self::act(cx, Self::to_the_passes));
         let narrow = self.window.0 < wide(1250.0);
         let head = self
             .head(None, cx)
@@ -902,7 +915,7 @@ impl Station {
             .child(self.radio_button(cx))
             .children(self.way_back().map(|before| {
                 pill("back", qo100::back_words(&before), true)
-                    .on_click(Self::act(cx, Self::leave_qo100))
+                    .on_click(Self::act(cx, Self::to_the_passes))
             }))
             .child(div().flex_1())
             .when(!narrow, |d| d.child(segments));

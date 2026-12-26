@@ -7,9 +7,9 @@ use gpui::{Context, Div, div, prelude::*, px, relative, rgb};
 use perfect_sdr_propagation::reports::{BANDS, Condition};
 
 use super::desk::in_corner;
-use super::satellites::{minute, wait};
+use super::satellites::minute;
 use super::*;
-use crate::orbit::{Pass, SATELLITES};
+use crate::orbit::SATELLITES;
 use crate::phone::log::joined;
 use crate::propagation::steps;
 use crate::windows::{Inside, Module};
@@ -113,6 +113,8 @@ impl Station {
                 self.wide_map(listening, cx).children(corner)
             }
         });
+        let high = self.world_height();
+        let below = (!listening).then(|| self.pass_panel(cx));
         let signal = listening.then(|| div().flex().flex_1().min_h_0().child(self.panes(cx)));
         let body = body()
             .child(
@@ -130,89 +132,150 @@ impl Station {
                     .min_w_0()
                     .min_h_0()
                     .gap(px(8.0))
-                    .children(map.map(|m| m.flex_1().min_h_0()))
+                    .children(map.map(|m| match listening {
+                        true => m.flex_1().min_h_0(),
+                        false => m.flex_none().h(px(high)),
+                    }))
+                    .children(below)
                     .children(signal),
             );
         vec![head.into_any_element(), body.into_any_element()]
     }
 
-    /// Where the satellite is, in the corner of the map.
-    pub(super) fn short_card(
-        &self,
-        pass: Option<Pass>,
-        moment: f64,
-        cx: &mut Context<Self>,
-    ) -> Div {
+    /// What is below the map: where to look, when, and what can be heard.
+    fn pass_panel(&self, cx: &mut Context<Self>) -> Div {
         let index = self.tracked;
-        let view = self.sky.view(index, moment);
-        let look = match (view, pass) {
-            (Some(v), _) if v.elevation > 0.0 => {
-                format!("Look {}, {:.0}° high", toward(v.azimuth), v.elevation)
-            }
-            (_, Some(p)) => {
-                let side = self.sky.view(index, p.rise);
-                let side = side.map_or(String::new(), |v| format!(" in the {}", toward(v.azimuth)));
-                format!("Rises at {} UTC{side}", minute(p.rise))
-            }
+        let (pass, moment) = self.moment();
+        let (at, view) = (self.sky.at(index, moment), self.sky.view(index, moment));
+        let up = view.filter(|v| v.elevation > 0.0);
+        let side = |time: f64| {
+            let view = self.sky.view(index, time);
+            view.map_or("", |v| toward(v.azimuth))
+        };
+        let look = match (up, pass) {
+            (Some(v), _) => format!("Look {}, {:.0}° high", toward(v.azimuth), v.elevation),
+            (_, Some(p)) => format!("Rises in the {}, sets in the {}", side(p.rise), side(p.set)),
             _ => self.orbit_note(index),
         };
-        let more = match (view, pass) {
-            (Some(v), _) if v.elevation > 0.0 => format!("{:.0} km away", v.distance),
-            (_, Some(p)) => format!("Up to {:.0}° high, {}", p.highest, wait(p.set - p.rise)),
-            _ => String::new(),
+        let when = pass.map(|p| {
+            let (from, to) = (minute(p.rise), minute(p.set));
+            format!("{from} to {to} UTC, highest {:.0}°", p.highest)
+        });
+        let far = match (view, at) {
+            (Some(v), Some(p)) => Some(format!(
+                "{:.0} km away, {:.0} km above the ground",
+                v.distance, p.height
+            )),
+            _ => None,
         };
-        let first = SATELLITES[index].channels.first();
-        div()
-            .id("satellite")
-            .occlude()
-            .absolute()
-            .left(px(10.0))
-            .bottom(px(10.0))
-            .flex()
-            .gap(px(14.0))
-            .items_center()
-            .p(px(12.0))
-            .rounded(px(9.0))
-            .bg(clear(hue().panel, 0xf0))
+        let azimuth = view.map(|v| {
+            minus(format!(
+                "Azimuth {:.0}°, elevation {:.0}°",
+                v.azimuth, v.elevation
+            ))
+        });
+        let ahead = self.tablet.ahead;
+        let words = column()
+            .flex_1()
+            .min_w_0()
+            .max_w(px(400.0))
+            .justify_center()
+            .gap(px(5.0))
+            .child(
+                row()
+                    .gap(px(8.0))
+                    .child(headline(self.time_left(pass, moment)))
+                    .when(ahead, |d| {
+                        d.child(
+                            chip("now", "Back to now", true)
+                                .on_click(Self::act(cx, |s| s.tablet.ahead = false)),
+                        )
+                    })
+                    .children(self.info("Sky plot", cx)),
+            )
+            .child(look)
+            .children(when)
+            .children(azimuth.map(dim))
+            .children(far.map(dim))
+            .when(pass.is_some(), |d| {
+                d.child(
+                    row()
+                        .mt(px(6.0))
+                        .max_w(px(340.0))
+                        .gap(px(10.0))
+                        .child(dim("Rise").text_size(px(small())))
+                        .child(div().flex_1().child(self.slider(Slider::PassTime, cx)))
+                        .child(dim("Set").text_size(px(small()))),
+                )
+            });
+        let channels = SATELLITES[index].channels.iter().enumerate();
+        let channels: Vec<_> = channels
+            .map(|(i, c)| {
+                let shift = up.map(|v| minus(format!(", now {:+.1} kHz", v.doppler(c.down) * 1e3)));
+                let mut about = format!("{:.4} MHz{}", c.down, shift.unwrap_or_default());
+                if !matches!(c.up, "" | "None" | "\u{2013}") {
+                    about = format!("{about}, send on {}", c.up);
+                }
+                line()
+                    .id(("channel", i))
+                    .child(two_lines(c.name, about))
+                    .child(self.listen_chip(c, "Listen", false, cx))
+            })
+            .collect();
+        let sending = self
+            .send_frequency()
+            .filter(|_| self.is_on("Follow send"))
+            .map(|hz| {
+                line().child(two_lines(
+                    format!("Send on {:.4} MHz", hz / 1e6),
+                    "With Doppler",
+                ))
+            });
+        let list = column()
+            .id("channels")
+            .flex_1()
+            .min_h_0()
+            .pr(px(10.0))
+            .overflow_y_scroll()
+            .children(sending)
+            .children(channels);
+        card()
+            .flex_row()
+            .flex_1()
+            .min_h_0()
+            .p(px(14.0))
+            .gap(px(22.0))
             .when(self.is_on("Sky plot"), |d| {
                 d.child(
-                    div()
-                        .flex_none()
-                        .size(px(128.0))
-                        .child(self.sky_plot(pass, moment)),
+                    row().flex_none().h_full().child(
+                        div()
+                            .size(px(self.sky_size()))
+                            .child(self.sky_plot(pass, moment)),
+                    ),
                 )
             })
+            .child(words)
             .child(
                 column()
-                    .gap(px(5.0))
-                    .pr(px(8.0))
-                    .child(
-                        row()
-                            .gap(px(4.0))
-                            .child(headline(self.time_left(pass, moment)))
-                            .children(self.info("Sky plot", cx)),
-                    )
-                    .child(look)
-                    .child(dim(more))
-                    .child(
-                        row()
-                            .pt(px(4.0))
-                            .gap(px(7.0))
-                            .children(first.map(|c| {
-                                let label = format!("Listen on {:.3}", c.down);
-                                self.listen_chip(c, "Listen", false, cx)
-                                    .child(dim(label.trim_start_matches("Listen ").to_string()))
-                                    .gap(px(5.0))
-                            }))
-                            .child(
-                                chip("details", "Details", false)
-                                    .h(px(33.0))
-                                    .rounded(px(9.0))
-                                    .on_click(Self::act(cx, |s| s.tablet.details = true)),
-                            ),
-                    ),
+                    .flex_1()
+                    .min_w_0()
+                    .min_h_0()
+                    .max_w(px(480.0))
+                    .child(above("What to listen to"))
+                    .child(self.scrolls("channels", list, cx)),
             )
-            .map(|d| div().absolute().top_0().left_0().size_full().child(d))
+    }
+
+    /// Height of the map with the whole world, if there is enough left below it.
+    fn world_height(&self) -> f32 {
+        let width = self.window.0 - RAIL - LIST - 30.0;
+        let high = self.window.1 - head_height() - 18.0;
+        (width * 168.0 / 360.0).min(high - 208.0).round()
+    }
+
+    fn sky_size(&self) -> f32 {
+        let below = self.window.1 - head_height() - 18.0 - self.world_height();
+        (below - 28.0).clamp(150.0, 270.0)
     }
 
     /// The receiver while it follows a satellite, and what else can be heard from there.
@@ -237,7 +300,7 @@ impl Station {
                     d.bg(rgb(hue().button)).rounded(px(7.0))
                 })
                 .child(match up.is_empty() {
-                    true => div().flex_1().min_w_0().truncate().child(c.name),
+                    true => bold(c.name).flex_1().min_w_0().truncate(),
                     false => two_lines(c.name, up),
                 })
                 .child(dim(format!("{:.4}", c.down)).flex_none())
