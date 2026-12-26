@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.22.1](https://github.com/perfect-sdr/perfect-sdr/compare/v0.22.0...v0.22.1) (2026-12-26)
+
+
+### Bug Fixes
+
+* **desktop:** show the whole name of the radio settings on an upright tablet ([62f0c68](https://github.com/perfect-sdr/perfect-sdr/commit/62f0c688d07695ad92555c710ec891f3d835ba75))
+
 ## [0.22.0](https://github.com/perfect-sdr/perfect-sdr/compare/v0.21.0...v0.22.0) (2026-12-26)
 
 
