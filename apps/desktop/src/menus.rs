@@ -172,6 +172,7 @@ const MENUS: [(&str, &[Line]); 8] = [
             Line::Screen(Screen::Sstv, "cmd-5"),
             Line::Screen(Screen::Logbook, "cmd-6"),
             Line::Screen(Screen::Transmit, "cmd-7"),
+            Line::Screen(Screen::Cards, "cmd-8"),
             Gap,
             Switch("Controls", "Controls"),
             Switch("Receivers", "Receivers"),

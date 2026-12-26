@@ -373,10 +373,14 @@ pub enum Ask {
     DeleteCardDesign(String),
     SaveCards,
     PrintCards,
+    MarkCards,
 }
 
 /// Largest ADIF file that is read; a million contacts are less.
 const LARGEST: u64 = 500 << 20;
+
+/// Which contacts the screen for cards shows.
+pub const PILE: &str = "Cards shown";
 
 /// So many cards are drawn at once. More are hardly meant, for example after an import.
 const MOST_CARDS: usize = 500;
@@ -649,7 +653,7 @@ impl Station {
             Some(Ask::SaveCards) => {
                 let count = plural(self.waiting_cards().map_or(0, |w| w.len()), "card");
                 (
-                    format!("Save {count} as pictures? Only contacts in the list that need one."),
+                    format!("Save {count} as pictures?{}", self.which_cards()),
                     "Save",
                 )
             }
@@ -657,9 +661,17 @@ impl Station {
                 let count = plural(self.waiting_cards().map_or(0, |w| w.len()), "card");
                 (
                     format!(
-                        "Make a PDF of {count} to print? Four fit on an A4 page. Only contacts in the list that need one."
+                        "Make a PDF of {count} to print? Four fit on an A4 page.{}",
+                        self.which_cards()
                     ),
                     "Make PDF",
+                )
+            }
+            Some(Ask::MarkCards) => {
+                let count = plural(self.waiting_cards().map_or(0, |w| w.len()), "card");
+                (
+                    format!("Note that {count} went out today?{}", self.which_cards()),
+                    "Mark as sent",
                 )
             }
             None => (String::new(), "Close"),
@@ -675,6 +687,7 @@ impl Station {
             Some(Ask::DeleteCardDesign(name)) => self.delete_design(&name),
             Some(Ask::SaveCards) => self.save_cards(cx),
             Some(Ask::PrintCards) => self.print_cards(cx),
+            Some(Ask::MarkCards) => self.mark_cards(),
             None => return,
         };
         self.tell(result);
@@ -970,14 +983,40 @@ impl Station {
         self.tell(result.map(|path| format!("Saved: {}", path.display())));
     }
 
-    /// The contacts in the list whose card is still to be made.
+    pub fn tick_card(&mut self, id: &str) {
+        if !self.cards.ticked.remove(id) {
+            self.cards.ticked.insert(id.into());
+        }
+    }
+
+    /// The contacts that are ticked on the screen for cards, or else those in the list whose card is still to be made.
+    fn chosen_cards(&self) -> (Vec<&Contact>, bool) {
+        let shown = self.contacts_shown().into_iter().map(|i| &self.contacts[i]);
+        let mut shown: Vec<&Contact> = shown.collect();
+        let is_ticked = |c: &&Contact| self.cards.ticked.contains(&c.id);
+        if self.screen == Screen::Cards && shown.iter().any(is_ticked) {
+            shown.retain(is_ticked);
+            return (shown, true);
+        }
+        shown.retain(|c| c.card == Card::Make.label());
+        (shown, false)
+    }
+
+    /// How many cards the buttons for several are about, and whether these are ticked.
+    pub fn cards_at_once(&self) -> (usize, bool) {
+        let (cards, ticked) = self.chosen_cards();
+        (cards.len(), ticked)
+    }
+
+    fn which_cards(&self) -> &'static str {
+        match self.chosen_cards().1 {
+            true => "",
+            false => " Only contacts in the list that need one.",
+        }
+    }
+
     fn waiting_cards(&self) -> Result<Vec<Contact>, String> {
-        let shown = self.contacts_shown().into_iter();
-        let waiting: Vec<Contact> = shown
-            .map(|i| &self.contacts[i])
-            .filter(|c| c.card == Card::Make.label())
-            .cloned()
-            .collect();
+        let waiting: Vec<Contact> = self.chosen_cards().0.into_iter().cloned().collect();
         match waiting.len() {
             0 => Err("No contact in the list needs a card".into()),
             n if n > MOST_CARDS => Err(format!(
@@ -993,6 +1032,30 @@ impl Station {
 
     pub fn ask_print_cards(&mut self) {
         self.ask_cards(Ask::PrintCards);
+    }
+
+    pub fn ask_mark_cards(&mut self) {
+        match self.waiting_cards() {
+            Ok(_) => self.ask(Ask::MarkCards),
+            Err(e) => _ = self.tell(Err(e)),
+        }
+    }
+
+    /// Notes that the cards are sent.
+    pub fn mark_cards(&mut self) -> Result<String, String> {
+        let today = today();
+        let mut changed = Vec::new();
+        for contact in self.waiting_cards()? {
+            if let Some(mut entry) = self.entry(&contact.id) {
+                entry.set_card_sent(true, &today);
+                changed.push((contact.id, entry.fields));
+            }
+        }
+        let count = plural(changed.len(), "card");
+        change(&mut self.records.contacts, |s| s.put(changed))?;
+        self.cards.ticked.clear();
+        self.list_records();
+        Ok(format!("{count} marked as sent"))
     }
 
     fn ask_cards(&mut self, ask: Ask) {

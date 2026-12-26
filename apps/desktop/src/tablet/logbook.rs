@@ -673,21 +673,9 @@ impl Station {
                         cx,
                     ))
                     .child(deed(
-                        "edit",
-                        "Edit the QSL card".into(),
-                        Self::open_card_editor,
-                        cx,
-                    ))
-                    .child(deed(
-                        "save",
-                        "Save waiting cards".into(),
-                        Self::ask_save_cards,
-                        cx,
-                    ))
-                    .child(deed(
-                        "print",
-                        "Print waiting cards".into(),
-                        Self::ask_print_cards,
+                        "qsl",
+                        "QSL cards".into(),
+                        |s| s.show(Screen::Cards),
                         cx,
                     ))
                     .child(deed(

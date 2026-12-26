@@ -111,7 +111,7 @@ another app the iPad shows the layout of the phone.
 A phone has five places in the bar at the bottom: Listen, Satellites, Logbook, Tools and Settings. While you listen, everything
 opens over the lower half of the picture: tap the name of the radio for radios and receivers, the star for saved frequencies, the
 frequency to type another one, and Mode, Filter, Squelch, Gain or the step to change them. Scan, SSTV, propagation, rewind,
-recordings and the test transmitter are under Tools.
+recordings, QSL cards and the test transmitter are under Tools.
 
 ### Updates
 
@@ -286,8 +286,9 @@ Five card designs come with the app: Letterpress, Great circle map, Photo, Morse
 which you move and change everything on them, add texts, pictures and details of the contact, and keep your own designs. A design is an open
 text file: see [cards/README.md](cards/README.md).
 
-**Print waiting cards** under More in the Logbook puts the cards of all contacts in the list that still need one into a PDF file, four in real size
-(14 by 9 cm) on an A4 page, and opens it with your PDF program.
+**QSL cards** in the menu (on a phone under Tools) shows which contacts still need a card, and which cards are sent or received. Tick
+contacts there, or take all that wait: **Save** makes pictures, **Print** puts them into a PDF file, four in real size (14 by 9 cm) on an A4
+page, and opens it with your PDF program, and **Mark sent** notes that they went out.
 
 ### Sync between devices
 
@@ -413,7 +414,7 @@ The microphone can only be switched on by hand, in the app.
 | Make a box larger or smaller | Drag the border between two boxes; double-click it for the usual size |
 | Divide spectrum and waterfall | Drag the frequency scale between them |
 | Change the look | View on the Listen screen: colors, speed, style, persistence; Settings, Appearance: theme, 3D, smoothing, resolution |
-| Change the QSL card | Logbook, Card, Edit card; then drag what is on the card, pull its corner, or press the arrows. Ctrl+Z takes a step back |
+| Change the QSL card | QSL cards, Edit card; then drag what is on the card, pull its corner, or press the arrows. Ctrl+Z takes a step back |
 | Measure a signal | More, Measure, then drag a box over it |
 | Find out what a signal is | Right mouse button on it, What is this signal? |
 | More | Right mouse button in the spectrum |
@@ -452,7 +453,7 @@ each screen. A new screen or tool starts from `receiver()` or `current()`, says 
 with one by itself, as the scan does, and never takes "the first" or "the last" one. What runs in the background names its
 screen with `At::On`, because another one may be open.
 
-The desktop app has one full screen per job: Receive, Scan, Satellites, Propagation, SSTV, Logbook, Transmit. They are in the menu at
+The desktop app has one full screen per job: Receive, Scan, Satellites, Propagation, SSTV, Logbook, QSL cards, Transmit. They are in the menu at
 the left with Recordings, Search and Settings, and the radios keep playing when the screen changes. In `apps/desktop/src`, `station.rs` holds the state and what the controls
 do. `screen.rs` draws the window. `tablet.rs` and the files in `tablet` lay out the screens for the computer and the iPad: both have the
 same menu, `desk.rs` and `desk_screens.rs` hold what only a computer has, and `tight`, `wide` and `letters` in `theme.rs` make sizes smaller for

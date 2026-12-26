@@ -237,7 +237,7 @@ impl Station {
     }
 
     /// Every design as a small card. A click uses it.
-    fn design_list(
+    pub(super) fn design_list(
         &self,
         chosen: &std::sync::Arc<Design>,
         width: f32,

@@ -492,14 +492,9 @@ impl Station {
             remark(count).into_any_element(),
             self.option_line("Show contacts with card", "Card state", cx),
             caption("Cards").into_any_element(),
-            self.deed_line(
-                "Edit card",
-                self.card_design().name.clone(),
-                cx,
-                Self::open_card_editor,
-            ),
-            self.deed_line("Save all waiting cards", "", cx, Self::ask_save_cards),
-            self.deed_line("Print waiting cards", "", cx, Self::ask_print_cards),
+            self.deed_line("QSL cards", self.card_design().name.clone(), cx, |s| {
+                s.show(Screen::Cards)
+            }),
             caption("ADIF file").into_any_element(),
             self.deed_line("Import contacts", "", cx, |s| {
                 s.file_wish = Some(FileWish::Import)

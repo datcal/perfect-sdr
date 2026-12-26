@@ -616,12 +616,13 @@ const TOOLS: &[Tool] = &[
         "Files of the whole logbook. import reads contacts from ADIF, as a file or as text, and leaves out those that \
          are there already. export and backup write all contacts into a new ADIF file in the documents folder. \
          save_cards draws the QSL cards of all contacts in the list on the screen that need one, at most \
-         500; set Search to choose them. print_cards puts them into a PDF file in the documents folder and opens it.",
+         500; set Search to choose them. print_cards puts them into a PDF file in the documents folder and opens it. mark_cards \
+         says that they are sent. On the screen QSL cards the list is that of Cards shown.",
         &[
             (
                 "action",
                 "string",
-                "import, export, backup, save_cards or print_cards",
+                "import, export, backup, save_cards, print_cards or mark_cards",
             ),
             (
                 "file",
@@ -1561,9 +1562,11 @@ impl Station {
             }
             Some("save_cards") => self.save_cards(cx)?,
             Some("print_cards") => self.print_cards(cx)?,
+            Some("mark_cards") => self.mark_cards()?,
             _ => {
                 return Err(
-                    "action must be import, export, backup, save_cards or print_cards".into(),
+                    "action must be import, export, backup, save_cards, print_cards or mark_cards"
+                        .into(),
                 );
             }
         };
@@ -1964,7 +1967,7 @@ impl Station {
         let window = given.text("window")?;
         let edits = window.as_deref() == Some("card editor");
         if edits {
-            self.show(Screen::Logbook);
+            self.show(Screen::Cards);
             self.open_card_editor();
         }
         if let Some(name) = window.filter(|_| !edits) {

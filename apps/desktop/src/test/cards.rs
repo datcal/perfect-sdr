@@ -160,3 +160,32 @@ fn a_child_presses_everything_in_the_editor(cx: &mut TestAppContext) {
         });
     }
 }
+
+#[gpui::test]
+fn many_cards_at_once(cx: &mut TestAppContext) {
+    for device in [Device::Computer, Device::Ipad, Device::Iphone] {
+        let mut app = Running::start(cx, device);
+        for call in ["Q1ABC", "Q2ABC", "Q3ABC"] {
+            app.call("log_contact", json!({"call": call}));
+        }
+        app.call("show", json!({"screen": "QSL cards"}));
+        // Filters of the logbook do not count here.
+        app.call("set", json!({"values": {"Card state": "Received"}}));
+        assert_eq!(app.look(|s| s.cards_at_once()), (3, false));
+        let id = app.look(|s| s.contacts[1].id.clone());
+        app.look(|s| s.tick_card(&id));
+        assert_eq!(app.look(|s| s.cards_at_once()), (1, true));
+        app.look(|s| s.ask_mark_cards());
+        app.station.update(&mut app.cx, |s, cx| s.answer_yes(cx));
+        app.look(|s| {
+            assert_eq!(s.contact_by_id(&id).unwrap().card, "Sent");
+            assert_eq!(s.cards_at_once(), (2, false));
+        });
+        app.call("logbook", json!({"action": "mark_cards"}));
+        app.call("set", json!({"values": {"Cards shown": "Sent"}}));
+        app.look(|s| assert_eq!(s.contacts_shown().len(), 3));
+        // Those that were sent already are only made again if somebody ticks them.
+        assert_eq!(app.look(|s| s.cards_at_once()), (0, false));
+        app.press(40, |_| ());
+    }
+}

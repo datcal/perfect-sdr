@@ -13,6 +13,7 @@ mod desk_screens;
 mod desk_settings;
 mod listen;
 mod logbook;
+pub mod qsl;
 pub mod quick_log;
 mod recordings;
 mod sat_menus;
@@ -472,6 +473,7 @@ impl Station {
             (None, Screen::Satellites) if self.shows_qo100() => self.qo100_wide(cx),
             (None, Screen::Satellites) => self.satellite_screen(cx),
             (None, Screen::Logbook) => self.logbook_page(cx),
+            (None, Screen::Cards) => self.qsl_page(cx),
             (None, Screen::Scan) => self.scan_wide(cx),
             (None, Screen::Sstv) => self.sstv_page(cx),
             (None, Screen::Propagation) => self.propagation_page(cx),
@@ -549,6 +551,7 @@ impl Station {
             ("Listen", "listen", Screen::Receive),
             ("Satellites", "sat", Screen::Satellites),
             ("Logbook", "log", Screen::Logbook),
+            ("QSL cards", "qsl", Screen::Cards),
             ("Scan", "spec", Screen::Scan),
             ("SSTV", "sstv", Screen::Sstv),
             ("Propagation", "map", Screen::Propagation),
@@ -697,6 +700,7 @@ impl Station {
                     "Listen" => "Listen tab",
                     "Satellites" => "Satellites tab",
                     "Logbook" => "Logbook tab",
+                    "QSL cards" => "QSL cards tab",
                     "Scan" => "Scan tab",
                     "SSTV" => "SSTV tab",
                     "Propagation" => "Propagation tab",

@@ -102,6 +102,10 @@ const TEXTS: &[(&str, &str)] = &[
         "Your contacts, your QSL cards and where they are kept.",
     ),
     (
+        "QSL cards tab",
+        "Cards that confirm your contacts: choose a design or make your own, print or save the cards, and note which are sent.",
+    ),
+    (
         "In its own window",
         "Press a part to take it out of this window, and again to put it back. Closing its window puts it back too.",
     ),
@@ -1036,6 +1040,18 @@ const TEXTS: &[(&str, &str)] = &[
     ),
     ("Delete", "Deletes the selected contact after asking you."),
     ("Card", "Shows the card of the selected contact."),
+    (
+        "Cards shown",
+        "Which contacts are in the list: those without a card, those whose card is sent or received, or all.",
+    ),
+    (
+        "Many cards",
+        "The buttons are for the contacts you ticked. Without ticks they are for all in the list that still need a card.",
+    ),
+    (
+        "Mark as sent",
+        "Notes for these contacts that their card is sent today.",
+    ),
     ("Waiting cards", "Contacts that still need a card."),
     (
         "Save all",

@@ -6,6 +6,7 @@
 mod share;
 
 use std::cell::{Cell, RefCell};
+use std::collections::BTreeSet;
 use std::path::Path;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -112,6 +113,8 @@ pub struct Cards {
     unsaved: bool,
     /// The designs here and on the other devices may differ.
     pub changed: bool,
+    /// Contacts whose cards are chosen to do something with all of them.
+    pub ticked: BTreeSet<String>,
     slots: RefCell<Vec<Slot>>,
     count: Cell<u64>,
 }

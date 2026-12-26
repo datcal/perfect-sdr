@@ -17,7 +17,7 @@ use crate::journal;
 use crate::orbit;
 use crate::passes;
 use crate::qo100;
-use crate::records::FileWish;
+use crate::records::{self, FileWish};
 use crate::rewind;
 use crate::schedule;
 use crate::screen::mhz;
@@ -1175,6 +1175,7 @@ impl Station {
             "Satellites shown" => &["All", "Amateur", "Weather"],
             "Band" => &["All", "HF", "2 m", "70 cm", "Other"],
             "Contact mode" => &["All", "FM", "SSB", "CW"],
+            records::PILE => &["To make", "Sent", "Received", "All"],
             "Card state" => &["All", "Make card", "Sent", "Received"],
             "Bandwidth" => &["Automatic", "0.96 MHz", "1.92 MHz", "2.4 MHz"],
             "Signal display" => &[

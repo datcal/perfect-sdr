@@ -90,6 +90,10 @@ impl Station {
                 .on_click(Self::act(cx, Self::plan_recording))
                 .into_any_element(),
             self.switch_line("Record the whole band now", RECORDINGS[1], cx),
+            caption("Logbook").into_any_element(),
+            tool("qsl", "QSL cards", "Make, print and mark them")
+                .on_click(Self::act(cx, |s| s.open_tool(Screen::Cards)))
+                .into_any_element(),
             caption("Transmit").into_any_element(),
             tool("tx", "Test transmitter", "Nothing goes on the air")
                 .on_click(Self::act(cx, |s| s.open_tool(Screen::Transmit)))

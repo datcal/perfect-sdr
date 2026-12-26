@@ -552,17 +552,19 @@ pub enum Screen {
     Propagation,
     Sstv,
     Logbook,
+    Cards,
     Transmit,
 }
 
 impl Screen {
-    pub const ALL: [Screen; 7] = [
+    pub const ALL: [Screen; 8] = [
         Screen::Receive,
         Screen::Scan,
         Screen::Satellites,
         Screen::Propagation,
         Screen::Sstv,
         Screen::Logbook,
+        Screen::Cards,
         Screen::Transmit,
     ];
 
@@ -574,6 +576,7 @@ impl Screen {
             Screen::Propagation => "Propagation",
             Screen::Sstv => "SSTV",
             Screen::Logbook => "Logbook",
+            Screen::Cards => "QSL cards",
             Screen::Transmit => "Transmit",
         }
     }
@@ -1091,6 +1094,7 @@ impl Station {
                 ("Band", "All"),
                 ("Contact mode", "All"),
                 ("Card state", "All"),
+                (crate::records::PILE, "To make"),
             ]),
             choices: HashMap::new(),
             records,
@@ -1917,6 +1921,9 @@ impl Station {
     pub fn show(&mut self, screen: Screen) {
         self.close_card_editor();
         self.screen = screen;
+        if screen == Screen::Cards {
+            self.fill_card_fields();
+        }
         self.leave_page();
         self.popup = None;
         self.menu = None;

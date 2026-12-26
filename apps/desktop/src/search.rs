@@ -435,8 +435,8 @@ impl Station {
             ("Start or stop", "Radio", "Start or stop", |s| {
                 s.toggle_radio()
             }),
-            ("Edit QSL card", "Logbook", "Card editor", |s| {
-                s.show(Screen::Logbook);
+            ("Edit QSL card", "QSL cards", "Card editor", |s| {
+                s.show(Screen::Cards);
                 s.open_card_editor()
             }),
             ("Open theme folder", "Look", "Theme", |s| {

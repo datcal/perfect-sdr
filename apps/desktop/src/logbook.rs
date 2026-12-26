@@ -10,7 +10,7 @@ use perfect_sdr_orbit::Location;
 use crate::cards::DESIGN;
 use crate::draw::section;
 use crate::orbit;
-use crate::records::Contact;
+use crate::records::{Contact, PILE};
 use crate::station::*;
 use crate::sync;
 use crate::theme::*;
@@ -86,7 +86,14 @@ impl Station {
             self.option("Contact mode"),
             self.option("Card state"),
         );
-        let call = self.text("Call");
+        // The screen for the cards has a choice of its own and no fields for a new contact.
+        let cards = self.screen == Screen::Cards;
+        let (band, mode, card) = match (cards, self.option(PILE)) {
+            (false, _) => (band, mode, card),
+            (_, "To make") => ("All", "All", "Make card"),
+            (_, pile) => ("All", "All", pile),
+        };
+        let call = if cards { "" } else { self.text("Call") };
         // While a contact is changed the list stays as it was.
         let find = if call.is_empty() || self.changing.is_some() {
             self.text("Search")
