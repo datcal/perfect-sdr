@@ -102,12 +102,17 @@ impl Station {
         } else {
             &["Band"]
         };
-        let all = names.iter().all(|n| self.option(n) == "All");
+        let names_and_own = names.iter().copied().chain([LOGGED_AS]);
+        let all = names_and_own.clone().all(|n| self.option(n) == "All");
         let mut chips = vec![chip("all", "All", all).on_click(Self::act(cx, move |s| {
-            for name in names {
+            for name in names_and_own.clone() {
                 s.set_option(name, "All");
             }
         }))];
+        if let Some((label, on, next)) = self.own_filter() {
+            let only = chip("own filter", label, on);
+            chips.push(only.on_click(Self::act(cx, move |s| s.set_option(LOGGED_AS, next))));
+        }
         for name in names {
             let chosen = self.option(name);
             for choice in Self::entries(name).into_iter().filter(|e| *e != "All") {
@@ -169,10 +174,12 @@ impl Station {
             .on_click(Self::act(cx, |s| s.edit("Search")));
         let filters = strip("log filters", self.log_filters(true, cx));
         let shown = self.contacts_shown();
+        let none = self.none_as();
         let words = match (self.contacts.len(), shown.len()) {
             (0, _) => Some(
                 "No contacts yet. Touch + to write the first one, or import an ADIF file from another logbook under the three dots.",
             ),
+            (_, 0) if none.is_some() => none.as_deref(),
             (_, 0) => Some("No contact fits the search and what is chosen above."),
             _ => None,
         };
@@ -195,7 +202,7 @@ impl Station {
             .child(search)
             .child(filters)
             .children(problem.map(remark))
-            .children(words.map(remark))
+            .children(words.map(|w| remark(w.to_string())))
             .child(rows.flex_1().min_h_0())
             .into_any_element()
     }

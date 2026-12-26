@@ -35,6 +35,12 @@ const ABOUT: &[(&str, &str)] = &[
         "Above sea level. Makes satellite passes a little more exact.",
     ),
     (
+        crate::cards::OWN[1].0,
+        "Printed on your QSL cards. Finding your address fills it in.",
+    ),
+    (crate::cards::OWN[2].0, "Printed on your QSL cards."),
+    (crate::cards::OWN[3].0, "Printed on your QSL cards."),
+    (
         crate::own::LIST,
         "For another country, a club or a trip. Each has its own place.",
     ),
@@ -223,6 +229,8 @@ impl Station {
             let items = items(self.page, self.way(self.page));
             // The map says it.
             let items = items.into_iter().filter(|i| i.0 != "Position");
+            // They stand with the card, below the map.
+            let items = items.filter(|i| !crate::cards::OWN.iter().any(|o| o.0 == i.0));
             let mut rows = Vec::new();
             for (name, item) in items {
                 if let Item::Heading = item {
@@ -240,6 +248,11 @@ impl Station {
         }
         if self.page == "Station" {
             content.push(self.place_finder(cx));
+            let own = items("Station", "").into_iter();
+            let own = own.filter(|i| crate::cards::OWN.iter().any(|o| o.0 == i.0));
+            let rows = own.map(|(name, item)| self.setting(name, item, cx));
+            let rows = rows.collect();
+            content.push(frame(rows).into_any_element());
             content.push(self.card_designs(cx));
         }
         let note = self.setting_note();
@@ -653,7 +666,13 @@ impl Station {
 
     pub fn set_place(&mut self, place: (f64, f64)) {
         self.editing = None;
-        self.texts.insert("Grid locator", locator(place));
+        let grid = locator(place);
+        let square = |grid: &str| grid.trim().get(..4).map(str::to_uppercase);
+        // The town on the cards would be a wrong one.
+        if square(&grid) != square(self.text("Grid locator")) {
+            self.texts.insert(crate::cards::OWN[1].0, String::new());
+        }
+        self.texts.insert("Grid locator", grid);
         self.unsaved = true;
     }
 

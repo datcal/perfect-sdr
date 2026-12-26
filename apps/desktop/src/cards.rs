@@ -211,7 +211,7 @@ impl Station {
 
     /// The contact that the editor and the settings show.
     pub fn card_contact(&self) -> Contact {
-        let chosen = self.contacts.get(self.contact).or(self.contacts.first());
+        let chosen = self.contacts.get(self.contact);
         chosen.cloned().unwrap_or_else(example)
     }
 

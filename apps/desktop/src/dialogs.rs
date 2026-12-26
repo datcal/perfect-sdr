@@ -101,6 +101,9 @@ fn all_items(page: &str, way: &str) -> Vec<(&'static str, Item)> {
                 ("Grid locator", Text("")),
                 ("Height, m", Text("")),
                 ("Position", State(Station::position_words, |_| None)),
+                (cards::OWN[1].0, Text(cards::OWN[1].2)),
+                (cards::OWN[2].0, Text(cards::OWN[2].2)),
+                (cards::OWN[3].0, Text(cards::OWN[3].2)),
             ];
             match way {
                 own::SEVERAL => {

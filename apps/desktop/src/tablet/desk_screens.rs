@@ -309,8 +309,7 @@ impl Station {
     // Logbook
 
     pub(super) fn log_desk_head(&self, cx: &mut Context<Self>) -> Div {
-        let chosen = ["Band", "Contact mode", "Card state", crate::own::LOGGED_AS]
-            .map(|key| self.option(key));
+        let chosen = ["Band", "Contact mode", "Card state"].map(|key| self.option(key));
         let chosen: Vec<_> = chosen.into_iter().filter(|o| *o != "All").collect();
         let filter = match chosen.is_empty() {
             true => format!("Filter {DOWN}"),
@@ -321,6 +320,7 @@ impl Station {
         self.head(Some("Logbook"), cx)
             .child(self.log_search(true, cx).w(px(240.0)))
             .child(self.sheet_button("filter", Sheet::Filter, pill("filter", filter, lit), cx))
+            .children(self.own_pill(cx))
             .child(div().flex_1())
             .child(self.sheet_button(
                 "log more",
@@ -340,9 +340,10 @@ impl Station {
         let Some(c) = self.contacts.get(self.contact).cloned() else {
             return frame
                 .child(
-                    card()
-                        .flex_1()
-                        .child(dim("The chosen contact is shown here.")),
+                    card().flex_1().child(
+                        self.first_card(SIDE - 22.0)
+                            .unwrap_or_else(|| dim("The chosen contact is shown here.")),
+                    ),
                 )
                 .into_any_element();
         };

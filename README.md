@@ -294,6 +294,9 @@ the disk before the fields are empty again. Without a radio, frequency and mode 
 fields that the app does not show are kept, and contacts that are there already are left out. Contacts through a satellite
 are saved with the frequency you heard, since the app does not know the one you sent on.
 
+If you have several callsigns, add them under Settings, Callsign and place. The logbook and the QSL cards show the contacts of
+the callsign in use. Above the list you can switch to all contacts.
+
 A QSL card is saved as a PNG picture of 1680 by 1080 dots in `Perfect SDR` in your pictures folder; backups of the logbook
 go to `Perfect SDR` in your documents folder. Everything else is in the folder for settings of your system, on Linux
 `~/.config/perfect-sdr`. How contacts are written there, and why nothing is lost when the power fails, is in

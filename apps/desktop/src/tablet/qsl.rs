@@ -52,6 +52,7 @@ impl Station {
         let head = self
             .head(Some("QSL cards"), cx)
             .child(self.log_search(true, cx).w(px(wide(240.0))))
+            .children(self.own_pill(cx))
             .child(div().flex_1())
             .child(
                 pictured("edit card", "edit", "Edit card", false)
@@ -106,11 +107,13 @@ impl Station {
     /// The contacts whose cards are in the chosen state, and what can be done with many of them.
     fn card_list(&self, cx: &mut Context<Self>) -> Div {
         let shown = self.contacts_shown();
+        let none = self.none_as();
         let empty = match (self.contacts.len(), shown.len(), self.option(PILE)) {
             (0, ..) => Some("No contacts yet. Each contact in your logbook can get a card."),
             (_, 0, _) if !self.text("Search").trim().is_empty() => {
                 Some("No contact here fits the search.")
             }
+            (_, 0, _) if none.is_some() => none.as_deref(),
             (_, 0, "To make") => Some("Every contact has its card."),
             (_, 0, _) => Some("No card is in this state."),
             _ => None,
@@ -130,7 +133,7 @@ impl Station {
             .min_h_0()
             .gap(px(tight(8.0)))
             .child(self.option_segments(PILE, cx))
-            .children(empty.map(|e| dim(e).p(px(tight(6.0)))))
+            .children(empty.map(|e| dim(e.to_string()).p(px(tight(6.0)))))
             .child(rows.flex_1().min_h_0())
             .child(self.many_cards(cx))
     }
@@ -232,7 +235,14 @@ impl Station {
             .gap(px(tight(12.0)))
             .child(picture);
         if !known {
-            return frame.child(dim("An example. Log a contact and its card is shown here."));
+            let words = match self.has_several_callsigns() {
+                true => format!(
+                    "The card of {}. Log a contact and its card is shown here.",
+                    self.text("Callsign").trim()
+                ),
+                false => "An example. Log a contact and its card is shown here.".into(),
+            };
+            return frame.child(dim(words));
         }
         let who = joined([c.name.clone(), c.grid.clone(), self.how_far(&c)]);
         let (sent, received) = (c.card_sent, c.card == "Received");

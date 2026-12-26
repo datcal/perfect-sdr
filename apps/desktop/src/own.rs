@@ -106,7 +106,13 @@ pub struct Owns {
     /// The oldest first. The one in use can be out of date here.
     list: Vec<Own>,
     used: String,
+    /// What the logbook was filtered by without being asked. As long as nobody chooses something else, the filter
+    /// follows the callsign in use.
+    follows: &'static str,
 }
+
+/// No contact is selected, because there is none that fits.
+const NONE: usize = usize::MAX;
 
 thread_local! {
     /// The callsigns that the logbook can be filtered by.
@@ -117,6 +123,14 @@ thread_local! {
 pub fn logged() -> Vec<&'static str> {
     let calls = LOGGED.with_borrow(Clone::clone);
     std::iter::once("All").chain(calls).collect()
+}
+
+/// The own callsign of a contact, if `first` is the one for contacts that do not say it.
+pub fn made_as<'a>(c: &'a Contact, first: &'a str) -> &'a str {
+    match c.own.as_str() {
+        "" => first,
+        own => own,
+    }
 }
 
 /// Whether this line of the settings is about own callsigns.
@@ -174,11 +188,15 @@ impl Station {
         // It can have been deleted on another device at the same time.
         let used = list.iter().find(|o| Some(&o.id) == used).or(list.first());
         let used = used.cloned();
+        let another = used.as_ref().map_or("", |o| &o.id) != self.own.used;
         self.own.list = list;
         if let Some(used) = used {
             self.take_callsign(&used);
         }
         self.list_logged();
+        if another {
+            self.follow_callsign();
+        }
     }
 
     /// Writes them into the settings.
@@ -215,6 +233,8 @@ impl Station {
         }
         self.own.list = all;
         self.take_callsign(&own);
+        self.list_logged();
+        self.follow_callsign();
         self.say(format!("{} is in use now, {}", own.call(), own.place()));
     }
 
@@ -243,6 +263,7 @@ impl Station {
         }
         self.take_callsign(&new);
         self.list_logged();
+        self.follow_callsign();
         Ok(new.id)
     }
 
@@ -276,6 +297,9 @@ impl Station {
         }
         self.unsaved = true;
         self.list_logged();
+        if used || !self.has_several_callsigns() {
+            self.follow_callsign();
+        }
         Ok(format!("{} is out of the list", gone.call()))
     }
 
@@ -291,11 +315,71 @@ impl Station {
             }
         }
         let calls: Vec<&'static str> = calls.iter().map(|c| themes::keep(c)).collect();
-        // Otherwise the list would be empty, and nobody would see why.
-        if !calls.contains(&self.option(LOGGED_AS)) {
-            self.options.insert(LOGGED_AS, "All");
-        }
+        let chosen = self.option(LOGGED_AS);
+        let known = chosen == "All" || calls.contains(&chosen);
         LOGGED.set(calls);
+        // The callsign in use can have been corrected. And with one that is gone the list would be empty, and nobody
+        // would see why.
+        if !known || (chosen != "All" && chosen == self.own.follows) {
+            self.follow_callsign();
+        }
+        self.choose_shown();
+    }
+
+    /// The logbook and the cards show the contacts of the callsign in use, until somebody chooses otherwise there.
+    fn follow_callsign(&mut self) {
+        let call = capitals(self.text("Callsign").trim());
+        let call = match self.has_several_callsigns() && !call.is_empty() {
+            true => themes::keep(&call),
+            false => "All",
+        };
+        self.own.follows = call;
+        self.options.insert(LOGGED_AS, call);
+        self.choose_shown();
+    }
+
+    /// Selects another contact if the one that was selected is of a callsign that is not shown. Its card would say
+    /// the wrong callsign.
+    pub fn choose_shown(&mut self) {
+        let Some(only) = self.only_logged_as() else {
+            if self.contact >= self.contacts.len() {
+                self.contact = 0;
+            }
+            return;
+        };
+        let first = self.first_callsign();
+        let fits = |c: &Contact| made_as(c, &first) == only;
+        if !self.contacts.get(self.contact).is_some_and(fits) {
+            self.contact = self.contacts.iter().position(fits).unwrap_or(NONE);
+        }
+    }
+
+    /// The switch that shows only the contacts of one callsign or all: its label, whether it is on, and what it
+    /// chooses.
+    pub fn own_filter(&self) -> Option<(String, bool, &'static str)> {
+        if !self.logs_several() {
+            return None;
+        }
+        match self.only_logged_as() {
+            Some(call) => Some((format!("Only {call}"), true, "All")),
+            None => {
+                let call = capitals(self.text("Callsign").trim());
+                let call = LOGGED.with_borrow(|all| all.iter().copied().find(|c| *c == call))?;
+                Some((format!("Only {call}"), false, call))
+            }
+        }
+    }
+
+    /// What is said if there is no contact at all with the callsign that is chosen.
+    pub fn none_as(&self) -> Option<String> {
+        let only = self.only_logged_as()?;
+        let first = self.first_callsign();
+        if self.contacts.iter().any(|c| made_as(c, &first) == only) {
+            return None;
+        }
+        Some(format!(
+            "No contacts as {only} yet. Those of your other callsigns are still there."
+        ))
     }
 
     /// Whether there is something to filter.
@@ -310,14 +394,27 @@ impl Station {
 
     // Contacts
 
+    /// The one that was there before the others. Contacts that do not say with which callsign they were made count
+    /// as its contacts.
+    pub fn first_callsign(&self) -> String {
+        let first = self.own_callsigns().into_iter().next();
+        first.map_or(String::new(), |o| capitals(o.call()))
+    }
+
     /// The own station as it was in this contact, for the card.
     pub fn station_of(&self, c: &Contact) -> Own {
         let used = self.own_in_use();
-        let mut own = if c.own.is_empty() || c.own == capitals(used.call()) {
+        // An example is not in the logbook and has no id. It shows the callsign in use.
+        let first = self.first_callsign();
+        let made = match c.id.is_empty() {
+            true => capitals(used.call()),
+            false => made_as(c, &first).to_string(),
+        };
+        let mut own = if made == capitals(used.call()) {
             used
         } else {
             let all = self.own_callsigns();
-            let same = all.into_iter().find(|o| capitals(o.call()) == c.own);
+            let same = all.into_iter().find(|o| capitals(o.call()) == made);
             // Of another one only that is known which is in the contact.
             same.unwrap_or_default()
         };
@@ -337,7 +434,9 @@ impl Station {
 
     /// Where the own station was in this contact.
     pub fn home_of(&self, c: &Contact) -> Option<Location> {
-        Location::from_grid(&c.own_grid).or(self.sky.home())
+        Location::from_grid(&c.own_grid)
+            .or_else(|| Location::from_grid(self.station_of(c).grid()))
+            .or(self.sky.home())
     }
 
     /// Distance of a contact in km.

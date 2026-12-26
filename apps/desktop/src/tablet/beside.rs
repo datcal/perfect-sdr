@@ -9,6 +9,7 @@ use perfect_sdr_logbook::band_of;
 use super::quick_log::{LINE, TYPED, short};
 use super::*;
 use crate::borders::{Border, Part};
+use crate::own::made_as;
 use crate::phone::log::{day_words, joined};
 use crate::screen::mhz;
 use crate::transmit::{self, LONGEST, LOWER, OTHER, REPEATER, SAME, SHIFT, SPEED, WAY};
@@ -377,11 +378,14 @@ impl Station {
 
     fn last_contacts(&self, cx: &mut Context<Self>) -> Div {
         let today = date();
+        let only = self.only_logged_as();
+        let first = self.first_callsign();
         let lines = self
             .contacts
             .iter()
-            .take(LAST)
             .enumerate()
+            .filter(|(_, c)| only.is_none_or(|only| made_as(c, &first) == only))
+            .take(LAST)
             .map(|(i, c)| {
                 let when = match c.date == today {
                     true => c.time.clone(),
@@ -443,7 +447,11 @@ impl Station {
                     }),
             )
             .child(match none {
-                true => dim("None yet").into_any_element(),
+                true => match only {
+                    Some(call) => dim(format!("None as {call} yet")),
+                    None => dim("None yet"),
+                }
+                .into_any_element(),
                 false => self.scrolls("last contacts", list, cx).into_any_element(),
             })
     }

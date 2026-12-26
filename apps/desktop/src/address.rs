@@ -10,6 +10,7 @@ use std::sync::mpsc::{Receiver, TryRecvError, channel};
 
 use serde_json::Value;
 
+use crate::cards::OWN;
 use crate::orbit_data::agent;
 use crate::station::Station;
 
@@ -26,6 +27,8 @@ pub struct Found {
     pub name: String,
     /// Town and country.
     pub about: String,
+    /// Town and country as they are printed on a card.
+    pub town: String,
     /// On the map of the atlas.
     pub place: (f64, f64),
 }
@@ -91,9 +94,17 @@ fn places(text: &str) -> Option<Vec<Found>> {
             continue;
         }
         let name = words.remove(0);
+        let town = match part("city") {
+            // The town itself.
+            "" => part("name"),
+            city => city,
+        };
+        let town = [town, part("country")];
+        let town: Vec<&str> = town.into_iter().filter(|t| !t.is_empty()).collect();
         let found = Found {
             name,
             about: words.join(", "),
+            town: town.join(", "),
             place: crate::atlas::spot(north, east),
         };
         // The parts of a long street are places of their own.
@@ -163,6 +174,10 @@ impl Station {
             return;
         };
         self.set_place(found.place);
+        let town = self.texts.entry(OWN[1].0).or_default();
+        if town.trim().is_empty() {
+            *town = found.town.clone();
+        }
         self.show_on_globe(found.place, crate::streets::scale_of(17));
         self.texts.insert(FIND, String::new());
         self.finder = Finder {

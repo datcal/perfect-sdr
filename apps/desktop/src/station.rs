@@ -1872,6 +1872,7 @@ impl Station {
             self.save();
         }
         match name {
+            own::LOGGED_AS => self.choose_shown(),
             "Speed" => {
                 let time = self.row_time();
                 self.radios

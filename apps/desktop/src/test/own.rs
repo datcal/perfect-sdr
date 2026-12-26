@@ -245,3 +245,96 @@ fn types_another_callsign_in_the_settings(cx: &mut TestAppContext) {
         assert_eq!(app.calls(), ["DL/Q1ABC", "Q1ABC"]);
     }
 }
+
+#[gpui::test]
+fn the_logbook_and_the_cards_follow_the_callsign_in_use(cx: &mut TestAppContext) {
+    let mut app = Running::start(cx, Device::Computer);
+    // From another logbook, which did not write the own callsign.
+    let old = "<CALL:4>Q7OLD<QSO_DATE:8>20200101<TIME_ON:4>1200<BAND:2>2m<MODE:2>FM<EOR>"
+        .replace("<CALL:4>", "<CALL:5>");
+    app.call("logbook", json!({"action": "import", "adif": old}));
+    app.with_two();
+    let shown = |app: &mut Running| {
+        app.look(|s| {
+            let mut calls: Vec<String> = s
+                .contacts_shown()
+                .into_iter()
+                .map(|i| s.contacts[i].call.clone())
+                .collect();
+            calls.sort();
+            calls
+        })
+    };
+    // Which callsign the large card says, and with whom it is.
+    let card = |app: &mut Running| {
+        app.look(|s| {
+            let contact = s.card_contact();
+            let call = s.card_facts(&contact).get("my_callsign").to_string();
+            (call, contact.id.is_empty())
+        })
+    };
+    let choose = |app: &mut Running, call: &str| {
+        app.call("own_callsign", json!({"action": "use", "callsign": call}));
+    };
+    for screen in ["Logbook", "QSL cards"] {
+        app.look(|s| s.set_option(crate::records::PILE, "All"));
+        app.call("show", json!({ "screen": screen }));
+        choose(&mut app, "Q1ABC");
+        assert_eq!(shown(&mut app), ["Q7OLD", "Q8AA"], "{screen}");
+        assert_eq!(card(&mut app), ("Q1ABC".into(), false));
+        choose(&mut app, "Q2XYZ");
+        assert_eq!(shown(&mut app), ["Q9BB"], "{screen}");
+        assert_eq!(card(&mut app), ("Q2XYZ".into(), false));
+
+        // All of them on request, also after a new contact, until another callsign is chosen.
+        app.call("set", json!({"values": {own::LOGGED_AS: "All"}}));
+        assert_eq!(shown(&mut app).len(), 3);
+        app.look(|s| s.list_records());
+        assert_eq!(shown(&mut app).len(), 3);
+    }
+    // What the older contact says is not changed by the callsign in use.
+    assert_eq!(app.card_says("Q7OLD")[0], "Q1ABC");
+
+    // A new callsign has its card at once, before the first contact.
+    app.call(
+        "own_callsign",
+        json!({"action": "add", "callsign": "Q3NEW"}),
+    );
+    assert_eq!(shown(&mut app), [""; 0]);
+    assert_eq!(card(&mut app), ("Q3NEW".into(), true));
+    assert!(app.look(|s| s.none_as().unwrap().contains("Q3NEW")));
+    // It was typed wrong, and the filter goes along.
+    app.call("set", json!({"values": {"Callsign": "Q3NEU"}}));
+    app.call("log_contact", json!({"call": "Q5CC"}));
+    assert_eq!(shown(&mut app), ["Q5CC"]);
+    assert_eq!(card(&mut app), ("Q3NEU".into(), false));
+
+    // After a start the filter is the usual one again.
+    app.call("set", json!({"values": {own::LOGGED_AS: "All"}}));
+    app.look(|s| {
+        s.save();
+        s.own = Default::default();
+        s.restore();
+    });
+    assert_eq!(shown(&mut app), ["Q5CC"]);
+
+    // With one callsign left there is nothing to tell apart.
+    for call in ["Q3NEU", "Q2XYZ"] {
+        app.call(
+            "own_callsign",
+            json!({"action": "remove", "callsign": call}),
+        );
+    }
+    assert_eq!(shown(&mut app).len(), 4);
+}
+
+#[gpui::test]
+fn a_place_far_away_does_not_keep_the_town(cx: &mut TestAppContext) {
+    let mut app = Running::start(cx, Device::Computer);
+    app.with_two();
+    let town = |app: &mut Running| app.look(|s| s.text("City and country").to_string());
+    app.look(|s| s.set_place(crate::atlas::spot(52.52, 13.41)));
+    assert_eq!(town(&mut app), "Berlin");
+    app.look(|s| s.set_place(crate::atlas::spot(50.1, 8.7)));
+    assert_eq!(town(&mut app), "");
+}

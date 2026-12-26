@@ -631,7 +631,8 @@ const TOOLS: &[Tool] = &[
         "own_callsign",
         false,
         "The callsigns of the person. Many have one for each country. Each has its own grid locator, height, city, power \
-         and antenna, and one is in use: new contacts, satellites and distances are for that one. Returns all of them. \
+         and antenna, and one is in use: new contacts, satellites and distances are for that one, and the logbook and the QSL \
+         cards show its contacts until \"Logged as\" is set to All. Returns all of them. \
          Contacts made before keep the callsign they were made with.",
         &[
             (
@@ -1561,6 +1562,7 @@ impl Station {
             None => None,
         };
         let own = given.text("own_callsign")?.map(|c| c.trim().to_uppercase());
+        let first = self.first_callsign();
         let found: Vec<&Contact> = self
             .contacts
             .iter()
@@ -1570,7 +1572,9 @@ impl Station {
                     && c.date >= from
                     && (to.is_empty() || c.date <= to)
                     && card.is_none_or(|card| c.card == card)
-                    && own.as_ref().is_none_or(|own| c.own == *own)
+                    && own
+                        .as_ref()
+                        .is_none_or(|own| own::made_as(c, &first) == own)
             })
             .collect();
         let limit = given.whole("limit")?.unwrap_or(50).clamp(1, 1000);

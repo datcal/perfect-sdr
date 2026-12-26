@@ -148,6 +148,22 @@ impl Station {
             }))
     }
 
+    /// Shows only the contacts of the callsign in use, or all.
+    pub(super) fn own_pill(&self, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
+        let (label, on, next) = self.own_filter()?;
+        let button = pill("own filter", label, on);
+        Some(button.on_click(Self::act(cx, move |s| s.set_option(LOGGED_AS, next))))
+    }
+
+    /// The card for a callsign that has no contact yet.
+    pub(super) fn first_card(&self, width: f32) -> Option<Div> {
+        self.none_as()?;
+        let card = self.card_in(&self.card_design(), width, &crate::cards::example());
+        let call = self.text("Callsign").trim();
+        let words = dim(format!("The card of {call} looks like this."));
+        Some(column().gap(px(tight(8.0))).child(card).child(words))
+    }
+
     fn log_head(&self, cx: &mut Context<Self>) -> Div {
         let room = self.window.0;
         let (narrow, close) = (room < wide(1250.0), room < wide(900.0));
@@ -212,6 +228,7 @@ impl Station {
 
     fn log_table(&self, cx: &mut Context<Self>) -> Div {
         let shown = self.contacts_shown();
+        let none = self.none_as();
         let empty = match (self.contacts.len(), shown.len()) {
             (0, _) => Some(match desk() {
                 true => {
@@ -221,6 +238,7 @@ impl Station {
                     "No contacts yet. Write the first one, or import an ADIF file from another logbook under the three dots."
                 }
             }),
+            (_, 0) if none.is_some() => none.as_deref(),
             (_, 0) if self.tablet.writing && self.text("Search").trim().is_empty() => {
                 Some("No earlier contact with this callsign.")
             }
@@ -254,7 +272,7 @@ impl Station {
             .gap(px(0.0))
             .child(head)
             .children(problem.map(|p| dim(p).px(px(tight(10.0))).py(px(tight(8.0)))))
-            .children(empty.map(|e| dim(e).px(px(tight(10.0))).py(px(tight(8.0)))))
+            .children(empty.map(|e| dim(e.to_string()).px(px(tight(10.0))).py(px(tight(8.0)))))
             .child(rows.flex_1().min_h_0())
     }
 
@@ -318,9 +336,10 @@ impl Station {
         let Some(c) = self.contacts.get(self.contact).cloned() else {
             return frame
                 .child(
-                    card()
-                        .flex_1()
-                        .child(dim("The chosen contact is shown here.")),
+                    card().flex_1().child(
+                        self.first_card(wide(388.0) - 2.0 * tight(14.0))
+                            .unwrap_or_else(|| dim("The chosen contact is shown here.")),
+                    ),
                 )
                 .into_any_element();
         };

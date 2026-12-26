@@ -463,7 +463,7 @@ const TEXTS: &[(&str, &str)] = &[
     ),
     (
         "My callsigns",
-        "If you have several callsigns, add them all here. Each keeps its own place, power and antenna. Click the one you use now: new contacts, satellites and distances follow it. Contacts you made before keep the callsign they were made with, also on their QSL cards.",
+        "If you have several callsigns, add them all here. Each keeps its own place, power and antenna. Click the one you use now: new contacts, satellites and distances follow it, and the logbook and the QSL cards show its contacts. Contacts you made before keep the callsign they were made with, also on their QSL cards.",
     ),
     (
         "New callsign",
@@ -471,7 +471,7 @@ const TEXTS: &[(&str, &str)] = &[
     ),
     (
         "Logged as",
-        "Shows only contacts you made with one of your callsigns. Export writes only these as well, because most online logbooks want a file for each callsign.",
+        "Shows only contacts you made with one of your callsigns. It follows the callsign you use, and with All you see every contact. Export writes only these as well, because most online logbooks want a file for each callsign.",
     ),
     (
         "Callsign of the contact",

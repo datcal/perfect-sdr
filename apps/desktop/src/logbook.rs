@@ -10,6 +10,7 @@ use perfect_sdr_orbit::Location;
 use crate::cards::DESIGN;
 use crate::draw::section;
 use crate::orbit;
+use crate::own::made_as;
 use crate::records::{Contact, PILE};
 use crate::station::*;
 use crate::sync;
@@ -86,9 +87,8 @@ impl Station {
             self.option("Contact mode"),
             self.option("Card state"),
         );
-        let own = self
-            .only_logged_as()
-            .filter(|_| self.screen != Screen::Cards);
+        let own = self.only_logged_as();
+        let first = self.first_callsign();
         // The screen for the cards has a choice of its own and no fields for a new contact.
         let cards = self.screen == Screen::Cards;
         let (band, mode, card) = match (cards, self.option(PILE)) {
@@ -117,7 +117,7 @@ impl Station {
                 "Other" => !c.shortwave && !matches!(c.band.as_str(), "2 m" | "70 cm"),
                 _ => c.band == band,
             };
-            let same_own = own.is_none_or(|own| c.own == own);
+            let same_own = own.is_none_or(|own| made_as(c, &first) == own);
             same_own
                 && same_mode
                 && same_band
@@ -247,7 +247,11 @@ impl Station {
         let grid = |grid: &str| Location::from_grid(grid).map(spot);
         // One point for each large square, or a long logbook would draw thousands of lines.
         let square = |c: &Contact| c.grid.get(..4).map(String::from);
-        let mut grids: Vec<String> = self.contacts.iter().filter_map(square).collect();
+        let mut grids: Vec<String> = self
+            .contacts_shown()
+            .into_iter()
+            .filter_map(|i| square(&self.contacts[i]))
+            .collect();
         grids.sort_unstable();
         grids.dedup();
         let points: Vec<_> = grids

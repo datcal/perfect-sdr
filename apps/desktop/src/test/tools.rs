@@ -645,6 +645,7 @@ fn takes_the_grid_locator_of_an_address(cx: &mut TestAppContext) {
     app.look(|s| {
         s.texts.insert(FIND, "Zeil 1, Frankfurt".into());
         s.finder.found = vec![Found {
+            town: "Frankfurt, Germany".into(),
             name: "Zeil 1".into(),
             about: "Frankfurt, Germany".into(),
             place: crate::atlas::spot(50.1109, 8.6821),

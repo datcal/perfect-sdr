@@ -17,7 +17,7 @@ use perfect_sdr_logbook::{Card, Contact as Entry, Fields, Store, adif, new_id};
 
 use crate::card::{Design, Facts};
 use crate::files::{self, Folder};
-use crate::own::OF_CONTACT;
+use crate::own::{OF_CONTACT, made_as};
 use crate::panels::GROUPS;
 use crate::station::*;
 use crate::{config, print};
@@ -733,6 +733,7 @@ impl Station {
         self.list_records();
         // The next one, not the newest.
         self.contact = place.min(self.contacts.len().saturating_sub(1));
+        self.choose_shown();
         Ok(format!("The contact with {call} is deleted"))
     }
 
@@ -780,12 +781,13 @@ impl Station {
     /// All contacts, or only those with this own callsign.
     fn adif(&self, own: Option<&str>) -> Result<(String, usize), String> {
         let store = self.records.contacts.as_ref().map_err(|e| e.clone())?;
+        let first = self.first_callsign();
         // Oldest first, as other programs write them.
         let entries: Vec<Entry> = self
             .contacts
             .iter()
             .rev()
-            .filter(|c| own.is_none_or(|own| c.own == own))
+            .filter(|c| own.is_none_or(|own| made_as(c, &first) == own))
             .filter_map(|c| {
                 Some(Entry {
                     fields: store.get(&c.id)?.clone(),
