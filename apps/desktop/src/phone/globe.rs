@@ -3,8 +3,8 @@
 //! Maps that fill the screen: one finger moves them, two make them larger, and a tap chooses what is there.
 
 use gpui::{
-    ClickEvent, Context, Pixels, Point, ScrollEvent, ScrollSource, Stateful, TouchPhase, canvas,
-    div, prelude::*, px, rgb,
+    ClickEvent, Context, MouseButton, MouseDownEvent, Pixels, Point, ScrollEvent, ScrollSource,
+    Stateful, TouchPhase, canvas, div, prelude::*, px, rgb,
 };
 
 use super::Page;
@@ -42,6 +42,11 @@ impl Default for Globe {
             covered: 0.0,
         }
     }
+}
+
+/// Whether the mouse was moved between pressing and letting go.
+fn far(way: Point<Pixels>) -> bool {
+    f32::from(way.x).hypot(f32::from(way.y)) > 4.0
 }
 
 impl Globe {
@@ -138,6 +143,14 @@ impl Station {
         true
     }
 
+    /// The mouse took the map away from here to there.
+    pub fn drag_globe(&mut self, by: Point<Pixels>) {
+        let Some((area, _)) = self.on_globe(Point::default()) else {
+            return;
+        };
+        self.globe().pan(area, (f32::from(by.x), f32::from(by.y)));
+    }
+
     fn move_globe(&mut self, event: &ScrollEvent) {
         let Some((area, at)) = self.on_globe(event.position) else {
             return;
@@ -193,11 +206,23 @@ impl Station {
                 .size_full(),
             )
             .child(globe(move |area| view.view(area), paint))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, event: &MouseDownEvent, _, _| {
+                    if desk() {
+                        this.hold_globe(event.position);
+                    }
+                }),
+            )
             .on_scroll(cx.listener(|this, event: &ScrollEvent, _, cx| {
                 this.move_globe(event);
                 cx.notify();
             }))
             .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
+                // The map was moved with the mouse, and nothing on it was chosen.
+                if matches!(event, ClickEvent::Mouse(e) if far(e.down.position - e.up.position)) {
+                    return;
+                }
                 let Some((area, at)) = this.on_globe(event.position()) else {
                     return;
                 };

@@ -26,6 +26,7 @@ pub fn clear(color: u32, opacity: u32) -> gpui::Rgba {
 thread_local! {
     static PHONE: Cell<bool> = const { Cell::new(false) };
     static TABLET: Cell<bool> = const { Cell::new(false) };
+    static DESK: Cell<bool> = const { Cell::new(false) };
 }
 
 /// Whether what is drawn has to fit on a phone. The window decides it before it draws, see `phone.rs`.
@@ -37,7 +38,7 @@ pub fn set_phone(on: bool) {
     PHONE.set(on);
 }
 
-/// Whether it is drawn for an iPad, see `tablet.rs`.
+/// Whether the main window has the menu on the left, on an iPad and on a computer. See `tablet.rs`.
 pub fn tablet() -> bool {
     TABLET.get()
 }
@@ -46,9 +47,42 @@ pub fn set_tablet(on: bool) {
     TABLET.set(on);
 }
 
+/// Whether that is on a computer, where the mouse is exact and everything can be smaller.
+pub fn desk() -> bool {
+    tablet() && DESK.get()
+}
+
+pub fn set_desk(on: bool) {
+    DESK.set(on);
+}
+
 /// Whether fingers do what the mouse does elsewhere.
 pub fn touch() -> bool {
-    phone() || tablet()
+    phone() || tablet() && !desk()
+}
+
+/// Heights, gaps and corners are given as they are on an iPad. This is what is left of them on a computer.
+pub fn tight(size: f32) -> f32 {
+    if desk() { (size * 0.75).round() } else { size }
+}
+
+/// The first on an iPad, the second on a computer.
+pub fn sized(on_tablet: f32, on_desk: f32) -> f32 {
+    if desk() { on_desk } else { on_tablet }
+}
+
+/// The same for widths and lines of text.
+pub fn wide(size: f32) -> f32 {
+    if desk() { (size * 0.88).ceil() } else { size }
+}
+
+/// The same for letters. Small ones hardly shrink.
+pub fn letters(size: f32) -> f32 {
+    match size {
+        _ if !desk() => size,
+        s if s < 15.0 => (s - 1.0).max(11.5),
+        s => (s * 0.84).round(),
+    }
 }
 
 /// Height of something to press. A finger needs more than a mouse.
@@ -140,7 +174,11 @@ pub fn flat(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Statefu
         .items_center()
         .h(px(tap(24.0)))
         .px(px(if touch() { 12.0 } else { 7.0 }))
-        .rounded(px(if tablet() { 10.0 } else { theme().radius }))
+        .rounded(px(if tablet() {
+            tight(10.0)
+        } else {
+            theme().radius
+        }))
         .whitespace_nowrap()
         .cursor_pointer()
         .hover(|d| d.bg(rgb(hue().button_hover)).text_color(rgb(hue().text)))
@@ -165,7 +203,11 @@ pub fn close(id: impl Into<ElementId>) -> Stateful<Div> {
 /// How round a button is. A theme may ask for more than an iPad does.
 fn round_button() -> f32 {
     let radius = theme().button_radius;
-    if tablet() { radius.max(12.0) } else { radius }
+    if tablet() {
+        radius.max(tight(12.0))
+    } else {
+        radius
+    }
 }
 
 /// The switch of an iPad.
@@ -174,16 +216,20 @@ fn switch(on: bool) -> Div {
     div()
         .relative()
         .flex_none()
-        .w(px(48.0))
-        .h(px(29.0))
+        .w(px(wide(40.0) + tight(8.0)))
+        .h(px(tight(29.0)))
         .rounded_full()
         .bg(rgb(track))
         .child(
             div()
                 .absolute()
                 .top(px(2.0))
-                .left(px(if on { 21.0 } else { 2.0 }))
-                .size(px(25.0))
+                .left(px(if on {
+                    wide(40.0) + tight(8.0) - tight(25.0) - 2.0
+                } else {
+                    2.0
+                }))
+                .size(px(tight(29.0) - 4.0))
                 .rounded_full()
                 .bg(rgb(0xffffff)),
         )
@@ -196,7 +242,7 @@ pub fn checkbox(id: impl Into<ElementId>, on: bool) -> Stateful<Div> {
         return row()
             .id(id)
             .flex_none()
-            .h(px(44.0))
+            .h(px(tight(44.0)))
             .cursor_pointer()
             .child(switch(on));
     }
@@ -338,29 +384,37 @@ pub fn rails() -> Option<impl IntoElement> {
     })
 }
 
-/// Three stripes that run to the right and leave through the top, in themes that have them.
+/// Three stripes that come in from the left, turn and leave again, in themes that have them.
 pub fn stripes() -> Option<impl IntoElement> {
     (theme().frame == Frame::Stripes).then(|| {
         let colors = theme().frame_colors;
         behind(move |bounds, window| {
-            let width = f32::from(bounds.size.width);
-            if width < 120.0 {
+            let height = f32::from(bounds.size.height);
+            if height < 90.0 {
                 return;
             }
-            let at = |x: f32, y: f32| point(bounds.origin.x + px(x), bounds.origin.y + px(y));
+            // In a high window they stay as they are, in the middle.
+            let half = (height / 2.0 - 14.0).min(70.0);
+            let at =
+                |x: f32, y: f32| point(bounds.origin.x + px(x - 10.0), bounds.center().y + px(y));
             for (i, color) in colors.into_iter().enumerate() {
-                let y = 19.0 + 6.0 * i as f32;
                 // All bends have the same middle.
-                let radius = 13.0 + 6.0 * i as f32;
-                let (x, middle) = (width - 60.0, y - radius);
+                let inside = 6.0 * i as f32;
+                let (radius, y) = (30.0 - inside, half - inside);
                 let mut path = PathBuilder::stroke(px(6.2));
-                path.move_to(at(0.0, y));
-                path.line_to(at(x, y));
-                for step in 1..=16 {
-                    let (sin, cos) = (step as f32 / 16.0 * std::f32::consts::FRAC_PI_2).sin_cos();
-                    path.line_to(at(x + radius * sin, middle + radius * cos));
+                path.move_to(at(0.0, -y));
+                let turn = |step: i32| {
+                    let angle = step as f32 / 16.0 * std::f32::consts::FRAC_PI_2;
+                    (radius * angle.sin(), radius * angle.cos())
+                };
+                let middle = y - radius;
+                for (x, up) in (0..=16).map(turn) {
+                    path.line_to(at(34.0 + x, -middle - up));
                 }
-                path.line_to(at(x + radius, -3.0));
+                for (x, down) in (0..=16).rev().map(turn) {
+                    path.line_to(at(34.0 + x, middle + down));
+                }
+                path.line_to(at(0.0, y));
                 if let Ok(path) = path.build() {
                     window.paint_path(path, rgb(color));
                 }

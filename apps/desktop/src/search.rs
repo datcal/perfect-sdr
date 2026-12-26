@@ -123,10 +123,16 @@ impl Function {
     /// Where a hand would find it.
     fn place(&self) -> String {
         match self.home {
-            // An iPad has no tabs.
-            Some((Screen::Receive, _)) if tablet() => format!("Listen, {}", self.group),
-            Some((screen, _)) if tablet() => format!("{}, {}", screen.label(), self.group),
-            Some((screen, tab)) => format!("{}, {tab}, {}", screen.label(), self.group),
+            Some((screen, _)) => {
+                let screen = match screen {
+                    Screen::Receive if tablet() => "Listen",
+                    _ => screen.label(),
+                };
+                match self.group == screen {
+                    true => screen.into(),
+                    false => format!("{screen}, {}", self.group),
+                }
+            }
             None => self.group.clone(),
         }
     }
@@ -394,13 +400,6 @@ impl Station {
                 Kind::Do,
                 move |s| s.show(screen),
             ));
-            for tab in ribbon::tabs(screen).iter().filter(|t| **t != "Home") {
-                let name = format!("{}, {tab}", screen.label());
-                all.push(Function::new(name, "Tab", "", Kind::Do, move |s| {
-                    s.show(screen);
-                    s.tabs.insert(screen, tab);
-                }));
-            }
         }
 
         // Things to do that are only beside a list, in a menu or on a key.
@@ -422,9 +421,7 @@ impl Station {
             }),
             ("Save to memories", "Memories", "Memories", |s| {
                 s.show_with_receiver(Screen::Receive);
-                if !s.is_on("Memories") {
-                    s.toggle("Memories");
-                }
+                s.show_memories();
                 s.save_memory();
             }),
             ("Tune up", "Frequency", "Tune up or down", |s| s.nudge(1.0)),
@@ -721,7 +718,7 @@ impl Station {
             window.toggle_fullscreen();
         }
         // On an iPad as many as fit above the keyboard.
-        let rows = match tablet() {
+        let rows = match tablet() && touch() {
             true => {
                 let keyboard = self.tablet.keyboard.max(self.window.1 * 0.3);
                 let free = self.window.1 - keyboard - 140.0;
@@ -811,9 +808,9 @@ impl Station {
             .occlude()
             .mt(px(either(52.0, 84.0)))
             .when(tablet(), |d| {
-                d.mt(self.tablet.edges.top + px(20.0))
+                d.mt(self.tablet.edges.top + px(sized(20.0, 60.0)))
                     .py(px(6.0))
-                    .rounded(px(16.0))
+                    .rounded(px(tight(16.0)))
             })
             .w(px(640.0))
             .max_w(relative(0.96))

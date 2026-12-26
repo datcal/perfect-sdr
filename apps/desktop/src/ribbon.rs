@@ -37,32 +37,6 @@ pub fn tabs(screen: Screen) -> &'static [&'static str] {
     }
 }
 
-/// Which explanation belongs to the open tab.
-fn explanation(screen: Screen, tab: &str) -> &'static str {
-    match (tab, screen) {
-        ("Windows", _) => "Windows tab",
-        ("View", _) => "View tab",
-        ("Layout", _) => "Layout tab",
-        ("Receivers", _) => "Receivers tab",
-        ("Recording", _) => "Recording tab",
-        ("Bands", _) => "Bands tab",
-        ("Memories", _) => "Memories tab",
-        ("Transceiver", _) => "Transceiver tab",
-        ("Passes", _) => "Passes tab",
-        ("Data files", _) => "Data files tab",
-        ("QSL cards", _) => "QSL cards tab",
-        ("Import and sync", _) => "Import and sync tab",
-        (_, Screen::Receive) => "Receive tab",
-        ("Web pages", _) => "Web pages tab",
-        (_, Screen::Propagation) => "Propagation tab",
-        (_, Screen::Satellites) => "Satellites tab",
-        (_, Screen::Scan) => "Scan tab",
-        (_, Screen::Sstv) => "SSTV tab",
-        (_, Screen::Logbook) => "Logbook tab",
-        (_, Screen::Transmit) => "Transmit tab",
-    }
-}
-
 pub const AMATEUR: [(&str, f64, Mode); 9] = [
     ("80 m", 3.7, Mode::Lsb),
     ("40 m", 7.1, Mode::Lsb),
@@ -185,13 +159,9 @@ impl Station {
         self.maximized = None;
     }
 
-    /// One of the ready-made arrangements: controls, table, memories, radios.
-    pub fn ready_made(&mut self, controls: bool, table: bool, memories: bool, layout: Layout) {
-        for (name, on) in [
-            ("Controls", controls),
-            ("Receivers", table),
-            ("Memories", memories),
-        ] {
+    /// One of the ready-made arrangements: controls, table, radios.
+    pub fn ready_made(&mut self, controls: bool, table: bool, layout: Layout) {
+        for (name, on) in [("Controls", controls), ("Receivers", table)] {
             if self.is_on(name) != on {
                 self.toggle(name);
             }
@@ -549,45 +519,6 @@ impl Station {
         )
     }
 
-    pub fn ribbon_tabs(&self, cx: &mut Context<Self>) -> Stateful<Div> {
-        let (screen, open) = (self.screen, self.tab());
-        let buttons: Vec<_> = tabs(screen)
-            .iter()
-            .map(|&tab| {
-                let on = tab == open;
-                div()
-                    .id(tab)
-                    .flex()
-                    .items_center()
-                    .h_full()
-                    .px(px(13.0))
-                    .pt(px(3.0))
-                    .border_b_2()
-                    .border_color(rgb(if on { hue().accent } else { hue().panel }))
-                    .text_color(rgb(if on {
-                        hue().text_strong
-                    } else {
-                        hue().text_dim
-                    }))
-                    .cursor_pointer()
-                    .child(tab)
-                    .on_click(Self::act(cx, move |s| {
-                        s.tabs.insert(screen, tab);
-                    }))
-            })
-            .collect();
-        row()
-            .id("ribbon tabs")
-            .flex_none()
-            .h(px(28.0))
-            .pl(px(4.0))
-            .bg(rgb(hue().panel))
-            .children(buttons)
-            .children(self.info(explanation(screen, open), cx))
-            .child(div().flex_1())
-            .child(self.receiver_choice(cx))
-    }
-
     /// Which receiver, and so which radio, everything on the screen belongs to. It is at the same place on every screen and
     /// in the windows of the parts, so that nothing takes a radio that nobody chose.
     pub fn receiver_choice(&self, cx: &mut Context<Self>) -> Stateful<Div> {
@@ -748,7 +679,7 @@ impl Station {
                     vec![
                         ("Controls", "dsp", "Controls", Switch("Controls")),
                         ("Receivers", "rx", "Receivers", Switch("Receivers")),
-                        ("Memories", "mem", "Memories", Switch("Memories")),
+                        ("Memories", "mem", "Memories", Do(Self::show_memories)),
                     ],
                     cx,
                 ),
@@ -847,25 +778,25 @@ impl Station {
                                 "Standard",
                                 "rx",
                                 "Standard",
-                                Do(|s| s.ready_made(true, true, false, Layout::Stacked)),
+                                Do(|s| s.ready_made(true, false, Layout::Stacked)),
                             ),
                             (
                                 "Spectrum only",
                                 "spec",
                                 "Spectrum only",
-                                Do(|s| s.ready_made(false, false, false, Layout::Stacked)),
+                                Do(|s| s.ready_made(false, false, Layout::Stacked)),
                             ),
                             (
-                                "With memories",
-                                "mem",
-                                "With memories",
-                                Do(|s| s.ready_made(true, false, true, Layout::Stacked)),
+                                "With the table",
+                                "rx",
+                                "With the table",
+                                Do(|s| s.ready_made(true, true, Layout::Stacked)),
                             ),
                             (
                                 "Compare",
                                 "side",
                                 "Compare",
-                                Do(|s| s.ready_made(false, true, false, Layout::SideBySide)),
+                                Do(|s| s.ready_made(false, true, Layout::SideBySide)),
                             ),
                         ],
                         cx,
@@ -1022,7 +953,7 @@ impl Station {
                 }
                 groups.push(self.pictures(
                     "All memories",
-                    vec![("List", "mem", "List", Switch("Memories"))],
+                    vec![("List", "mem", "List", Do(Self::show_memories))],
                     cx,
                 ));
                 groups

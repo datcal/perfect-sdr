@@ -146,44 +146,6 @@ impl Station {
         }
     }
 
-    /// The left part: map, frequencies and signal.
-    pub fn satellites(&self, cx: &mut Context<Self>) -> Div {
-        let signal = self.is_on("Signal");
-        if self.is_out(Module::Map) {
-            let away = self.away(vec![Module::Map], cx);
-            return if signal {
-                column().flex_1().min_w_0().child(self.signal_row(cx))
-            } else {
-                away
-            };
-        }
-        let map = self.live_map(cx);
-        column()
-            .flex_1()
-            .min_w_0()
-            .child(if signal {
-                map.flex_none().h(px(self.extent(Part::Map)))
-            } else {
-                map.flex_1().min_h_0()
-            })
-            .when(signal, |d| {
-                d.child(self.border(Border::Part(Part::Map), cx))
-                    .child(self.signal_row(cx))
-            })
-    }
-
-    fn signal_row(&self, cx: &mut Context<Self>) -> Div {
-        row()
-            .items_stretch()
-            .flex_1()
-            .min_h_0()
-            .when(!self.is_out(Module::Frequencies), |d| {
-                d.child(self.frequencies(cx))
-                    .child(self.border(Border::Part(Part::Frequencies), cx))
-            })
-            .child(self.panes(cx))
-    }
-
     pub fn live_map(&self, cx: &mut Context<Self>) -> Div {
         let now = now();
         let index = self.tracked;
@@ -766,7 +728,7 @@ impl Station {
             (
                 either(
                     "No pass fits what is chosen under Options.",
-                    "No pass fits what is chosen in the tab Passes.",
+                    "No pass fits what is chosen under Passes.",
                 ),
                 None,
             )

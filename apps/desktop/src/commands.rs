@@ -31,7 +31,6 @@ use crate::panels::{CHOICES, GROUPS};
 use crate::propagation;
 use crate::qo100::{self, Kind};
 use crate::records::{Contact, Memory};
-use crate::ribbon;
 use crate::scan;
 use crate::sound;
 use crate::station::*;
@@ -200,17 +199,12 @@ const TOOLS: &[Tool] = &[
     tool(
         "show",
         false,
-        "Opens a screen, a tab of the ribbon or a window, or arranges the radios.",
+        "Opens a screen or a window, or arranges the radios.",
         &[
             (
                 "screen",
                 "string",
                 "Receive, Scan, Satellites, Propagation, SSTV, Logbook or Transmit",
-            ),
-            (
-                "tab",
-                "string",
-                "Tab of the ribbon, for example Home or View",
             ),
             (
                 "window",
@@ -519,7 +513,7 @@ const TOOLS: &[Tool] = &[
             (
                 "page",
                 "string",
-                "Open a page of the tab Web pages in the browser, for example Web receivers",
+                "Open one of the web pages of Propagation in the browser, for example Web receivers",
             ),
         ],
     ),
@@ -702,6 +696,7 @@ const CHANGED_CONTACT: &[(&str, &str, &str)] = contact_arguments!(
 
 /// The switches that are off at the start; [`ON`] has the others.
 const OFF: [&str; 26] = [
+    crate::tablet::ALL_COLUMNS,
     qo100::AIM,
     journal::SWITCH,
     transceiver::SWITCH,
@@ -709,7 +704,6 @@ const OFF: [&str; 26] = [
     "Signal names",
     "Show info buttons",
     "Control through MCP",
-    "Memories",
     "Persistence",
     "3D view",
     "Frequency lock",
@@ -1802,11 +1796,6 @@ impl Station {
         if let Some(name) = given.text("screen")? {
             self.show(find("screen", &name, Screen::ALL, |s| s.label())?);
         }
-        if let Some(name) = given.text("tab")? {
-            let all = ribbon::tabs(self.screen).iter().copied();
-            self.tabs
-                .insert(self.screen, find("tab", &name, all, |t| t)?);
-        }
         if let Some(name) = given.text("page")? {
             self.open_settings(find("page", &name, PAGES, |p| p)?);
         }
@@ -1949,7 +1938,6 @@ impl Station {
             "sstv": self.picture_state(),
             "transceiver": self.transceiver_state(),
             "screen": self.screen.label(),
-            "tab": self.tab(),
             "window": self.opened().map(|d| match d {
                 Dialog::Radios => "radios",
                 Dialog::Settings => "settings",
@@ -2071,7 +2059,6 @@ impl Station {
             "texts": texts,
             "known_radios": known,
             "plugged_in": sticks,
-            "tabs": ribbon::tabs(self.screen),
             "settings_pages": PAGES,
             "history_hz": self.history.iter().map(|h| h.0).collect::<Vec<_>>(),
             "memories": memories,

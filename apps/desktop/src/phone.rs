@@ -157,7 +157,7 @@ enum Sheet {
 /// Whether a window of this size is that of a phone.
 pub fn is_phone(size: Size<Pixels>) -> bool {
     // Two apps beside each other on an iPad leave as little room as a phone has.
-    let shared = crate::tablet::fits_ipad() && size.width < px(crate::tablet::NARROWEST);
+    let shared = size.width < px(crate::tablet::narrowest());
     size.width.min(size.height) < px(WIDEST) || shared
 }
 
@@ -328,6 +328,11 @@ impl Station {
     fn open_sheet(&mut self, sheet: Sheet) {
         self.phone.sheet = Some(sheet);
         self.scroll_up("sheet content");
+    }
+
+    /// The list of saved frequencies.
+    pub fn show_memories(&mut self) {
+        self.open_part("Memories");
     }
 
     /// Switches that show a part of the window on a larger screen open it here. Returns whether it was one.

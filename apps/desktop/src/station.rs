@@ -49,7 +49,7 @@ use crate::search::Search;
 use crate::sound::{self, Output};
 use crate::stay::Stay;
 use crate::sync::{self, Sync};
-use crate::tablet::Tablet;
+use crate::tablet::{Tablet, fits_ipad};
 use crate::themes::{self, Signal, theme};
 use crate::transceiver::{self, Transceiver};
 use crate::transmit;
@@ -665,6 +665,14 @@ pub const ON: [&str; 28] = [
     update::BY_ITSELF,
 ];
 
+/// Of these, what a computer leaves away until somebody wants to see it. An iPad shows them.
+const EXTRAS: [&str; 4] = ["Receivers", "Band plan", "Level scale", "Navigator"];
+
+fn on_at_start() -> impl Iterator<Item = &'static str> {
+    let left_away = |name: &&str| fits_ipad() || !EXTRAS.contains(name);
+    ON.into_iter().filter(left_away)
+}
+
 /// What can be recorded: the sound and the raw signal.
 pub const RECORDINGS: [&str; 2] = ["Record audio", "Record spectrum"];
 
@@ -882,6 +890,8 @@ enum Drag {
     Scroll(&'static str, Pixels, Pixels),
     /// A box to measure in, see `measure.rs`.
     Box,
+    /// The map of the screen, held here.
+    Globe(Point<Pixels>),
 }
 
 /// The text that was copied, in this app or in another one.
@@ -994,7 +1004,7 @@ impl Station {
             popup: None,
             search: Search::default(),
             hint: None,
-            on: ON.into(),
+            on: on_at_start().collect(),
             unfolded: HashSet::from(["Mode", "Filter", "Noise reduction"]),
             notice: None,
             sticks: sticks(),
@@ -3006,6 +3016,10 @@ impl Station {
                     (floor + moved * 0.55).round().clamp(0.0, 100.0),
                 );
             }
+            Drag::Globe(from) => {
+                self.drag_globe(position - from);
+                self.dragging = Some(Drag::Globe(position));
+            }
             Drag::Navigator(device, beside) => self.move_center(device, position, beside),
             Drag::Time(device, from, time) => self.drag_time(device, time, position.y - from),
             Drag::Border(pull) => self.move_border(pull, position),
@@ -3034,6 +3048,10 @@ impl Station {
                 self.sync();
             }
         }
+    }
+
+    pub fn hold_globe(&mut self, position: Point<Pixels>) {
+        self.dragging = Some(Drag::Globe(position));
     }
 
     pub fn released(&mut self) {
@@ -3268,15 +3286,6 @@ pub fn date_at(time: f64) -> String {
         "{:04}-{month:02}-{day:02}",
         era * 400 + year + i64::from(month <= 2)
     )
-}
-
-/// Name of the ham band, or the frequency in MHz.
-pub fn band(hz: f64) -> String {
-    match hz / 1e6 {
-        144.0..=146.0 => "2 m".into(),
-        430.0..=440.0 => "70 cm".into(),
-        mhz => format!("{mhz:.0} MHz"),
-    }
 }
 
 /// What decides which receiver has the sound.

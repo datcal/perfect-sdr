@@ -418,12 +418,6 @@ impl Station {
         }
     }
 
-    /// For the status bar, while a recording of sound is played. One of a band says it at its radio.
-    pub fn playing_line(&self) -> Option<String> {
-        let tape = self.player.sound.as_ref()?;
-        Some(format!("{}: {}", self.playing_title()?, words(tape)))
-    }
-
     fn playing_title(&self) -> Option<String> {
         self.player.path.as_deref().map(|p| title(&stem(p)))
     }
@@ -497,17 +491,21 @@ impl Station {
             .py(px(10.0))
             .gap(px(8.0))
             .child(
-                self.scrolls("recordings", column()
-                    .id("recordings")
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .children(lines)
-                    .when(none, |d| {
-                        d.child(dim(
-                            "There are no recordings yet. Record sound or spectrum in the tab Recording first.",
-                        ))
-                    }), cx),
+                self.scrolls(
+                    "recordings",
+                    column()
+                        .id("recordings")
+                        .flex_1()
+                        .min_h_0()
+                        .overflow_y_scroll()
+                        .children(lines)
+                        .when(none, |d| {
+                            d.child(dim(
+                                "There are no recordings yet. Record sound or spectrum first.",
+                            ))
+                        }),
+                    cx,
+                ),
             )
             .children(self.tape_controls(cx))
             .child(
@@ -523,9 +521,8 @@ impl Station {
                             .child(crate::files::short(&folder.to_string_lossy())),
                     )
                     .child(
-                        button("other file", "Other file", false).on_click(Self::act(cx, |s| {
-                            s.file_wish = Some(FileWish::Recording)
-                        })),
+                        button("other file", "Other file", false)
+                            .on_click(Self::act(cx, |s| s.file_wish = Some(FileWish::Recording))),
                     )
                     .child(
                         button("sample", "Sample signals", false)

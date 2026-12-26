@@ -22,10 +22,9 @@ const MOST: usize = 12;
 const LONGEST: usize = 24;
 
 /// Panels that can be hidden.
-const PANELS: [&str; 6] = [
+const PANELS: [&str; 5] = [
     "Controls",
     "Receivers",
-    "Memories",
     "Band plan",
     "Level scale",
     "Navigator",
@@ -185,7 +184,7 @@ impl Station {
                     .child(
                         gpui::div().flex_1().child(
                             self.field(NAME, "Name", cx)
-                                .when(tablet(), |d| d.rounded(px(10.0))),
+                                .when(tablet(), |d| d.rounded(px(tight(10.0)))),
                         ),
                     )
                     .child(

@@ -7,11 +7,10 @@ use serde_json::json;
 
 use super::{Device, Running};
 use crate::dialogs::PAGES;
-use crate::ribbon;
 use crate::station::Screen;
 
 #[gpui::test]
-fn draws_every_screen_tab_and_page(cx: &mut TestAppContext) {
+fn draws_every_screen_and_page(cx: &mut TestAppContext) {
     for device in Device::ALL {
         let mut app = Running::start(cx, device);
         app.call(
@@ -19,10 +18,8 @@ fn draws_every_screen_tab_and_page(cx: &mut TestAppContext) {
             json!({"values": {"Show info buttons": true, "Grid locator": "KN41"}}),
         );
         for screen in Screen::ALL {
-            for tab in ribbon::tabs(screen) {
-                app.call("show", json!({"screen": screen.label(), "tab": tab}));
-                assert_eq!(app.look(|s| s.screen), screen);
-            }
+            app.call("show", json!({"screen": screen.label()}));
+            assert_eq!(app.look(|s| s.screen), screen);
         }
         for page in PAGES {
             app.call("show", json!({"window": "settings", "page": page}));

@@ -4,12 +4,12 @@
 //! in `qo100.rs`. Sending is an example so far, and says so.
 
 use gpui::{
-    AnyElement, Context, CursorStyle, Div, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels,
-    Point, ScrollEvent, ScrollSource, SharedString, Stateful, TextAlign, canvas, div, prelude::*,
-    px, relative, rgb,
+    Context, CursorStyle, Div, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, Point,
+    ScrollEvent, ScrollSource, SharedString, Stateful, TextAlign, canvas, div, prelude::*, px,
+    relative, rgb,
 };
 
-use crate::borders::{Border, Part};
+use crate::borders::Part;
 use crate::choice::At;
 use crate::draw::{Brush, drawing};
 use crate::qo100::{self, Kind, NEAR, dish, segment};
@@ -65,50 +65,6 @@ fn arrow(b: &mut Brush, from: (f32, f32), to: (f32, f32)) {
 }
 
 impl Station {
-    pub fn qo100_screen(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let mut left = column().flex_1().min_w_0().child(self.panes(cx));
-        let here = |m| !self.is_out(m);
-        let below = [Module::CloseUp, Module::Beacon, Module::Dish];
-        if self.is_on("Details") && below.into_iter().any(here) {
-            let mut cells: Vec<AnyElement> = Vec::new();
-            if here(Module::CloseUp) {
-                cells.push(self.close_up(cx).into_any_element());
-            }
-            for (module, part) in [(Module::Beacon, Part::Beacon), (Module::Dish, Part::Dish)] {
-                if !here(module) {
-                    continue;
-                }
-                if !cells.is_empty() {
-                    cells.push(self.border(Border::Part(part), cx).into_any_element());
-                }
-                let content = match module {
-                    Module::Beacon => self.beacon_box(cx),
-                    _ => self.dish_box(cx),
-                };
-                let content = match here(Module::CloseUp) {
-                    true => content.flex_none().w(px(self.extent(part))),
-                    false => content.flex_1().min_w_0(),
-                };
-                cells.push(content.into_any_element());
-            }
-            left = left
-                .child(self.border(Border::Part(Part::Details), cx))
-                .child(
-                    row()
-                        .items_stretch()
-                        .flex_none()
-                        .h(px(self.extent(Part::Details)))
-                        .children(cells),
-                );
-        }
-        let mut parts = vec![left.into_any_element()];
-        if here(Module::Talk) {
-            parts.push(self.border(Border::Part(Part::Talk), cx).into_any_element());
-            parts.push(self.talk(cx).into_any_element());
-        }
-        parts
-    }
-
     /// The small buttons of the ribbon that lead to the parts of the transponder.
     pub fn qo100_places(&self, cx: &mut Context<Self>) -> Vec<Stateful<Div>> {
         use crate::search::Kind::Do;

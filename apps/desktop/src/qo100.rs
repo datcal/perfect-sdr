@@ -449,9 +449,14 @@ impl Station {
         })
     }
 
+    /// Whether the band plan is drawn. Nobody can do without it on the transponder.
+    pub fn has_band_plan(&self) -> bool {
+        self.is_on("Band plan") || desk() && self.shows_qo100()
+    }
+
     /// The beacons and what else has a name of its own.
     pub fn names_on_air(&self, air: Option<&Air>) -> Vec<(f64, SharedString)> {
-        let Some(air) = air.filter(|_| self.is_on("Band plan")) else {
+        let Some(air) = air.filter(|_| self.has_band_plan()) else {
             return Vec::new();
         };
         let marks = plan().iter().filter(|p| p.usage == Use::Beacon);

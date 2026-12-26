@@ -1,10 +1,14 @@
 // SPDX-License-Identifier: MPL-2.0
 
-//! The layout for an iPad: every screen in a menu on the left, and what belongs to a value opens beside it.
+//! The layout for an iPad and for a computer: every screen in a menu on the left, and what belongs to a value opens
+//! beside it.
 //!
 //! The frame, the menu and the pieces all screens are made of are here; each screen has a file of its own in `tablet/`.
-//! What draws a signal, a map or a card is the same as everywhere else. There is no ribbon.
+//! What draws a signal, a map or a card is the same as everywhere else. There is no ribbon. Sizes are those of an iPad;
+//! [`tight`], [`wide`] and [`letters`] make them smaller on a computer. What only a computer has is in `desk.rs`.
 
+mod desk;
+mod desk_screens;
 mod listen;
 mod logbook;
 mod recordings;
@@ -28,10 +32,15 @@ use crate::theme::*;
 
 /// Width of the menu.
 const RAIL: f32 = 88.0;
-/// Height of the line above each screen.
-const HEAD: f32 = 60.0;
 /// Below this width an app beside this one leaves too little room, and the layout for a phone is used.
-pub const NARROWEST: f32 = 740.0;
+const NARROWEST: f32 = 740.0;
+/// The same for a window on a computer.
+const NARROWEST_WINDOW: f32 = 640.0;
+
+/// Height of the line above each screen.
+pub fn head_height() -> f32 {
+    sized(60.0, 50.0)
+}
 
 #[derive(Default)]
 pub struct Tablet {
@@ -58,6 +67,12 @@ pub struct Tablet {
     wanted: Option<Sheet>,
     /// The map of the contacts fills the screen.
     contact_map: bool,
+    /// The value of the receiver that is being changed, on a computer.
+    line: Option<&'static str>,
+    /// All numbers about the tracked satellite are shown over the map of a computer.
+    details: bool,
+    /// The map is shown above the signal of the satellite, on a computer.
+    both: bool,
 }
 
 /// What is in the menu but is no [`Screen`] elsewhere.
@@ -87,6 +102,14 @@ pub enum Sheet {
     WebPages,
     Plan,
     AddRadio,
+    /// What can be done with this radio.
+    Pane(usize),
+    /// Layouts and windows of the parts.
+    Windows,
+    /// What the logbook shows.
+    Filter,
+    /// Working together with a transceiver on the cable.
+    Transceiver,
 }
 
 impl Tablet {
@@ -129,7 +152,7 @@ impl Tablet {
     }
 }
 
-/// Whether this can be an iPad. On a computer PERFECT_SDR_IPAD=1 shows the layout, to work on it.
+/// Whether this can be an iPad. On a computer PERFECT_SDR_IPAD=1 shows its sizes, to work on them.
 pub fn fits_ipad() -> bool {
     #[cfg(test)]
     if crate::test::is_ipad() {
@@ -140,8 +163,18 @@ pub fn fits_ipad() -> bool {
         || *ASKED.get_or_init(|| std::env::var_os("PERFECT_SDR_IPAD").is_some_and(|v| v == "1"))
 }
 
+/// Whether there is room for the menu on the left. A phone and a very small window have another layout.
 pub fn is_tablet(size: Size<Pixels>) -> bool {
-    fits_ipad() && !is_phone(size)
+    !is_phone(size)
+}
+
+/// Below this width the layout for a phone is used.
+pub fn narrowest() -> f32 {
+    if fits_ipad() {
+        NARROWEST
+    } else {
+        NARROWEST_WINDOW
+    }
 }
 
 // The pieces
@@ -157,10 +190,10 @@ fn pill(id: impl Into<ElementId>, label: impl Into<SharedString>, on: bool) -> S
         .relative()
         .flex_none()
         .justify_center()
-        .h(px(44.0))
-        .px(px(15.0))
-        .gap(px(8.0))
-        .rounded(px(12.0))
+        .h(px(tight(44.0)))
+        .px(px(tight(15.0)))
+        .gap(px(tight(8.0)))
+        .rounded(px(tight(12.0)))
         .whitespace_nowrap()
         .cursor_pointer()
         .bg(rgb(back))
@@ -178,7 +211,7 @@ fn pictured(
 ) -> Stateful<Div> {
     let text = if on { hue().selected_text } else { hue().text };
     pill(id, "", on)
-        .child(icon(picture, 20.0, text))
+        .child(icon(picture, wide(20.0), text))
         .child(label.into())
 }
 
@@ -186,10 +219,10 @@ fn pictured(
 fn round(id: impl Into<ElementId>, picture: &'static str, on: bool) -> Stateful<Div> {
     let text = if on { hue().selected_text } else { hue().text };
     pill(id, "", on)
-        .w(px(44.0))
+        .w(px(wide(44.0)))
         .px(px(0.0))
         .gap(px(0.0))
-        .child(icon(picture, 20.0, text))
+        .child(icon(picture, wide(20.0), text))
 }
 
 /// A choice in a sheet.
@@ -203,9 +236,9 @@ fn chip(id: impl Into<ElementId>, label: impl Into<SharedString>, on: bool) -> S
         .relative()
         .flex_none()
         .justify_center()
-        .h(px(38.0))
-        .px(px(13.0))
-        .rounded(px(10.0))
+        .h(px(tight(38.0)))
+        .px(px(tight(13.0)))
+        .rounded(px(tight(10.0)))
         .whitespace_nowrap()
         .cursor_pointer()
         .text_size(px(normal() - 1.0))
@@ -216,7 +249,7 @@ fn chip(id: impl Into<ElementId>, label: impl Into<SharedString>, on: bool) -> S
 }
 
 fn wrap(chips: impl IntoIterator<Item = Stateful<Div>>) -> Div {
-    row().flex_wrap().gap(px(7.0)).children(chips)
+    row().flex_wrap().gap(px(tight(7.0))).children(chips)
 }
 
 /// Lines of so many equal columns.
@@ -229,7 +262,7 @@ fn columns(count: usize, cells: impl IntoIterator<Item = Stateful<Div>>) -> Div 
         lines.push(
             row()
                 .items_stretch()
-                .gap(px(7.0))
+                .gap(px(tight(7.0)))
                 .children(line.into_iter().map(|c| {
                     // The padding of the cell must not make it wider than an empty one.
                     let cell = c.flex_1().min_w_0();
@@ -238,7 +271,7 @@ fn columns(count: usize, cells: impl IntoIterator<Item = Stateful<Div>>) -> Div 
                 .children((0..empty).map(|_| div().flex_1().min_w_0())),
         );
     }
-    column().flex_none().gap(px(7.0)).children(lines)
+    column().flex_none().gap(px(tight(7.0))).children(lines)
 }
 
 fn card() -> Div {
@@ -246,15 +279,15 @@ fn card() -> Div {
         .relative()
         .overflow_hidden()
         .bg(rgb(hue().panel))
-        .rounded(px(14.0))
-        .p(px(14.0))
-        .gap(px(10.0))
+        .rounded(px(tight(14.0)))
+        .p(px(tight(14.0)))
+        .gap(px(tight(10.0)))
 }
 
 fn headline(text: impl Into<SharedString>) -> Div {
     bold(text)
         .text_size(px(normal() + 2.0))
-        .line_height(px(22.0))
+        .line_height(px(wide(22.0)))
         .text_color(rgb(hue().text_strong))
 }
 
@@ -262,18 +295,18 @@ fn headline(text: impl Into<SharedString>) -> Div {
 fn above(text: impl Into<SharedString>) -> Div {
     dim(text)
         .flex_none()
-        .pt(px(4.0))
+        .pt(px(tight(4.0)))
         .text_size(px(small()))
-        .line_height(px(17.0))
+        .line_height(px(wide(17.0)))
 }
 
 /// One line of a list: what is given stands beside each other, and a thin line is below.
 fn line() -> Div {
     row()
         .flex_none()
-        .min_h(px(50.0))
-        .py(px(5.0))
-        .gap(px(12.0))
+        .min_h(px(tight(50.0)))
+        .py(px(tight(5.0)))
+        .gap(px(tight(12.0)))
         .border_b_1()
         .border_color(rgb(hue().line))
 }
@@ -288,9 +321,12 @@ fn two_lines(name: impl Into<SharedString>, about: impl Into<SharedString>) -> D
             dim(about)
                 .truncate()
                 .text_size(px(small()))
-                .line_height(px(18.0)),
+                .line_height(px(wide(18.0))),
         )
 }
+
+/// Shows everything about each contact in the list of a computer.
+pub const ALL_COLUMNS: &str = "All columns";
 
 /// The marks at both sides of a value that opens more.
 const MORE: &str = "\u{203a}";
@@ -403,6 +439,7 @@ impl Station {
         let content = match (page, self.screen) {
             (Some(Page::Recordings), _) => self.recordings_screen(cx),
             (Some(Page::Settings), _) => self.settings_screen(cx),
+            (None, Screen::Receive) if desk() => self.listen_desk(cx),
             (None, Screen::Receive) => self.listen_screen(cx),
             (None, Screen::Satellites) if self.shows_qo100() => self.qo100_wide(cx),
             (None, Screen::Satellites) => self.satellite_screen(cx),
@@ -466,17 +503,17 @@ impl Station {
                 .id(label)
                 .relative()
                 .flex_none()
-                .h(px(68.0))
+                .h(px(sized(68.0, 56.0)))
                 .items_center()
                 .justify_center()
-                .gap(px(4.0))
-                .rounded(px(12.0))
-                .text_size(px(11.5))
-                .line_height(px(15.0))
+                .gap(px(tight(4.0)))
+                .rounded(px(tight(12.0)))
+                .text_size(px(letters(11.5)))
+                .line_height(px(wide(15.0)))
                 .text_color(rgb(color))
                 .cursor_pointer()
                 .when(on, |d| d.bg(rgb(hue().header)).font_weight(BOLD))
-                .child(icon(picture, 25.0, color))
+                .child(icon(picture, sized(25.0, 21.0), color))
                 .child(label)
         };
         let page = self.tablet.page;
@@ -503,9 +540,9 @@ impl Station {
             .id("menu")
             .flex_none()
             .w(px(RAIL))
-            .px(px(6.0))
-            .pt(px(4.0))
-            .pb(px(6.0))
+            .px(px(tight(6.0)))
+            .pt(px(tight(4.0)))
+            .pb(px(tight(6.0)))
             .gap(px(2.0))
             .overflow_y_scroll()
             .border_r_1()
@@ -519,7 +556,31 @@ impl Station {
                 entry("Transmit", "tx", transmit)
                     .on_click(Self::act(cx, |s| s.show(Screen::Transmit))),
             )
-            .child(div().flex_1())
+            .child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .children(stripes().filter(|_| desk())),
+            )
+            .children(self.updates.button().filter(|_| desk()).map(|_| {
+                let open = |s: &mut Self| match s.updates.step() {
+                    Some("Update" | "Restart") => s.update_step(),
+                    _ => s.open_settings("About"),
+                };
+                entry(self.updates.step().unwrap_or("Updating"), "in", true)
+                    .on_click(Self::act(cx, open))
+            }))
+            .when(desk(), |d| {
+                d.child(
+                    row()
+                        .flex_none()
+                        .justify_center()
+                        .py(px(4.0))
+                        .text_size(px(small()))
+                        .text_color(rgb(hue().text_dim))
+                        .child(format!("{} UTC", &clock()[..5])),
+                )
+            })
             .child(entry("Search", "zoom", false).on_click(search))
             .child(
                 entry("Settings", "dsp", page == Some(Page::Settings))
@@ -527,9 +588,9 @@ impl Station {
                         d.child(
                             div()
                                 .absolute()
-                                .top(px(9.0))
-                                .right(px(20.0))
-                                .size(px(9.0))
+                                .top(px(tight(9.0)))
+                                .right(px(tight(20.0)))
+                                .size(px(tight(9.0)))
                                 .rounded_full()
                                 .bg(rgb(hue().transmit_text)),
                         )
@@ -548,9 +609,13 @@ impl Station {
         Some(
             row()
                 .absolute()
-                .top(self.tablet.edges.top + px(8.0))
+                // At the bottom of a computer's window, where no button is behind it.
+                .map(|d| match desk() {
+                    true => d.bottom(px(24.0)),
+                    false => d.top(self.tablet.edges.top + px(8.0)),
+                })
                 .left(px(RAIL + 40.0))
-                .right(px(40.0))
+                .right(px(tight(40.0)))
                 .justify_center()
                 .child(
                     div()
@@ -561,10 +626,10 @@ impl Station {
                             s.notice = None;
                             s.audio_error = None;
                         }))
-                        .max_w(px(640.0))
-                        .px(px(16.0))
-                        .py(px(10.0))
-                        .rounded(px(12.0))
+                        .max_w(px(wide(640.0)))
+                        .px(px(tight(16.0)))
+                        .py(px(tight(10.0)))
+                        .rounded(px(tight(12.0)))
                         .bg(rgb(hue().popup))
                         .border_1()
                         .border_color(rgb(hue().mark))
@@ -576,20 +641,34 @@ impl Station {
     }
 
     /// The line above a screen.
-    fn head(&self, title: Option<&'static str>) -> Div {
+    fn head(&self, title: Option<&'static str>, cx: &mut Context<Self>) -> Div {
         row()
             .flex_none()
-            .h(px(HEAD))
-            .px(px(14.0))
-            .gap(px(8.0))
+            .relative()
+            .h(px(head_height()))
+            .px(px(tight(14.0)))
+            .gap(px(tight(8.0)))
             .whitespace_nowrap()
             .children(title.map(|t| {
                 bold(t)
                     .flex_none()
-                    .mr(px(10.0))
-                    .text_size(px(26.0))
-                    .line_height(px(32.0))
+                    .mr(px(tight(10.0)))
+                    .text_size(px(letters(26.0)))
+                    .line_height(px(wide(32.0)))
                     .text_color(rgb(hue().text_strong))
+            }))
+            .children(title.filter(|_| desk()).and_then(|t| {
+                let help = match t {
+                    "Listen" => "Listen tab",
+                    "Satellites" => "Satellites tab",
+                    "Logbook" => "Logbook tab",
+                    "Scan" => "Scan tab",
+                    "SSTV" => "SSTV tab",
+                    "Propagation" => "Propagation tab",
+                    "Transmit test" => "Transmit tab",
+                    _ => return None,
+                };
+                self.info(help, cx)
             }))
     }
 
@@ -693,9 +772,9 @@ impl Station {
                     .id(label)
                     .flex_grow(1.0)
                     .justify_center()
-                    .h(px(38.0))
-                    .px(px(11.0))
-                    .rounded(px(9.0))
+                    .h(px(tight(38.0)))
+                    .px(px(tight(11.0)))
+                    .rounded(px(tight(9.0)))
                     .whitespace_nowrap()
                     .cursor_pointer()
                     .text_size(px(normal() - 1.0))
@@ -712,8 +791,8 @@ impl Station {
         row()
             .id(id)
             .flex_none()
-            .p(px(3.0))
-            .rounded(px(11.0))
+            .p(px(tight(3.0)))
+            .rounded(px(tight(11.0)))
             .bg(rgb(hue().section))
             .children(parts)
     }
@@ -744,17 +823,17 @@ impl Station {
     ) -> Div {
         row()
             .flex_none()
-            .min_h(px(44.0))
-            .gap(px(12.0))
+            .min_h(px(tight(44.0)))
+            .gap(px(tight(12.0)))
             .when(!name.is_empty(), |d| {
-                d.child(self.label(name, name, cx).flex_none().w(px(92.0)))
+                d.child(self.label(name, name, cx).flex_none().w(px(wide(92.0))))
             })
             .child(self.slider(slider, cx))
             .child(
                 row()
                     .flex_none()
                     .justify_end()
-                    .min_w(px(58.0))
+                    .min_w(px(wide(58.0)))
                     .whitespace_nowrap()
                     .text_color(rgb(hue().text_soft))
                     .child(value.into()),
@@ -780,11 +859,11 @@ impl Station {
             .id(name)
             .relative()
             .flex_none()
-            .min_h(px(54.0))
+            .min_h(px(tight(54.0)))
             .justify_center()
-            .px(px(13.0))
-            .py(px(6.0))
-            .rounded(px(11.0))
+            .px(px(tight(13.0)))
+            .py(px(tight(6.0)))
+            .rounded(px(tight(11.0)))
             .border_1()
             .border_color(rgb(match editing {
                 true => hue().text_strong,
@@ -794,13 +873,13 @@ impl Station {
             .children(editing.then(|| self.typed_place(name)))
             .child(
                 self.label(label, name, cx)
-                    .text_size(px(12.0))
-                    .line_height(px(15.0))
+                    .text_size(px(letters(12.0)))
+                    .line_height(px(wide(15.0)))
                     .text_color(rgb(hue().text_dim)),
             )
             .child(
                 row()
-                    .h(px(23.0))
+                    .h(px(tight(23.0)))
                     .overflow_hidden()
                     .whitespace_nowrap()
                     .text_size(px(normal() + 2.0))
@@ -810,7 +889,7 @@ impl Station {
                         div()
                             .flex_none()
                             .w(px(2.0))
-                            .h(px(19.0))
+                            .h(px(tight(19.0)))
                             .when(caret, |d| d.bg(rgb(hue().text_strong))),
                     ),
             )
@@ -843,8 +922,16 @@ impl Station {
         let (stands, width, content) = match sheet {
             Sheet::Radios => (radios, 640.0, self.radios_sheet(cx)),
             Sheet::Saved => (Stands::BelowRight("saved"), 420.0, self.saved_sheet(cx)),
+            Sheet::View if desk() => (Stands::BelowRight("view"), 340.0, self.view_desk(cx)),
+            Sheet::More if desk() => (Stands::BelowRight("more"), 290.0, self.more_desk(cx)),
             Sheet::View => (Stands::BelowRight("view"), 440.0, self.view_sheet(cx)),
             Sheet::More => (Stands::BelowRight("more"), 460.0, self.more_sheet(cx)),
+            Sheet::Transceiver => {
+                let content = column()
+                    .child(self.sheet_head("Transceiver", cx))
+                    .children(self.transceiver_parts(cx));
+                (Stands::BelowRight("more"), 400.0, content)
+            }
             Sheet::Mode => (
                 self.above_one_of(&["Mode", "Filter"]),
                 430.0,
@@ -860,6 +947,7 @@ impl Station {
                 430.0,
                 self.noise_sheet(cx),
             ),
+            Sheet::Tune if desk() => (Stands::Below("step"), 300.0, self.step_sheet(cx)),
             Sheet::Tune => (Stands::Above("frequency"), 760.0, self.tune_sheet(cx)),
             Sheet::Passes => (Stands::BelowRight("passes"), 400.0, self.passes_sheet(cx)),
             Sheet::OnMap => (Stands::BelowRight("on map"), 300.0, self.on_map_sheet(cx)),
@@ -872,6 +960,12 @@ impl Station {
             Sheet::WebPages => (Stands::BelowRight("web pages"), 320.0, self.pages_sheet(cx)),
             Sheet::Plan => (Stands::Middle, 560.0, self.plan_sheet(cx)),
             Sheet::AddRadio => (Stands::Middle, 520.0, self.add_radio_sheet(cx)),
+            Sheet::Pane(device) => {
+                let content = self.pane_sheet(device, cx)?;
+                (Stands::BelowRight(desk::PANES[device]), 300.0, content)
+            }
+            Sheet::Windows => (Stands::BelowRight("view"), 440.0, self.windows_sheet(cx)),
+            Sheet::Filter => (Stands::Below("filter"), 330.0, self.filter_sheet(cx)),
         };
         Some(self.stand(stands, width, content, cx).into_any_element())
     }
@@ -888,7 +982,7 @@ impl Station {
             self.window.0,
             f32::from(edges.top) + self.window.1 + f32::from(edges.bottom),
         );
-        let width = width.min(whole.0 - RAIL - 28.0);
+        let width = wide(width).min(whole.0 - RAIL - 28.0);
         let opener = match stands {
             Stands::Above(key) | Stands::Below(key) | Stands::BelowRight(key) => {
                 self.places.borrow().get(&Place::Opener(key)).copied()
@@ -918,9 +1012,9 @@ impl Station {
             .absolute()
             .left(px(x))
             .w(px(width))
-            .p(px(16.0))
-            .gap(px(11.0))
-            .rounded(px(16.0))
+            .p(px(tight(16.0)))
+            .gap(px(tight(11.0)))
+            .rounded(px(tight(16.0)))
             .bg(rgb(hue().section))
             .border_1()
             .border_color(rgb(hue().popup))
@@ -934,7 +1028,7 @@ impl Station {
                 MouseButton::Left,
                 cx.listener(|this, _: &gpui::MouseUpEvent, _, _| this.released()),
             )
-            .child(content.gap(px(11.0)));
+            .child(content.gap(px(tight(11.0))));
         let box_ = match stands {
             Stands::Above(_) => {
                 let bottom = top - 12.0;
@@ -974,8 +1068,8 @@ impl Station {
             .absolute()
             .left(px(middle - 11.0))
             .top(px(top - 13.0))
-            .w(px(22.0))
-            .h(px(10.0))
+            .w(px(wide(22.0)))
+            .h(px(tight(10.0)))
         });
         let above = match stands {
             Stands::Above(key) => Some(key),
@@ -1021,11 +1115,16 @@ impl Station {
 
     /// The first line of a sheet.
     fn sheet_head(&self, title: impl Into<SharedString>, cx: &mut Context<Self>) -> Div {
+        let shut = Self::act(cx, |s| s.tablet.sheet = None);
+        let done = match desk() {
+            true => close("done").on_click(shut),
+            false => chip("done", "Done", false).on_click(shut),
+        };
         row()
             .flex_none()
-            .gap(px(10.0))
+            .gap(px(tight(10.0)))
             .child(headline(title).flex_1().min_w_0().truncate())
-            .child(chip("done", "Done", false).on_click(Self::act(cx, |s| s.tablet.sheet = None)))
+            .child(done)
     }
 }
 
@@ -1036,9 +1135,10 @@ mod tests {
     use gpui::size;
 
     #[test]
-    fn computers_keep_their_layout() {
-        // Nobody asked for it, and this is no iPad.
-        assert!(!is_tablet(size(px(1366.0), px(1024.0))));
+    fn a_small_window_has_the_layout_of_a_phone() {
+        assert!(is_tablet(size(px(1366.0), px(1024.0))));
+        assert!(!is_tablet(size(px(430.0), px(932.0))));
+        assert!(!is_tablet(size(px(600.0), px(932.0))));
     }
 
     #[gpui::test]

@@ -41,7 +41,7 @@ fn words(found: &Found) -> (String, String, String) {
 impl Station {
     pub(super) fn recordings_screen(&mut self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let head = self
-            .head(Some("Recordings"))
+            .head(Some("Recordings"), cx)
             .child(div().flex_1())
             .child(
                 pill("sample", "Sample signals", false).on_click(Self::act(cx, Self::play_sample)),
@@ -70,16 +70,20 @@ impl Station {
             .flex()
             .flex_1()
             .min_h_0()
-            .px(px(12.0))
-            .pb(px(12.0))
-            .gap(px(10.0))
+            .px(px(tight(12.0)))
+            .pb(px(tight(12.0)))
+            .gap(px(tight(10.0)))
             .map(|d| match upright {
                 true => d
                     .flex_col()
                     .child(player)
                     .child(list.w_full().h(gpui::relative(0.45))),
                 false => {
-                    let width = if self.window.0 < 1250.0 { 350.0 } else { 390.0 };
+                    let width = if self.window.0 < wide(1250.0) {
+                        350.0
+                    } else {
+                        390.0
+                    };
                     d.child(list.w(px(width))).child(player)
                 }
             });
@@ -92,7 +96,11 @@ impl Station {
         for (i, found) in self.player.found.iter().enumerate() {
             let (day, name, about) = words(found);
             if day != last {
-                lines.push(above(day_words(&day, now())).pt(px(9.0)).into_any_element());
+                lines.push(
+                    above(day_words(&day, now()))
+                        .pt(px(tight(9.0)))
+                        .into_any_element(),
+                );
                 last = day;
             }
             let on = self.player.path.as_ref() == Some(&found.path);
@@ -101,9 +109,9 @@ impl Station {
             lines.push(
                 line()
                     .id(("recording", i))
-                    .px(px(10.0))
+                    .px(px(tight(10.0)))
                     .cursor_pointer()
-                    .when(on, |d| d.bg(rgb(hue().button)).rounded(px(10.0)))
+                    .when(on, |d| d.bg(rgb(hue().button)).rounded(px(tight(10.0))))
                     .child(two_lines(name, about))
                     .child(dim(length).flex_none())
                     .on_click(Self::act(cx, move |s| match on {
@@ -114,12 +122,15 @@ impl Station {
             );
         }
         if lines.is_empty() {
-            let text = "There are no recordings yet. Touch REC while you listen to make one.";
-            lines.push(dim(text).py(px(8.0)).into_any_element());
+            let text = match desk() {
+                true => "There are no recordings yet. Press Record while you listen to make one.",
+                false => "There are no recordings yet. Touch REC while you listen to make one.",
+            };
+            lines.push(dim(text).py(px(tight(8.0))).into_any_element());
         }
         let plans = self.plans();
         if !plans.is_empty() {
-            lines.push(above("Planned").pt(px(9.0)).into_any_element());
+            lines.push(above("Planned").pt(px(tight(9.0))).into_any_element());
         }
         for (i, plan) in plans.into_iter().enumerate() {
             let when = format!(
@@ -131,8 +142,8 @@ impl Station {
             let gone = plan.clone();
             lines.push(
                 line()
-                    .px(px(10.0))
-                    .child(icon("rec", 21.0, hue().transmit_text))
+                    .px(px(tight(10.0)))
+                    .child(icon("rec", wide(21.0), hue().transmit_text))
                     .child(two_lines(plan.what(), when))
                     .child(
                         round(("delete plan", i), "trash", false)
@@ -144,7 +155,7 @@ impl Station {
         }
         let list = column()
             .id("recordings")
-            .pr(px(8.0))
+            .pr(px(tight(8.0)))
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
@@ -159,7 +170,7 @@ impl Station {
 
     /// What is played, as large as it can be, with the buttons below it.
     fn player_part(&self, cx: &mut Context<Self>) -> Div {
-        let part = column().flex_1().min_w_0().min_h_0().gap(px(10.0));
+        let part = column().flex_1().min_w_0().min_h_0().gap(px(tight(10.0)));
         let (Some(tape), Some(path)) = (self.tape(), self.player.path.as_ref()) else {
             return part.child(card().flex_1().items_center().justify_center().child(dim(
                 "Choose a recording to hear it. One of a spectrum is shown here too.",
@@ -172,11 +183,11 @@ impl Station {
         };
         let title = row()
             .flex_none()
-            .h(px(52.0))
-            .pl(px(14.0))
-            .pr(px(8.0))
-            .gap(px(10.0))
-            .rounded(px(14.0))
+            .h(px(tight(52.0)))
+            .pl(px(tight(14.0)))
+            .pr(px(tight(8.0)))
+            .gap(px(tight(10.0)))
+            .rounded(px(tight(14.0)))
             .bg(rgb(hue().panel))
             .child(bold(name).flex_none().text_color(rgb(hue().text_strong)))
             .child(
@@ -198,7 +209,7 @@ impl Station {
                 .flex_1()
                 .items_center()
                 .justify_center()
-                .child(icon("sound", 72.0, hue().mark))
+                .child(icon("sound", wide(72.0), hue().mark))
                 .child(dim("This is a recording of sound."))
                 .into_any_element(),
         };
@@ -206,13 +217,13 @@ impl Station {
         let again = self.is_on(playback::REPEAT);
         let large = |id: &'static str| {
             pill(id, "", false)
-                .h(px(56.0))
-                .px(px(20.0))
+                .h(px(tight(56.0)))
+                .px(px(tight(20.0)))
                 .bg(rgb(hue().button))
         };
         let buttons = row()
             .flex_none()
-            .gap(px(10.0))
+            .gap(px(tight(10.0)))
             .child(
                 round("repeat", "loop", again)
                     .on_click(Self::act(cx, |s| s.toggle(playback::REPEAT))),
@@ -220,13 +231,13 @@ impl Station {
             .child(div().flex_1())
             .child(
                 large("back")
-                    .child(icon("back", 20.0, hue().text))
+                    .child(icon("back", wide(20.0), hue().text))
                     .child("10 s")
                     .on_click(Self::act(cx, Self::play_back)),
             )
             .child(
                 large("play")
-                    .w(px(96.0))
+                    .w(px(wide(96.0)))
                     .bg(rgb(hue().selected))
                     .child(icon(
                         if paused { "play" } else { "pause" },
@@ -238,7 +249,7 @@ impl Station {
             .child(
                 large("ahead")
                     .child("10 s")
-                    .child(icon("fwd", 20.0, hue().text))
+                    .child(icon("fwd", wide(20.0), hue().text))
                     .on_click(Self::act(cx, Self::play_forward)),
             )
             .child(div().flex_1())
@@ -252,30 +263,34 @@ impl Station {
             }));
         let place = row()
             .flex_none()
-            .min_h(px(44.0))
-            .gap(px(12.0))
+            .min_h(px(tight(44.0)))
+            .gap(px(tight(12.0)))
             .child(
                 div()
-                    .min_w(px(52.0))
+                    .min_w(px(wide(52.0)))
                     .text_color(rgb(hue().text_strong))
                     .child(time_text(tape.position())),
             )
             .child(self.slider(Slider::Position, cx))
             .child(dim(time_text(tape.length())));
-        part.child(title)
-            .child(signal)
-            .child(card().flex_none().gap(px(6.0)).child(place).child(buttons))
+        part.child(title).child(signal).child(
+            card()
+                .flex_none()
+                .gap(px(tight(6.0)))
+                .child(place)
+                .child(buttons),
+        )
     }
 
     pub(super) fn plan_sheet(&self, cx: &mut Context<Self>) -> Div {
         let count = self.plans().len();
         let head = row()
             .flex_none()
-            .gap(px(8.0))
+            .gap(px(tight(8.0)))
             .child(headline("Plan a recording").flex_1())
             .child(
                 chip("cancel", "Cancel", false)
-                    .h(px(44.0))
+                    .h(px(tight(44.0)))
                     .on_click(Self::act(cx, |s| {
                         s.tablet.sheet = None;
                         s.editing = None;
@@ -283,7 +298,7 @@ impl Station {
             )
             .child(
                 chip("add", "Add", true)
-                    .h(px(44.0))
+                    .h(px(tight(44.0)))
                     .on_click(Self::act(cx, move |s| {
                         s.add_typed_plan();
                         // It stays open if something is wrong with it.
@@ -333,7 +348,7 @@ impl Station {
                     &clock()[..5]
                 ))
                 .text_size(px(small()))
-                .line_height(px(18.0)),
+                .line_height(px(wide(18.0))),
             )
     }
 }

@@ -1121,9 +1121,7 @@ impl Station {
             .child(entry("Save to memories").on_click(Self::act(cx, move |s| {
                 s.tune_radio(device, frequency);
                 s.show_with_receiver(Screen::Receive);
-                if !s.is_on("Memories") {
-                    s.toggle("Memories");
-                }
+                s.show_memories();
                 s.save_memory();
             })))
             .child(
@@ -1233,7 +1231,7 @@ impl Station {
         let content = column()
             .id("list")
             .when(touch(), |d| d.h(px(height)).overflow_y_scroll())
-            .when(tablet(), |d| d.rounded(px(14.0)))
+            .when(tablet(), |d| d.rounded(px(tight(14.0))))
             .occlude()
             .absolute()
             .left(x)

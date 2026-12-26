@@ -252,21 +252,13 @@ impl Module {
             Part::Controls => Module::Controls,
             Part::Receivers => Module::Receivers,
             Part::Memories => Module::Memories,
-            Part::Map => Module::Map,
             Part::Frequencies => Module::Frequencies,
             Part::Passes => Module::Passes,
             Part::Picture => Module::Picture,
             Part::Transmit => Module::Transmit,
             Part::Card => Module::Card,
-            Part::ContactMap => Module::ContactMap,
-            Part::Bands => Module::Bands,
-            Part::Magnetic => Module::Magnetic,
-            Part::ScanControls => Module::ScanControls,
-            Part::Found => Module::Found,
             Part::Talk => Module::Talk,
-            Part::Beacon => Module::Beacon,
-            Part::Dish => Module::Dish,
-            Part::PassMap | Part::Space | Part::Details => return None,
+            Part::PassMap => return None,
         })
     }
 }
@@ -616,7 +608,7 @@ impl Station {
         let (w, h) = self.window;
         let h = if inside.bare { h } else { h - BAR };
         Some(match part {
-            Part::Receivers | Part::Map | Part::ContactMap => h,
+            Part::Receivers => h,
             // It can be scrolled.
             Part::Picture | Part::Card if phone() && h > w => w,
             // As large as they fit with what is below the picture.
@@ -666,6 +658,7 @@ impl Station {
         self.note_window(module, window, cx);
         self.take_picture(Some(module));
         set_phone(false);
+        set_tablet(false);
         let (content, choice) = self.within(inside, window, |s| {
             let choice = !inside.bare && module.follows_receiver();
             let choice = choice.then(|| s.receiver_choice(cx));
@@ -804,7 +797,7 @@ impl Station {
 
     /// The small button on a part that gives it its own window. The window itself has "Put back" instead.
     pub fn out_button(&self, module: Module, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
-        (self.inside.is_none() && !self.tablet.on).then(|| {
+        (self.inside.is_none() && (desk() || !self.tablet.on)).then(|| {
             div()
                 .id(SharedString::from(format!("out {}", module.key())))
                 .flex()
@@ -815,7 +808,7 @@ impl Station {
                 .h(px(20.0))
                 .rounded(px(theme().radius))
                 .cursor_pointer()
-                .bg(rgb(hue().button))
+                .when(!desk(), |d| d.bg(rgb(hue().button)))
                 .hover(|d| d.bg(rgb(hue().button_hover)))
                 .child(icon("own", 14.0, hue().text))
                 .on_click(Self::act(cx, move |s| s.take_out(module)))

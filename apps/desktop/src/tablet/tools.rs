@@ -2,7 +2,7 @@
 
 //! The screens for pictures, for the conditions on shortwave, and for tests of the transmitter.
 
-use gpui::{Context, Div, div, prelude::*, px, relative, rgb};
+use gpui::{Context, Div, Stateful, div, prelude::*, px, relative, rgb};
 use perfect_sdr_propagation::beacons::{self, FREQUENCIES};
 use perfect_sdr_propagation::reports::{BANDS, BROADCAST, Condition};
 use perfect_sdr_propagation::space;
@@ -20,11 +20,11 @@ fn sides(upright: bool, left: Div, right: impl IntoElement) -> AnyElement {
         .flex()
         .flex_1()
         .min_h_0()
-        .px(px(12.0))
-        .pb(px(12.0))
-        .gap(px(10.0))
+        .px(px(tight(12.0)))
+        .pb(px(tight(12.0)))
+        .gap(px(tight(10.0)))
         .when(upright, |d| d.flex_col())
-        .child(left.flex_1().min_w_0().min_h_0().gap(px(10.0)))
+        .child(left.flex_1().min_w_0().min_h_0().gap(px(tight(10.0))))
         .child(right)
         .into_any_element()
 }
@@ -33,10 +33,13 @@ impl Station {
     // Pictures
 
     pub(super) fn sstv_page(&mut self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        if desk() {
+            return self.sstv_desk(cx);
+        }
         let shown = self.shown_picture();
         let saved = self.is_picture_saved();
         let color = self.current().map_or(hue().text, Radio::color);
-        let narrow = self.window.0 < 1250.0;
+        let narrow = self.window.0 < wide(1250.0);
         let words = match shown.lines.is_empty() {
             true => shown.title,
             false => format!("{}, {}", shown.title, shown.lines),
@@ -46,7 +49,7 @@ impl Station {
             false => pictured("folder", "folder", "Open in Files", false),
         };
         let head = self
-            .head(Some("SSTV"))
+            .head(Some("SSTV"), cx)
             .child(self.radio_button(cx))
             .child(
                 div()
@@ -80,14 +83,20 @@ impl Station {
             .min_h_0()
             .overflow_hidden()
             .bg(rgb(hue().well))
-            .child(div().flex_1().min_h_0().p(px(6.0)).child(shown.picture))
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .p(px(tight(6.0)))
+                    .child(shown.picture),
+            )
             .child(
                 div()
                     .flex_none()
-                    .h(px(4.0))
+                    .h(px(tight(4.0)))
                     .child(div().h_full().w(relative(progress)).bg(rgb(color))),
             )
-            .child(rounded_off(14.0, None));
+            .child(rounded_off(tight(14.0), None));
         let left = column()
             .child(picture)
             .child(self.picture_strip(shown.note, cx));
@@ -96,10 +105,10 @@ impl Station {
         vec![head.into_any_element(), sides(upright, left, side)]
     }
 
-    fn picture_strip(&self, note: String, cx: &mut Context<Self>) -> Div {
+    /// The pictures that were saved, the newest first.
+    pub(super) fn picture_tiles(&self, cx: &mut Context<Self>) -> Vec<Stateful<Div>> {
         let today = date();
-        let all: Vec<_> = self
-            .pictures
+        self.pictures
             .saved
             .iter()
             .enumerate()
@@ -109,13 +118,13 @@ impl Station {
                 column()
                     .id(("saved", i))
                     .flex_none()
-                    .w(px(124.0))
-                    .gap(px(4.0))
+                    .w(px(wide(124.0)))
+                    .gap(px(tight(4.0)))
                     .cursor_pointer()
                     .child(
                         div()
-                            .h(px(94.0))
-                            .rounded(px(8.0))
+                            .h(px(tight(94.0)))
+                            .rounded(px(tight(8.0)))
                             .bg(rgb(hue().well))
                             .border_2()
                             .border_color(rgb(if open { hue().text_strong } else { hue().panel }))
@@ -131,18 +140,22 @@ impl Station {
                         s.pictures.wanted = Some((!open).then(|| path.clone()));
                     }))
             })
-            .collect();
+            .collect()
+    }
+
+    fn picture_strip(&self, note: String, cx: &mut Context<Self>) -> Div {
+        let all = self.picture_tiles(cx);
         let title = match all.len() {
             0 => "Saved pictures, none yet".to_string(),
             n => format!("Saved pictures, {n}"),
         };
         card()
             .flex_none()
-            .p(px(12.0))
+            .p(px(tight(12.0)))
             .child(
                 row()
                     .justify_between()
-                    .gap(px(12.0))
+                    .gap(px(tight(12.0)))
                     .text_size(px(small()))
                     .child(
                         self.label(title, "Saved pictures", cx)
@@ -156,14 +169,15 @@ impl Station {
                     div()
                         .id("saved pictures")
                         .flex()
-                        .gap(px(9.0))
+                        .gap(px(tight(9.0)))
                         .overflow_x_scroll()
                         .children(all),
                 )
             })
     }
 
-    fn picture_side(&self, upright: bool, cx: &mut Context<Self>) -> Div {
+    /// The frequencies on which pictures are sent.
+    pub(super) fn picture_places(&self, cx: &mut Context<Self>) -> Div {
         let tuned = self.receiver().map(|r| r.frequency);
         let places = PICTURES.iter().map(|&(name, mhz, mode)| {
             let hz = (mhz * 1e6).round();
@@ -174,18 +188,25 @@ impl Station {
                 }
             }))
         });
-        let places = wrap(places.collect::<Vec<_>>());
-        let picture_mode = self.choice("Picture mode");
-        let picture_modes = crate::panels::choices("Picture mode").iter().enumerate();
-        let picture_modes = picture_modes.map(|(i, name)| {
-            chip(*name, *name, i == picture_mode)
+        wrap(places.collect::<Vec<_>>())
+    }
+
+    pub(super) fn picture_modes(&self, cx: &mut Context<Self>) -> Div {
+        let chosen = self.choice("Picture mode");
+        let all = crate::panels::choices("Picture mode").iter().enumerate();
+        let all = all.map(|(i, name)| {
+            chip(*name, *name, i == chosen)
                 .on_click(Self::act(cx, move |s| s.set_choice("Picture mode", i)))
         });
-        let picture_modes = wrap(picture_modes.collect::<Vec<_>>());
+        wrap(all.collect::<Vec<_>>())
+    }
+
+    fn picture_side(&self, upright: bool, cx: &mut Context<Self>) -> Div {
+        let (places, picture_modes) = (self.picture_places(cx), self.picture_modes(cx));
         let volume = self.receiver().map_or(0.0, |r| r.volume);
         let controls = card()
             .id("picture controls")
-            .pr(px(18.0))
+            .pr(px(tight(18.0)))
             .flex_initial()
             .min_h_0()
             .overflow_y_scroll()
@@ -199,7 +220,7 @@ impl Station {
             .child(self.mode_segments(cx))
             .child(
                 self.label("Picture mode", "Picture mode", cx)
-                    .pt(px(4.0))
+                    .pt(px(tight(4.0)))
                     .text_size(px(small()))
                     .text_color(rgb(hue().text_dim)),
             )
@@ -210,10 +231,10 @@ impl Station {
             .flex()
             .flex_none()
             .min_h_0()
-            .gap(px(10.0))
+            .gap(px(tight(10.0)))
             .map(|d| match upright {
-                true => d.w_full().h(px(470.0)),
-                false => d.flex_col().w(px(380.0)),
+                true => d.w_full().h(px(tight(470.0))),
+                false => d.flex_col().w(px(wide(380.0))),
             })
             .child(
                 div()
@@ -221,7 +242,7 @@ impl Station {
                     .flex_1()
                     .min_w_0()
                     // The names in the spectrum need this much.
-                    .min_h(px(240.0))
+                    .min_h(px(tight(240.0)))
                     .child(self.panes(cx)),
             )
             .child(controls)
@@ -230,8 +251,11 @@ impl Station {
     // Conditions
 
     pub(super) fn propagation_page(&mut self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        if desk() {
+            return self.propagation_desk(cx);
+        }
         let upright = self.is_upright();
-        let (chosen, narrow) = (self.map_band(), self.window.0 < 1250.0);
+        let (chosen, narrow) = (self.map_band(), self.window.0 < wide(1250.0));
         let bands = BANDS.iter().enumerate().map(|(i, b)| {
             // The unit is once enough.
             let short = b.name.trim_end_matches(" m");
@@ -244,13 +268,13 @@ impl Station {
         let map_name = if narrow { "Map" } else { "On the map" };
         let pages_name = if narrow { "Web" } else { "Web pages" };
         let head = self
-            .head(None)
+            .head(None, cx)
             .child(
                 bold("Propagation")
                     .flex_none()
-                    .mr(px(6.0))
+                    .mr(px(tight(6.0)))
                     .text_size(px(if upright { 20.0 } else { 26.0 }))
-                    .line_height(px(32.0))
+                    .line_height(px(wide(32.0)))
                     .text_color(rgb(hue().text_strong)),
             )
             .when(!upright, |d| d.child(bands))
@@ -283,8 +307,8 @@ impl Station {
             });
             div()
                 .flex_none()
-                .px(px(12.0))
-                .pb(px(10.0))
+                .px(px(tight(12.0)))
+                .pb(px(tight(10.0)))
                 .child(bands)
                 .into_any_element()
         });
@@ -294,7 +318,7 @@ impl Station {
                 .items_stretch()
                 .flex_1()
                 .min_h_0()
-                .gap(px(10.0))
+                .gap(px(tight(10.0)))
                 .child(self.magnetic_card(cx))
                 .child(self.beacon_list(cx)),
         );
@@ -306,8 +330,8 @@ impl Station {
         };
         let verdict = card()
             .flex_none()
-            .gap(px(4.0))
-            .child(headline(title).text_size(px(18.0)))
+            .gap(px(tight(4.0)))
+            .child(headline(title).text_size(px(letters(18.0))))
             .child(div().text_color(rgb(hue().text_dim)).child(flux))
             .when(!home, |d| {
                 d.child(
@@ -318,9 +342,9 @@ impl Station {
         let right = column()
             .flex_none()
             .min_h_0()
-            .gap(px(10.0))
+            .gap(px(tight(10.0)))
             .map(|d| match upright {
-                true => d.w_full().h(px(420.0)),
+                true => d.w_full().h(px(tight(420.0))),
                 false => d.w(px(if narrow { 370.0 } else { 410.0 })),
             })
             .child(verdict)
@@ -331,7 +355,7 @@ impl Station {
             .collect()
     }
 
-    fn conditions_map(&mut self, cx: &mut Context<Self>) -> Div {
+    pub(super) fn conditions_map(&mut self, cx: &mut Context<Self>) -> Div {
         let band = self.map_band();
         let time = now();
         let home = self.home_point();
@@ -365,22 +389,37 @@ impl Station {
             .min_h_0()
             .overflow_hidden()
             .child(map)
-            .child(rounded_off(14.0, None))
+            .child(rounded_off(tight(14.0), None))
             .child(
                 column()
                     .absolute()
-                    .left(px(12.0))
-                    .bottom(px(12.0))
-                    .px(px(14.0))
-                    .py(px(10.0))
-                    .rounded(px(12.0))
+                    .left(px(tight(12.0)))
+                    .bottom(px(tight(12.0)))
+                    .px(px(tight(14.0)))
+                    .py(px(tight(10.0)))
+                    .rounded(px(tight(12.0)))
                     .bg(clear(hue().panel, 0xe6))
                     .child(bold(title).text_color(rgb(hue().text_strong)))
-                    .child(dim(about).text_size(px(small()))),
+                    .child(dim(about).text_size(px(small())))
+                    // An iPad has them in the list of bands.
+                    .when(desk(), |d| {
+                        d.child(
+                            dim("Reports in the last 24 hours")
+                                .pt(px(6.0))
+                                .text_size(px(small())),
+                        )
+                        .child(
+                            div()
+                                .w(px(220.0))
+                                .h(px(26.0))
+                                .child(hours(self.band_bars(band, time))),
+                        )
+                    }),
             )
     }
 
-    fn magnetic_card(&self, cx: &mut Context<Self>) -> Div {
+    /// The magnetic field in words, and a blackout if there is one.
+    pub(super) fn magnetic_words(&self) -> Div {
         let time = now();
         let about = match (
             self.propagation.kp_now(time),
@@ -394,27 +433,38 @@ impl Station {
             _ => "No recent values".into(),
         };
         let blackout = self.propagation.scales(time).filter(|s| s.blackout > 0);
+        column()
+            .flex_none()
+            .gap(px(tight(10.0)))
+            .child(
+                dim(about)
+                    .text_size(px(small()))
+                    .line_height(px(wide(18.0))),
+            )
+            .children(blackout.map(|s| {
+                div()
+                    .text_color(rgb(hue().transmit_text))
+                    .child(format!("Radio blackout R{} of 5", s.blackout))
+            }))
+    }
+
+    fn magnetic_card(&self, cx: &mut Context<Self>) -> Div {
         card()
             .flex_none()
-            .w(px(270.0))
+            .w(px(wide(270.0)))
             .child(
                 self.label("Magnetic field", "Magnetic field", cx)
                     .text_size(px(normal() + 2.0))
                     .font_weight(BOLD)
                     .text_color(rgb(hue().text_strong)),
             )
-            .child(dim(about).text_size(px(small())).line_height(px(18.0)))
-            .children(blackout.map(|s| {
-                div()
-                    .text_color(rgb(hue().transmit_text))
-                    .child(format!("Radio blackout R{} of 5", s.blackout))
-            }))
+            .child(self.magnetic_words())
             .child(div().flex_1().min_h_0().child(self.magnetic_chart()))
     }
 
-    fn beacon_list(&self, cx: &mut Context<Self>) -> Div {
+    /// The beacons that send at this moment.
+    pub(super) fn beacon_rows(&self, cx: &mut Context<Self>) -> Vec<Div> {
         let time = now();
-        let next = format!("Next in {:.0} s", beacons::remaining(time).ceil());
         let rows = FREQUENCIES.iter().enumerate().map(|(i, (band, hz))| {
             let beacon = beacons::sending(i, time);
             let listening = self.receiver().is_some_and(|r| r.frequency == *hz);
@@ -424,16 +474,20 @@ impl Station {
                 false => format!("{}, silent", beacon.call),
             };
             line()
-                .min_h(px(43.0))
+                .min_h(px(tight(43.0)))
                 .py(px(2.0))
                 .whitespace_nowrap()
                 .child(
                     bold(*band)
                         .flex_none()
-                        .w(px(42.0))
+                        .w(px(wide(42.0)))
                         .text_color(rgb(hue().text_strong)),
                 )
-                .child(dim(format!("{:.3}", hz / 1e6)).flex_none().w(px(54.0)))
+                .child(
+                    dim(format!("{:.3}", hz / 1e6))
+                        .flex_none()
+                        .w(px(wide(54.0))),
+                )
                 .child(
                     div()
                         .flex_1()
@@ -444,7 +498,7 @@ impl Station {
                 )
                 .child(
                     chip(*band, if reached { "Listen" } else { "Too low" }, listening)
-                        .h(px(36.0))
+                        .h(px(tight(36.0)))
                         .when(!reached, |d| d.opacity(0.45))
                         .on_click(Self::act(cx, move |s| match s.listen_to_beacons(i) {
                             Ok(()) => s.show_with_receiver(Screen::Receive),
@@ -452,17 +506,23 @@ impl Station {
                         })),
                 )
         });
+        rows.collect()
+    }
+
+    fn beacon_list(&self, cx: &mut Context<Self>) -> Div {
+        let next = format!("Next in {:.0} s", beacons::remaining(now()).ceil());
+        let rows = self.beacon_rows(cx);
         let list = column()
             .id("beacons")
-            .pr(px(12.0))
+            .pr(px(tight(12.0)))
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
-            .children(rows.collect::<Vec<_>>());
+            .children(rows);
         card()
             .flex_1()
             .min_w_0()
-            .gap(px(4.0))
+            .gap(px(tight(4.0)))
             .child(
                 row()
                     .flex_none()
@@ -478,35 +538,58 @@ impl Station {
             .child(self.scrolls("beacons", list, cx))
     }
 
+    /// What is open where broadcasters send.
+    pub(super) fn broadcast_rows(&self) -> Vec<Div> {
+        let openings = self.propagation.openings(now());
+        let rows = BROADCAST.iter().map(|(name, low, high, band)| {
+            let condition = openings.map(|o| o.bands[*band].condition());
+            line()
+                .px(px(tight(10.0)))
+                .min_h(px(tight(39.0)))
+                .py(px(2.0))
+                .child(
+                    bold(*name)
+                        .flex_none()
+                        .w(px(wide(46.0)))
+                        .text_color(rgb(hue().text_strong)),
+                )
+                .child(div().flex_1().child(format!("{low:.2} to {high:.2}")))
+                .child(dim(condition.map_or("Unknown", Condition::label)))
+        });
+        rows.collect()
+    }
+
     fn band_card(&self, cx: &mut Context<Self>) -> Div {
         let time = now();
         let openings = self.propagation.openings(time);
         let chosen = self.map_band();
-        let tight = self.window.0 < 1250.0 && !self.is_upright();
+        let close = self.window.0 < wide(1250.0) && !self.is_upright();
         let rows = BANDS.iter().enumerate().map(|(i, band)| {
             let opening = openings.map(|o| &o.bands[i]);
             let condition = opening.map(|o| o.condition());
             let far = opening.and_then(|o| o.farthest()).map(kilometres);
             line()
                 .id(band.name)
-                .px(px(10.0))
-                .min_h(px(41.0))
+                .px(px(tight(10.0)))
+                .min_h(px(tight(41.0)))
                 .py(px(2.0))
-                .gap(px(if tight { 7.0 } else { 10.0 }))
+                .gap(px(if close { 7.0 } else { 10.0 }))
                 .whitespace_nowrap()
                 .cursor_pointer()
-                .when(i == chosen, |d| d.bg(rgb(hue().button)).rounded(px(10.0)))
+                .when(i == chosen, |d| {
+                    d.bg(rgb(hue().button)).rounded(px(tight(10.0)))
+                })
                 .child(
                     bold(band.name)
                         .flex_none()
-                        .w(px(46.0))
+                        .w(px(wide(46.0)))
                         .text_color(rgb(hue().text_strong)),
                 )
                 .child(steps(condition.unwrap_or(Condition::Closed)))
                 .child(
                     div()
                         .flex_none()
-                        .w(px(74.0))
+                        .w(px(wide(74.0)))
                         .child(condition.map_or("Unknown", Condition::label)),
                 )
                 .child(
@@ -520,49 +603,35 @@ impl Station {
                 .child(
                     div()
                         .flex_none()
-                        .w(px(if tight { 48.0 } else { 62.0 }))
-                        .h(px(22.0))
+                        .w(px(if close { 48.0 } else { 62.0 }))
+                        .h(px(tight(22.0)))
                         .child(hours(self.band_bars(i, time))),
                 )
                 .on_click(Self::act(cx, move |s| {
                     s.set_option("Map band", BANDS[i].name)
                 }))
         });
-        let broadcast = BROADCAST.iter().map(|(name, low, high, band)| {
-            let condition = openings.map(|o| o.bands[*band].condition());
-            line()
-                .px(px(10.0))
-                .min_h(px(39.0))
-                .py(px(2.0))
-                .child(
-                    bold(*name)
-                        .flex_none()
-                        .w(px(46.0))
-                        .text_color(rgb(hue().text_strong)),
-                )
-                .child(div().flex_1().child(format!("{low:.2} to {high:.2}")))
-                .child(dim(condition.map_or("Unknown", Condition::label)))
-        });
+        let broadcast = self.broadcast_rows();
         let list = column()
             .id("bands")
-            .pr(px(12.0))
+            .pr(px(tight(12.0)))
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
             .children(rows.collect::<Vec<_>>())
             .child(
                 self.label("Shortwave broadcast", "Shortwave broadcast", cx)
-                    .px(px(10.0))
-                    .pt(px(9.0))
+                    .px(px(tight(10.0)))
+                    .pt(px(tight(9.0)))
                     .text_size(px(small()))
                     .text_color(rgb(hue().text_dim)),
             )
-            .children(broadcast.collect::<Vec<_>>());
+            .children(broadcast);
         let name = openings.map_or(String::new(), |o| format!(", {}", o.name()));
         card()
             .flex_1()
             .min_h_0()
-            .gap(px(4.0))
+            .gap(px(tight(4.0)))
             .child(
                 row()
                     .flex_none()
@@ -583,7 +652,7 @@ impl Station {
             .child(column().children(switches))
             .child(
                 chip("center", "Center it again", false)
-                    .h(px(44.0))
+                    .h(px(tight(44.0)))
                     .on_click(Self::act(cx, |s| {
                         s.tablet.sheet = None;
                         s.center_globe()
@@ -611,7 +680,7 @@ impl Station {
     // Tests of the transmitter
 
     pub(super) fn transmit_page(&mut self, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let head = self.head(Some("Transmit test")).child(
+        let head = self.head(Some("Transmit test"), cx).child(
             dim("Nothing goes on the air. The test is recorded, so you can hear how you would sound.")
                 .min_w_0()
                 .truncate(),
@@ -630,8 +699,8 @@ impl Station {
         let digits = match self.has_receiver_here() {
             true => self.large_digits(250.0, cx),
             false => bold(format!("{} MHz", mhz(place.hz)))
-                .text_size(px(30.0))
-                .line_height(px(40.0))
+                .text_size(px(letters(30.0)))
+                .line_height(px(wide(40.0)))
                 .text_color(rgb(hue().text_strong)),
         };
         let upright = self.is_upright();
@@ -639,7 +708,7 @@ impl Station {
             div()
                 .flex()
                 .items_center()
-                .gap(px(24.0))
+                .gap(px(tight(24.0)))
                 .child(
                     column()
                         .flex_none()
@@ -669,13 +738,13 @@ impl Station {
             .on_click(Self::act(cx, |s| s.open_settings("Transmit")));
         let voice = card()
             .flex_none()
-            .gap(px(4.0))
+            .gap(px(tight(4.0)))
             .child(headline("Voice"))
             .child(microphone)
             .child(self.slide_row("Mic gain", Slider::Microphone, format!("{gain:.0} %"), cx))
             .child(
                 self.meter(level, level, hue().slider, 12.0)
-                    .rounded(px(3.0)),
+                    .rounded(px(tight(3.0))),
             )
             .child(self.switch_row("Lower sound while speaking", LOWER, cx))
             .child(
@@ -689,9 +758,9 @@ impl Station {
             .child(self.option_segments(SPEED, cx))
             .child(
                 chip("morse", "", false)
-                    .h(px(44.0))
-                    .gap(px(8.0))
-                    .child(icon("key", 20.0, hue().text))
+                    .h(px(tight(44.0)))
+                    .gap(px(tight(8.0)))
+                    .child(icon("key", wide(20.0), hue().text))
                     .child("Send as Morse")
                     .on_click(Self::act(cx, Self::send_morse)),
             );
@@ -699,7 +768,7 @@ impl Station {
             .id("transmit")
             .flex_none()
             .min_h_0()
-            .gap(px(10.0))
+            .gap(px(tight(10.0)))
             .overflow_y_scroll()
             .map(|d| match upright {
                 // Beside each other, so that the button is always in sight.
@@ -707,12 +776,12 @@ impl Station {
                     row()
                         .flex_none()
                         .items_stretch()
-                        .gap(px(10.0))
+                        .gap(px(tight(10.0)))
                         .child(voice.flex_1().min_w_0())
                         .child(morse.flex_1().min_w_0()),
                 ),
                 false => {
-                    let parts = d.w(px(420.0)).child(voice).child(morse);
+                    let parts = d.w(px(wide(420.0))).child(voice).child(morse);
                     parts.child(div().flex_1())
                 }
             })
@@ -733,11 +802,11 @@ impl Station {
             }
             None => "None yet. Speak one or send Morse code.".into(),
         };
-        card().flex_none().py(px(8.0)).child(
+        card().flex_none().py(px(tight(8.0))).child(
             row()
                 // As high as the buttons, which come later.
-                .min_h(px(46.0))
-                .gap(px(10.0))
+                .min_h(px(tight(46.0)))
+                .gap(px(tight(10.0)))
                 .child(two_lines("Last test", about))
                 .when(test.is_some(), |d| {
                     d.child(

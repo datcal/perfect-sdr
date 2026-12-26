@@ -175,7 +175,7 @@ const MENUS: [(&str, &[Line]); 8] = [
             Gap,
             Switch("Controls", "Controls"),
             Switch("Receivers", "Receivers"),
-            Switch("Memories", "Memories"),
+            Do("Saved frequencies", "", Station::show_memories),
             Switch("Navigator", "Navigator"),
             Switch("Band plan", "Band plan"),
             Switch("Signal names", "Signal names"),

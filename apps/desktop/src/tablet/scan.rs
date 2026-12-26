@@ -22,7 +22,7 @@ impl Station {
         let words = self.is_scanning().then(|| self.scan_words());
         let color = self.current().map_or(hue().text, Radio::color);
         let head = self
-            .head(Some("Scan"))
+            .head(Some("Scan"), cx)
             .child(self.radio_button(cx))
             .child(
                 div()
@@ -44,13 +44,13 @@ impl Station {
                 .panorama(cx)
                 .relative()
                 .overflow_hidden()
-                .child(rounded_off(14.0, None)),
+                .child(rounded_off(tight(14.0), None)),
         };
         let signal = column()
             .flex_1()
             .min_w_0()
             .min_h_0()
-            .gap(px(10.0))
+            .gap(px(tight(10.0)))
             .child(
                 div()
                     .flex()
@@ -65,15 +65,15 @@ impl Station {
             .flex()
             .flex_1()
             .min_h_0()
-            .px(px(12.0))
-            .pb(px(12.0))
-            .gap(px(10.0))
+            .px(px(tight(12.0)))
+            .pb(px(tight(12.0)))
+            .gap(px(tight(10.0)))
             .map(|d| match upright {
                 true => d
                     .flex_col()
                     .child(signal)
                     .child(controls.w_full().h(gpui::relative(0.45))),
-                false => d.child(controls.w(px(322.0))).child(signal),
+                false => d.child(controls.w(px(wide(322.0)))).child(signal),
             });
         vec![head.into_any_element(), body.into_any_element()]
     }
@@ -90,21 +90,21 @@ impl Station {
                 .id(p.name)
                 .items_center()
                 .justify_center()
-                .min_h(px(48.0))
-                .rounded(px(12.0))
+                .min_h(px(tight(48.0)))
+                .rounded(px(tight(12.0)))
                 .cursor_pointer()
                 .whitespace_nowrap()
                 .bg(rgb(back))
                 .child(
                     bold(p.name)
-                        .text_size(px(15.0))
-                        .line_height(px(19.0))
+                        .text_size(px(letters(15.0)))
+                        .line_height(px(wide(19.0)))
                         .text_color(rgb(text)),
                 )
                 .child(
                     div()
-                        .text_size(px(11.5))
-                        .line_height(px(15.0))
+                        .text_size(px(letters(11.5)))
+                        .line_height(px(wide(15.0)))
                         .text_color(rgb(faint))
                         .child(format!("{:.0}\u{2013}{:.0}", p.from.floor(), p.to.ceil())),
                 )
@@ -150,32 +150,33 @@ impl Station {
         let scanning = self.is_scanning();
         let deeds = [
             chip("skip", "Skip", false)
-                .h(px(44.0))
+                .h(px(tight(44.0)))
                 .on_click(Self::act(cx, Self::skip_this)),
             chip("go on", "Go on", false)
-                .h(px(44.0))
+                .h(px(tight(44.0)))
                 .on_click(Self::act(cx, Self::scan_on)),
         ];
         let list = column()
             .id("scan controls")
-            .pr(px(10.0))
+            .pr(px(tight(10.0)))
             .flex_1()
             .min_h_0()
-            .gap(px(9.0))
+            .gap(px(tight(9.0)))
             .overflow_y_scroll()
             .children(parts);
         card()
             .flex_none()
             .min_h_0()
-            .gap(px(9.0))
+            .gap(px(tight(9.0)))
             .child(self.option_segments(WHERE, cx))
             .child(self.scrolls("scan controls", list, cx))
-            .child(columns(2, deeds))
+            // A computer has them only while there is something to skip.
+            .when(scanning || !desk(), |d| d.child(columns(2, deeds)))
             .child(
                 chip("scan", if scanning { "Stop" } else { "Start" }, scanning)
-                    .h(px(56.0))
-                    .rounded(px(12.0))
-                    .text_size(px(18.0))
+                    .h(px(tight(56.0)))
+                    .rounded(px(tight(12.0)))
+                    .text_size(px(letters(18.0)))
                     .font_weight(BOLD)
                     .on_click(Self::act(cx, Self::toggle_scan)),
             )
@@ -190,16 +191,16 @@ impl Station {
             row()
                 .w_full()
                 .flex_none()
-                .px(px(10.0))
-                .gap(px(12.0))
+                .px(px(tight(10.0)))
+                .gap(px(tight(12.0)))
                 .whitespace_nowrap()
-                .child(hz.flex_none().w(px(92.0)))
+                .child(hz.flex_none().w(px(wide(92.0))))
                 .child(name.flex_1().min_w_0().truncate())
                 .child(level.flex_1().min_w_0())
-                .child(highest.flex_none().w(px(58.0)))
-                .child(heard.flex_none().w(px(84.0)))
-                .child(times.flex_none().w(px(44.0)))
-                .child(last.flex_none().w(px(150.0)))
+                .child(highest.flex_none().w(px(wide(58.0))))
+                .child(heard.flex_none().w(px(wide(84.0))))
+                .child(times.flex_none().w(px(wide(44.0))))
+                .child(last.flex_none().w(px(wide(150.0))))
         };
         let text = |t: String| div().child(t);
         let head = line(
@@ -229,7 +230,7 @@ impl Station {
                 let level = if present { part(f.above) } else { 0.0 };
                 let buttons = row()
                     .justify_end()
-                    .gap(px(6.0))
+                    .gap(px(tight(6.0)))
                     .when(memory.is_none(), |d| {
                         d.child(
                             chip("save", "Save", false)
@@ -270,11 +271,13 @@ impl Station {
                     buttons,
                 )
                 .id(("found", i))
-                .min_h(px(50.0))
+                .min_h(px(tight(50.0)))
                 .border_b_1()
                 .border_color(rgb(hue().line))
                 .cursor_pointer()
-                .when(present, |d| d.bg(rgb(hue().button)).rounded(px(10.0)))
+                .when(present, |d| {
+                    d.bg(rgb(hue().button)).rounded(px(tight(10.0)))
+                })
                 .when(skipped, |d| d.opacity(0.55))
                 .on_click(Self::act(cx, move |s| s.hear(hz)))
             })
@@ -282,23 +285,23 @@ impl Station {
         let empty = rows.is_empty();
         let list = column()
             .id("found rows")
-            .pr(px(8.0))
+            .pr(px(tight(8.0)))
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
             .children(rows)
             .when(empty, |d| {
                 let text = "Signals are listed here as soon as they are found.";
-                d.child(dim(text).px(px(10.0)).py(px(8.0)))
+                d.child(dim(text).px(px(tight(10.0))).py(px(tight(8.0))))
             });
         card()
             .flex_1()
             .min_h_0()
-            .px(px(8.0))
-            .py(px(4.0))
+            .px(px(tight(8.0)))
+            .py(px(tight(4.0)))
             .gap(px(0.0))
             .child(
-                head.h(px(38.0))
+                head.h(px(tight(38.0)))
                     .text_size(px(small()))
                     .text_color(rgb(hue().text_dim)),
             )
@@ -309,7 +312,7 @@ impl Station {
     pub(super) fn scan_sheet(&self, cx: &mut Context<Self>) -> Div {
         let name = |name: &'static str, key: &'static str, cx: &mut Context<Self>| {
             self.label(name, key, cx)
-                .pt(px(4.0))
+                .pt(px(tight(4.0)))
                 .text_size(px(small()))
                 .text_color(rgb(hue().text_dim))
         };

@@ -150,7 +150,7 @@ on this computer. On Linux the udev rules of the rtl-sdr package give access to 
 (RTL-SDR v3) and FC0012 (cheap DVB-T sticks).
 
 For a stick on another computer, the other end is `rtl_tcp` from the rtl-sdr package: `rtl_tcp -a 0.0.0.0`. It has no login, so use it only in a trusted network.
-Radios in the Home tab lists the sticks that are plugged in and takes addresses. Without an address on the command line the app
+A click on the selected receiver at the top opens the list of radios, and Add radio there shows the sticks that are plugged in and takes addresses. Without an address on the command line the app
 connects to the radios that were connected when it was closed, with the same receivers and settings. `--samples` adds radios
 that make up their signals, to look around without a radio. `--mute` starts without sound.
 
@@ -184,12 +184,12 @@ in the wrong place. The step counts from the first frequency. Listening to some 
 
 ### Satellites
 
-Enter your grid locator, such as JO40 or JO40ab, in Settings, Station. The Satellites screen then shows the passes of the ISS,
+Enter your grid locator, such as JO40 or JO40ab, in Settings, Callsign and place. The Satellites screen then shows the passes of the ISS,
 SO-50, RS-44, AO-7, FO-29 and Meteor-M2 4 over your station, and where QO-100 stands in your sky. While a satellite is followed,
-a receiver on one of its frequencies moves along with the Doppler shift. **CubeSats** in the tab Data files adds AO-73, AO-91, JO-97 and
-SONATE-2. **Send** in the tab Home shows where to send to be heard where you listen.
+a receiver on one of its frequencies moves along with the Doppler shift. **CubeSats too** under Passes adds AO-73, AO-91, JO-97 and
+SONATE-2, and **Radio follows when I send** there shows where to send to be heard where you listen.
 
-Tick a pass in the list and it is recorded by itself, from rise to set; **Every pass** in the tab Recording does that for all of them.
+Tick a pass in the list and it is recorded by itself, from rise to set; **Record every pass** below the list does that for all of them.
 The receiver of the Satellites screen is tuned to the satellite and goes back afterwards. **Record as** chooses sound, spectrum or
 both. The app and your desktop remind you before the satellite you follow rises, and before a pass that will be recorded.
 
@@ -225,7 +225,7 @@ cargo run --release -p perfect-sdr-engine --example qo100
 ### Shortwave conditions
 
 The Propagation screen helps to tell whether a silent shortwave radio is to blame, or the ionosphere. With your grid locator from
-Settings, Station it shows how far each band reached around you in the last hour, the state of the closest amateur band for the
+Settings, Callsign and place it shows how far each band reached around you in the last hour, the state of the closest amateur band for the
 broadcast bands, the sun and the magnetic field, and which of the 18 beacons of the NCDXF and the IARU sends right now. The beacons
 work without internet; those on 24.930 and 28.200 MHz can be heard with any RTL-SDR, the other three with one made for shortwave.
 
@@ -237,8 +237,8 @@ whoever sells an app made from this one needs another source.
 
 ### Transceiver
 
-The app can read and set the frequency and the mode of the radio beside your computer, and show its signal meter. It is in the tab
-Receive > Transceiver, and is set up in Settings, Transceiver. **It cannot make the radio transmit.**
+The app can read and set the frequency and the mode of the radio beside your computer, and show its signal meter. It is under
+More on the Listen screen, and is set up in Settings, Transceiver. **It cannot make the radio transmit.**
 
 - **Icom, Kenwood, Yaesu and several hundred others** on a USB or serial cable, through [Hamlib](https://hamlib.github.io). Install it
   (on Ubuntu the package `libhamlib-utils`), look up the number of your radio with `rigctl -l`, and start its server, for example for an
@@ -254,13 +254,13 @@ frequency with the Doppler shift.
 ### Parts in windows of their own
 
 Every part, for example a waterfall, the satellite map or the receivers, can be taken out of the main window: with the
-small button in its head, or in the tab Windows. F11 or Full screen fills the monitor the window is on, Escape goes back.
+small button in its corner, or on the Listen screen under View, Layouts and own windows. F11 or Full screen fills the monitor the window is on, Escape goes back.
 Put back, or closing the window, returns the part to its screen. Windows are opened again at the next start.
 
 ### Layouts and pictures of the window
 
-**Save layout** in the tab Layout keeps how the window is arranged under a name: panels, sizes, the placing of the radios and
-the parts in windows of their own. Each saved layout then has a button there. **Screenshot** in the tab Home saves a picture of the
+**Save or delete a layout** under View, Layouts and own windows, keeps how the window is arranged under a name: panels, sizes, the placing of the radios and
+the parts in windows of their own. Each saved layout then has a button there. **Screenshot** under More on the Listen screen saves a picture of the
 window in `Perfect SDR` in your pictures folder; only on Linux.
 
 ### Logbook, memories and QSL cards
@@ -275,7 +275,7 @@ go to `Perfect SDR` in your documents folder. Everything else is in the folder f
 `~/.config/perfect-sdr`. How contacts are written there, and why nothing is lost when the power fails, is in
 [docs/storage.md](docs/storage.md).
 
-**Print** in the tab QSL cards puts the cards of all contacts in the list that still need one into a PDF file, four in real size
+**Print waiting cards** under More in the Logbook puts the cards of all contacts in the list that still need one into a PDF file, four in real size
 (14 by 9 cm) on an A4 page, and opens it with your PDF program.
 
 ### Sync between devices
@@ -297,44 +297,44 @@ The app collects no data about you. What it stores and what it loads: [docs/priv
 ### Sound and recordings
 
 - **Modes**: WFM, NFM, AM, USB, LSB and CW. For USB and LSB the frequency is that of the suppressed carrier. In CW a signal on the
-  frequency is heard as a tone of 700 Hz. Steps of 0.1 and 1 kHz in the ribbon help to tune them.
+  frequency is heard as a tone of 700 Hz. Steps of 0.1 and 1 kHz, under Step beside the frequency, help to tune them.
 - **Filter**: drag the slider, or the edges of the channel in the spectrum.
 - **AGC**: makes weak and strong signals equally loud in AM, SSB and CW. Off is a fixed gain of 40 dB, limited so that strong signals do
   not get louder than with the others.
 - **Noise reduction** lowers steady hiss, the **noise blanker** cuts out clicks, and the **notch** removes whistles: up to four steady
   ones by itself, or the tone chosen with its slider. They apply to all radios.
 - **Rewind**: the app keeps the last minute of everything the radio receives. Click a signal in the waterfall with the right mouse button
-  and choose Listen from here to hear what you missed, or go back with Back 10 s, the left arrow key, or by dragging the seconds
+  and choose Listen from here to hear what you missed, or go back with Go back 10 s, the left arrow key, or by dragging the seconds
   beside the waterfall. Any frequency and mode in the band can be tuned in the past too. SSTV and running recordings stay in the
-  present. Another band, End or Back to live ends it. The past is only in memory, up to 290 MB per minute and radio; Settings,
+  present. Another band, End or Live ends it. The past is only in memory, up to 290 MB per minute and radio; Settings,
   Recording changes how much is kept, or switches it off.
 - **Recordings begin earlier**: a recording contains the 5 seconds before the button was pressed (Settings, Recording: 3 to 10 seconds, or
   off). If you listen to the past, it begins at what you hear instead. The raw signal goes back at most to where the radio moved
   to this part of the band.
-- **Play back**: Open in the tab Recording lists your recordings. Sound is just played. A recording of the spectrum becomes a radio
+- **Play back**: The Recordings screen lists your recordings. Sound is just played. A recording of the spectrum becomes a radio
   of its own, whose receiver you can tune inside the recorded band, with any mode and filter. Recordings of other programs work
   too if their name has the frequency, such as `145800000Hz`, and their sample rate is a multiple of 240,000.
 - **Without a radio**: Try sample signals on the start page plays four signals that the app makes itself.
-- **Calibrate**: sticks are often a little off frequency. Tune to a signal whose frequency you know, type it in Settings, Radios
+- **Calibrate**: sticks are often a little off frequency. Tune to a signal whose frequency you know, type it in Settings, Radios and correction
   and press Calibrate, or enter the correction in ppm. Each radio has its own.
-- **Sound**: Settings, Audio chooses the speaker, with a test sound, the level of both sides, a main volume, filters against hum
+- **Sound**: Settings, Sound chooses the speaker, with a test sound, the level of both sides, a main volume, filters against hum
   and hiss, the same sound in both ears, left and right swapped, and how much sound is kept in reserve against gaps. If the
   chosen speaker is unplugged, the system default plays until it is back.
 - **Recording**: Audio records the sound of the selected radio as FLAC or WAV, no matter how loud it is played. Spectrum records
   everything the radio receives as a WAV file with I and Q, about 10 MB per second at 2.4 MHz; when the radio moves to another
   part of the band, a new file begins. The files are in `Perfect SDR` in the music folder, which can be changed in Settings,
   Recording. Above 4 GB they are RF64 files, which not every program reads.
-- **Schedule** in the tab Recording records at a time you choose, once, every day or every week: enter date and start in UTC, how
+- **Plan a recording** on the Recordings screen records at a time you choose, once, every day or every week: enter date and start in UTC, how
   long, the frequency and the mode, and press Add. The app has to run then, with a radio. The receiver of the Receive screen is
   tuned for it and goes back afterwards.
 
 ### Measuring and identifying signals
 
-Measure in the Home tab turns the mouse into a measuring tool: drag a box over a signal in the spectrum or the waterfall. A
+Measure, under More on the Listen screen, turns the mouse into a measuring tool: drag a box over a signal in the spectrum or the waterfall. A
 card beside it shows the middle, width, duration and height of the box, and how wide and how strong the signal in it is. The
 edges can be dragged, a click still tunes, and Escape takes the box away. In the waterfall the box moves along with the signal.
 
-"What is this signal?" on the card or in the right mouse button menu, or Identify for the receiver's frequency, listens for
+"What is this signal?" on the card or in the right mouse button menu, or under More for the receiver's frequency, listens for
 about three seconds and guesses the kind of signal:
 
 - Bare carrier, Morse code, AM, USB, LSB, narrow FM, FM broadcast, packet radio, SSTV, on-off keyed data, data with 2 or 4
@@ -373,7 +373,7 @@ your own while the app shows every change as soon as you save it: see [themes/RE
 
 ### Control by Claude and other assistants (MCP)
 
-Settings, Control, Control through MCP starts a [Model Context Protocol](https://modelcontextprotocol.io) server at
+Settings, Control by other programs, Control through MCP starts a [Model Context Protocol](https://modelcontextprotocol.io) server at
 `http://127.0.0.1:7373/mcp`; `--mcp` does the same for one run and `--mcp=PORT` on another port. It is off by default.
 In this folder Claude Code finds it by itself (`.mcp.json`), elsewhere:
 
@@ -397,18 +397,18 @@ The microphone can only be switched on by hand, in the app.
 | Enter a frequency | Type it in MHz, then Enter |
 | Change one digit | Mouse wheel over the digit, or click its upper or lower half |
 | Change the filter width | Drag an edge of the channel in the spectrum |
-| Move along the band | Drag the strip below the waterfall. The receiver keeps its frequency; further away than the radio receives at once it is silent, and a button leads back |
-| Make weak signals brighter or darker | Drag the color scale beside the waterfall |
+| Move along the band | Switch on Navigator under View and drag the strip below the waterfall. The receiver keeps its frequency; further away than the radio receives at once it is silent, and a button leads back |
+| Make weak signals brighter or darker | Floor and Contrast under View, or switch on Level scale there and drag the scale beside the waterfall |
 | Make a box larger or smaller | Drag the border between two boxes; double-click it for the usual size |
 | Divide spectrum and waterfall | Drag the frequency scale between them |
-| Change the look | View tab: colors, 3D, speed, style, persistence, smoothing, resolution |
-| Measure a signal | Measure in the Home tab, then drag a box over it |
+| Change the look | View on the Listen screen: colors, speed, style, persistence; Settings, Appearance: theme, 3D, smoothing, resolution |
+| Measure a signal | More, Measure, then drag a box over it |
 | Find out what a signal is | Right mouse button on it, What is this signal? |
 | More | Right mouse button in the spectrum |
 | Next receiver, mute, stop, log a contact | Tab, M, Space, Ctrl+L |
 | Explain a control | Settings, Help, Show info buttons |
-| See the version | Beside the name at the top left, in Settings, About, or `perfect-sdr --version` |
-| Update the app | The button at the top when there is a new version, or Settings, About |
+| See the version | Settings, About, or `perfect-sdr --version` |
+| Update the app | The button in the menu when there is a new version, or Settings, About |
 
 ## Structure
 
@@ -426,8 +426,8 @@ The microphone can only be switched on by hand, in the app.
 | `apps/ios` | What only the iPad and the iPhone need: how the app is built, signed and installed there |
 
 The radio receives 2.4 MHz at once if the network carries it (about 5 MB/s), else 1.92 or 0.96 MHz. When the connection was
-good for half a minute it tries more again, and less often each time that fails. Bandwidth in the ribbon
-sets a fixed width.
+good for half a minute it tries more again, and less often each time that fails. Bandwidth under the three dots of a
+radio sets a fixed width.
 
 One `Engine` is one radio. Several can run at the same time, each with its own receiver, and one `AudioOutput` plays them
 together. The desktop app connects up to four, for example `perfect-sdr usb radio.local:1234`, and remembers
@@ -435,21 +435,23 @@ address, frequency, mode and volume of each. Of several receivers on one radio, 
 sound. The engine can look for SSTV pictures on another channel than the one that is heard.
 
 Every screen has a receiver of its own and works with that one and its radio; a screen on which nobody chose goes along with
-Receive. `choice.rs` keeps the choices, and `receiver_choice` in `ribbon.rs` shows them, beside the tabs of each screen and in
-the windows of the parts. A new screen or tool starts from `receiver()` or `current()`, says which radio it uses if it goes on
+Receive. `choice.rs` keeps the choices, and `receiver_choice` in `ribbon.rs` shows them in the windows of the parts, `radio_button` in `tablet.rs` beside the name of
+each screen. A new screen or tool starts from `receiver()` or `current()`, says which radio it uses if it goes on
 with one by itself, as the scan does, and never takes "the first" or "the last" one. What runs in the background names its
 screen with `At::On`, because another one may be open.
 
-The desktop app has one full screen per job: Receive, Scan, Satellites, Propagation, SSTV, Logbook, Transmit. Each has its own ribbon, and
-the radios keep playing when the screen changes. In `apps/desktop/src`, `station.rs` holds the state and what the controls
-do. `screen.rs` draws the window and puts the screens together from `ribbon.rs`, `controls.rs`, `satellites.rs`,
+The desktop app has one full screen per job: Receive, Scan, Satellites, Propagation, SSTV, Logbook, Transmit. They are in the menu at
+the left with Recordings, Search and Settings, and the radios keep playing when the screen changes. In `apps/desktop/src`, `station.rs` holds the state and what the controls
+do. `screen.rs` draws the window. `tablet.rs` and the files in `tablet` lay out the screens for the computer and the iPad: both have the
+same menu, `desk.rs` and `desk_screens.rs` hold what only a computer has, and `tight`, `wide` and `letters` in `theme.rs` make sizes smaller for
+a mouse. `phone.rs` and `phone` do it for the iPhone. The parts themselves come from `controls.rs`, `satellites.rs`,
 `propagation.rs`, `logbook.rs`, `scan.rs`, `sstv.rs`, `rewind.rs`, `transmit.rs`, `panels.rs` and `dialogs.rs`, with the movable borders from `borders.rs`. `scope.rs` is the spectrum with its waterfall, `measure.rs` the box to measure in it, `draw.rs` holds the drawing tools
 and the world map, and `sample.rs` makes up signals. `update.rs` replaces the app with a newer version. `orbit.rs` knows the satellites and
 their passes, `qo100.rs` follows the beacon of QO-100 and knows its band plan (`assets/qo100-band-plan.txt`), `talk.rs` draws its screen, `passes.rs` records passes and reminds of them, `schedule.rs` records at chosen times, and `orbit_data.rs` loads and keeps their orbits; `propagation_data.rs` does the same for shortwave conditions. `windows.rs` gives parts their own
 windows. `records.rs` keeps contacts and memories, `keep.rs` the controls, and `card.rs` draws QSL cards for files and `print.rs` puts them on pages. `layouts.rs` keeps arrangements of the window by name. `themes.rs` reads the themes in `themes`, and drawing code asks it for colors by what they are for. `mcp.rs` is the server for other programs and `commands.rs` what they can do; a test there checks that every
-switch and option is known. `search.rs` is the search of Ctrl+K. It asks the ribbon, the settings and the lists in
+switch and option is known. `search.rs` is the search of Ctrl+K. It asks `ribbon.rs`, the settings and the lists in
 `commands.rs` what there is, so new buttons made with `pictures` or `choices` and new settings are found without further
-work. A button of the ribbon with its own click handler uses `does` instead of `act` for that.
+work. `ribbon.rs` draws nothing in the main window; it is the list of functions by screen. An entry with its own click handler uses `does` instead of `act` for that.
 
 `crates` holds what all apps share and knows nothing about the interface. `apps` holds one folder per app.
 
