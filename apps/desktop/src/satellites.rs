@@ -87,6 +87,9 @@ pub type Remedy = (&'static str, fn(&mut Station));
 impl Station {
     /// Follows another satellite because somebody chose it. A radio that went to QO-100 goes back.
     pub fn track(&mut self, satellite: usize) {
+        if desk() && satellite != self.tracked {
+            self.tune_back();
+        }
         if !crate::qo100::is_it(satellite) {
             self.at(crate::choice::At::On(Screen::Satellites), Self::leave_qo100);
         }

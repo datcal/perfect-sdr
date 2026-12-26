@@ -91,6 +91,10 @@ const ICONS: &[(&str, &str)] = &[
         "star",
         "M12 4l2.5 5.2 5.7.8-4.1 4 1 5.7-5.1-2.7-5.1 2.7 1-5.7-4.1-4 5.7-.8z",
     ),
+    (
+        "starred",
+        "M12 4l2.5 5.2 5.7.8-4.1 4 1 5.7-5.1-2.7-5.1 2.7 1-5.7-4.1-4 5.7-.8z",
+    ),
     ("back", "M12 6L6 12l6 6M18 6l-6 6 6 6"),
     ("fwd", "M12 6l6 6-6 6M6 6l6 6-6 6"),
     (
@@ -138,9 +142,10 @@ impl AssetSource for Icons {
             .and_then(|name| ICONS.iter().find(|i| i.0 == name));
         Ok(icon.map(|(name, lines)| {
             let width = if matches!(*name, "close" | "check") { 2.6 } else { 1.6 };
+            let inside = if *name == "starred" { "black" } else { "none" };
             Cow::Owned(
                 format!(
-                    r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="{width}" stroke-linecap="round" stroke-linejoin="round"><path d="{lines}"/></svg>"#
+                    r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="{inside}" stroke="black" stroke-width="{width}" stroke-linecap="round" stroke-linejoin="round"><path d="{lines}"/></svg>"#
                 )
                 .into_bytes(),
             )

@@ -5,11 +5,28 @@
 
 use gpui::{Context, Div, div, prelude::*, px, rgb};
 
+use perfect_sdr_engine::BeaconLock;
+
 use super::desk::in_corner;
+use super::desk_screens::large;
 use super::*;
 use crate::orbit::{Channel, Purpose, SATELLITES};
 use crate::qo100;
 use crate::windows::Module;
+
+/// The beacon fills its bar at this level above the noise, in dB.
+const FULL: f32 = 30.0;
+
+/// Farther away than any transponder is wide, in Hz, a receiver was tuned to something else by hand.
+const NEAR: f64 = 100e3;
+
+/// What a receiver heard before it was tuned to a satellite.
+#[derive(Clone, Copy)]
+pub struct Stay {
+    receiver: u64,
+    before: (f64, Mode, f64),
+    signal: f64,
+}
 
 impl Station {
     /// The signal of the followed satellite whose page is open.
@@ -28,9 +45,49 @@ impl Station {
     pub fn leave_signal(&mut self) -> bool {
         let open = self.screen == Screen::Satellites && self.signal_shown().is_some();
         if open {
+            let satellite = self.tracked;
             self.tablet.listening = false;
+            self.tune_back();
+            // The way back from QO-100 leads to the satellite before it, but this button to its own.
+            self.follow(satellite);
         }
         open
+    }
+
+    /// Tunes to a signal, and remembers what was heard before the first one.
+    pub(super) fn tune_to_signal(&mut self, hz: f64, mode: Mode) {
+        let now = self
+            .receiver()
+            .map(|r| (r.id, (r.frequency, r.mode, r.width)));
+        let known = self.tablet.stay.filter(|s| self.is_there(s));
+        self.jump_with(hz, mode);
+        let tuned = self.receiver().filter(|r| r.frequency == hz).map(|r| r.id);
+        self.tablet.stay = now
+            .filter(|n| tuned == Some(n.0))
+            .map(|(receiver, now)| Stay {
+                receiver,
+                before: known.map_or(now, |s| s.before),
+                signal: hz,
+            });
+    }
+
+    fn is_there(&self, stay: &Stay) -> bool {
+        self.receiver()
+            .is_some_and(|r| r.id == stay.receiver && (r.frequency - stay.signal).abs() < NEAR)
+    }
+
+    /// Puts the receiver of the satellites back to what it heard before, unless that would spoil a recording.
+    pub fn tune_back(&mut self) {
+        self.at(crate::choice::At::On(Screen::Satellites), |s| {
+            let stay = s.tablet.stay.take().filter(|stay| s.is_there(stay));
+            if s.receiver().is_some_and(|r| s.is_recording(r.device)) {
+                return;
+            }
+            match stay {
+                Some(stay) => s.go_back_to(stay.before),
+                None => s.leave_qo100(),
+            }
+        });
     }
 
     fn signal(&self) -> Option<&'static Channel> {
@@ -149,16 +206,11 @@ impl Station {
                 },
             )
         });
-        let before = self.way_back().filter(|_| qo100 && roomy).map(|before| {
-            pill("before", qo100::back_words(&before), false)
-                .on_click(Self::act(cx, Self::leave_qo100))
-        });
         self.head(None, cx)
             .child(back)
             .child(way)
             .child(div().flex_1())
             .children(parts)
-            .children(before)
             .child(self.radio_button(cx))
             .when(roomy, |d| {
                 d.child(
@@ -273,36 +325,188 @@ impl Station {
     /// Where the satellite is and how long it can be heard.
     fn above_card(&self, cx: &mut Context<Self>) -> Div {
         let (pass, moment) = (self.pass_in_view(), now());
-        let [look, when, azimuth, far] = self.pass_words(pass, moment);
-        let size = (self.window.1 * 0.3).clamp(210.0, 330.0) - 90.0;
+        let [title, look, when, far] = self.where_to_look(pass, moment);
+        let title = row()
+            .flex_none()
+            .gap(px(8.0))
+            .child(title)
+            .children(self.info("Sky plot", cx));
         card()
-            .overflow_hidden()
+            .flex_row()
+            .items_start()
+            .gap(px(16.0))
             .child(
-                row()
+                div()
                     .flex_none()
-                    .gap(px(8.0))
-                    .child(headline(self.time_left(pass, moment)))
-                    .children(self.info("Sky plot", cx)),
+                    .size(px(self.plot_size()))
+                    .child(self.sky_plot(pass, moment)),
+            )
+            .child(column().flex_1().min_w_0().gap(px(8.0)).children([
+                title,
+                look.flex_wrap().gap_y(px(6.0)),
+                when,
+                far,
+            ]))
+    }
+
+    fn plot_size(&self) -> f32 {
+        (self.window.0 * 0.11).clamp(120.0, 210.0)
+    }
+
+    /// Where the dish has to look, in large letters.
+    pub(super) fn dish_desk(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+        let title = self
+            .label("Dish", "Dish", cx)
+            .text_size(px(normal() + 2.0))
+            .font_weight(BOLD)
+            .text_color(rgb(hue().text_strong));
+        let part = card()
+            .id("dish")
+            .overflow_y_scroll()
+            .child(row().flex_none().child(title));
+        let Some(place) = self.sky.home() else {
+            return part
+                .child(dim(
+                    "Enter the grid locator of your station to see where the dish has to look.",
+                ))
+                .child(
+                    chip("My location", "My location", false)
+                        .on_click(Self::act(cx, |s| s.open_settings("Station"))),
+                );
+        };
+        let to = qo100::dish(&place);
+        let turn = match to.skew {
+            s if s.abs() < 0.5 => "Upright".to_string(),
+            s if s > 0.0 => format!("{s:.1}° left"),
+            s => format!("{:.1}° right", -s),
+        };
+        let height = match to.elevation > 0.0 {
+            true => large(format!("{:.1}°", to.elevation), "Elevation"),
+            false => large("Too low", "Below your horizon"),
+        };
+        let on = self.is_on(qo100::AIM);
+        let color = if on { hue().selected_text } else { hue().text };
+        part.child(
+            row()
+                .flex_1()
+                .gap(px(18.0))
+                .child(
+                    div()
+                        .flex_none()
+                        .size(px(self.plot_size()))
+                        .child(self.sky_plot(None, now())),
+                )
+                .child(
+                    column()
+                        .flex_1()
+                        .min_w_0()
+                        .gap(px(8.0))
+                        .child(large(format!("{:.1}°", to.azimuth), "Azimuth"))
+                        .child(height)
+                        .child(large(turn, "Turn the LNB")),
+                ),
+        )
+        .child(
+            chip(qo100::AIM, "", on)
+                .gap(px(8.0))
+                .child(icon("sound", 18.0, color))
+                .child("Aim by sound")
+                .on_click(Self::act(cx, |s| s.toggle(qo100::AIM))),
+        )
+    }
+
+    /// Whether the beacon is heard and what to do if not, how loud it is, and what is set for it.
+    pub(super) fn beacon_desk(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+        let lock = self.is_on(qo100::LOCK);
+        let [_, drift, _] = self.beacon_state();
+        let report = self.selected_report();
+        let (state, about) = match report.map(|r| r.lock) {
+            None if self.qo100_downlink().is_some() => (
+                "Not listening for the beacon",
+                "It is searched for as soon as a radio receives here.".into(),
+            ),
+            None => (
+                "Not on the transponder",
+                "Choose a part of it above.".into(),
+            ),
+            Some(BeaconLock::Searching) => (
+                "Searching for the beacon",
+                "Aim the dish and turn the LNB until it is found.".into(),
+            ),
+            Some(BeaconLock::Lost(_)) => (
+                "The beacon is gone",
+                "Check the dish and the LNB. It is searched for again.".into(),
+            ),
+            Some(BeaconLock::OutOfBand) => (
+                "The beacon is outside the picture",
+                "Choose Whole above to bring it back.".into(),
+            ),
+            Some(BeaconLock::Locked(_)) if lock => {
+                ("Locked to the beacon", format!("Drift {drift}, corrected."))
+            }
+            Some(BeaconLock::Locked(_)) => (
+                "The beacon is found",
+                format!("Drift {drift}, not corrected."),
+            ),
+        };
+        let level = report.and_then(|r| r.beacon_db);
+        let bar = level.unwrap_or(0.0) / FULL;
+        let heard = level.map_or("Not heard".into(), |l| format!("{l:.0} dB"));
+        let switch = |name, key: &'static str, on: bool, cx: &mut Context<Self>| {
+            line()
+                .min_h(px(34.0))
+                .py(px(0.0))
+                .child(self.label(name, key, cx).flex_1())
+                .child(checkbox(key, on).on_click(Self::act(cx, move |s| s.toggle(key))))
+        };
+        let converter = self
+            .fact(
+                "Converter",
+                qo100::LNB,
+                format!("{} MHz {MORE}", self.converter() / 1e6),
+                cx,
+            )
+            .min_h(px(34.0))
+            .id("converter")
+            .cursor_pointer()
+            .on_click(Self::act(cx, |s| {
+                s.open_settings("Satellites");
+                s.edit(qo100::LNB);
+            }));
+        card()
+            .id("beacon")
+            .overflow_y_scroll()
+            .child(
+                column()
+                    .flex_none()
+                    .gap(px(2.0))
+                    .child(headline(state))
+                    .child(dim(about)),
             )
             .child(
-                row()
-                    .gap(px(14.0))
+                column()
+                    .flex_none()
+                    .gap(px(5.0))
                     .child(
-                        div()
-                            .flex_none()
-                            .size(px(size.min(self.window.0 * 0.1)))
-                            .child(self.sky_plot(pass, moment)),
+                        row()
+                            .justify_between()
+                            .child(self.label("Above noise", "Beacon above noise", cx))
+                            .child(heard),
                     )
-                    .child(
-                        column()
-                            .flex_1()
-                            .min_w_0()
-                            .gap(px(4.0))
-                            .children(look)
-                            .children(when)
-                            .children(azimuth.map(dim))
-                            .children(far.map(dim)),
-                    ),
+                    .child(self.meter(bar, bar, self.mark_color(), 8.0)),
+            )
+            .child(div().flex_1())
+            .child(
+                column()
+                    .flex_none()
+                    .child(switch("Correct the drift", qo100::LOCK, lock, cx))
+                    .child(switch(
+                        "Its level in the picture",
+                        "Beacon level",
+                        self.is_on("Beacon level"),
+                        cx,
+                    ))
+                    .child(converter.border_b_0()),
             )
     }
 

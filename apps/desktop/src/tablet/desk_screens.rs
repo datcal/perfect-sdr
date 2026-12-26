@@ -21,17 +21,36 @@ const PASSES: f32 = 640.0;
 /// Width of what is at the right of a picture or a list.
 const SIDE: f32 = 372.0;
 
+/// A value to read from some way off, with its name below it.
+pub(super) fn large(value: impl Into<SharedString>, name: impl Into<SharedString>) -> Div {
+    column()
+        .min_w_0()
+        .child(
+            bold(value)
+                .text_size(px(22.0))
+                .line_height(px(27.0))
+                .whitespace_nowrap()
+                .text_color(rgb(hue().text_strong)),
+        )
+        .child(
+            dim(name)
+                .truncate()
+                .text_size(px(small()))
+                .line_height(px(17.0)),
+        )
+}
+
 /// Where to look, in words.
 fn toward(azimuth: f64) -> &'static str {
     const NAMES: [&str; 8] = [
-        "north",
-        "north-east",
-        "east",
-        "south-east",
-        "south",
-        "south-west",
-        "west",
-        "north-west",
+        "North",
+        "North-east",
+        "East",
+        "South-east",
+        "South",
+        "South-west",
+        "West",
+        "North-west",
     ];
     NAMES[(azimuth / 45.0).round() as usize % 8]
 }
@@ -100,8 +119,8 @@ impl Station {
         vec![head.into_any_element(), body.into_any_element()]
     }
 
-    /// Where to look, when, the direction in degrees and how far it is.
-    pub(super) fn pass_words(&self, pass: Option<Pass>, moment: f64) -> [Option<String>; 4] {
+    /// The name and how long it is there, where to look in large letters, when, and how far it is.
+    pub(super) fn where_to_look(&self, pass: Option<Pass>, moment: f64) -> [Div; 4] {
         let index = self.tracked;
         let (at, view) = (self.sky.at(index, moment), self.sky.view(index, moment));
         let up = view.filter(|v| v.elevation > 0.0);
@@ -109,29 +128,60 @@ impl Station {
             let view = self.sky.view(index, time);
             view.map_or("", |v| toward(v.azimuth))
         };
+        let title = headline(self.time_left(pass, moment))
+            .text_size(px(normal() + 4.0))
+            .min_w_0()
+            .truncate();
+        let look = row().items_start().gap(px(22.0));
         let look = match (up, pass) {
-            (Some(v), _) => format!("Look {}, {:.0}° high", toward(v.azimuth), v.elevation),
-            (_, Some(p)) => format!("Rises in the {}, sets in the {}", side(p.rise), side(p.set)),
-            _ => self.orbit_note(index),
+            (Some(v), _) => look
+                .child(large(
+                    toward(v.azimuth),
+                    format!("Azimuth {:.0}°", v.azimuth),
+                ))
+                .child(large(format!("{:.0}°", v.elevation), "Above the horizon")),
+            (_, Some(p)) => look
+                .child(large(
+                    minute(p.rise),
+                    format!("Rises, {}", side(p.rise).to_lowercase()),
+                ))
+                .child(large(format!("{:.0}°", p.highest), "Highest"))
+                .child(large(
+                    minute(p.set),
+                    format!("Sets, {}", side(p.set).to_lowercase()),
+                )),
+            (None, None) if view.is_some() => look.child("Below your horizon"),
+            _ => look.child(self.orbit_note(index)),
         };
-        let when = pass.map(|p| {
-            let (from, to) = (minute(p.rise), minute(p.set));
-            format!("{from} to {to} UTC, highest {:.0}°", p.highest)
-        });
+        let when = match (up, pass) {
+            (Some(_), Some(p)) => format!(
+                "{} to {} UTC, highest {:.0}°",
+                minute(p.rise),
+                minute(p.set),
+                p.highest
+            ),
+            (Some(_), None) => "Always at this place".into(),
+            (None, Some(_)) => "Times in UTC".into(),
+            _ => String::new(),
+        };
         let far = match (view, at) {
-            (Some(v), Some(p)) => Some(format!(
-                "{:.0} km away, {:.0} km above the ground",
-                v.distance, p.height
-            )),
-            _ => None,
+            (Some(v), Some(p)) => {
+                format!("{:.0} km away, {:.0} km high", v.distance, p.height)
+            }
+            _ => String::new(),
         };
-        let azimuth = view.map(|v| {
-            minus(format!(
-                "Azimuth {:.0}°, elevation {:.0}°",
-                v.azimuth, v.elevation
-            ))
-        });
-        [Some(look), when, azimuth, far]
+        let small = |text: String| match text.is_empty() {
+            true => div().hidden(),
+            false => dim(text),
+        };
+        [title, look, small(when), small(far)]
+    }
+
+    /// How far the radio gets in MHz, if that is not enough for a signal. QO-100 is brought down by a converter.
+    fn too_high(&self, channel: &crate::orbit::Channel) -> Option<f64> {
+        let hz = channel.down * 1e6 - self.converter();
+        let most = self.current()?.range()?.1;
+        (hz > most).then_some(most / 1e6)
     }
 
     /// What is below the map: where to look, when, and what can be heard.
@@ -139,30 +189,24 @@ impl Station {
         let index = self.tracked;
         let (pass, moment) = self.moment();
         let up = self.sky.view(index, moment).filter(|v| v.elevation > 0.0);
-        let [look, when, azimuth, far] = self.pass_words(pass, moment);
         let ahead = self.tablet.ahead;
+        let [title, look, when, far] = self.where_to_look(pass, moment);
+        let title = row()
+            .gap(px(8.0))
+            .child(title)
+            .when(ahead, |d| {
+                d.child(
+                    chip("now", "Back to now", true)
+                        .on_click(Self::act(cx, |s| s.tablet.ahead = false)),
+                )
+            })
+            .children(self.info("Sky plot", cx));
         let words = column()
             .flex_1()
             .min_w_0()
             .max_w(px(400.0))
-            .justify_center()
-            .gap(px(5.0))
-            .child(
-                row()
-                    .gap(px(8.0))
-                    .child(headline(self.time_left(pass, moment)))
-                    .when(ahead, |d| {
-                        d.child(
-                            chip("now", "Back to now", true)
-                                .on_click(Self::act(cx, |s| s.tablet.ahead = false)),
-                        )
-                    })
-                    .children(self.info("Sky plot", cx)),
-            )
-            .children(look)
-            .children(when)
-            .children(azimuth.map(dim))
-            .children(far.map(dim))
+            .gap(px(8.0))
+            .children([title, look, when, far])
             .when(pass.is_some(), |d| {
                 d.child(
                     row()
@@ -177,24 +221,32 @@ impl Station {
         let channels = SATELLITES[index].channels.iter().enumerate();
         let channels: Vec<_> = channels
             .map(|(i, c)| {
-                let shift = up.map(|v| minus(format!(", now {:+.1} kHz", v.doppler(c.down) * 1e3)));
-                let mut about = format!("RX {:.4} MHz{}", c.down, shift.unwrap_or_default());
+                let mut about = format!("RX {:.4} MHz", c.down);
+                // One that stays at its place has none.
+                let shift = up.map(|v| v.doppler(c.down) * 1e3);
+                if let Some(shift) = shift.filter(|s| s.abs() >= 0.05) {
+                    about = minus(format!("{about}, now {shift:+.1} kHz"));
+                }
                 if c.sends() {
                     about = format!("{about}, TX {}", c.up);
                 }
-                line()
-                    .id(("channel", i))
-                    .child(two_lines(c.name, about))
-                    .child(self.listen_chip(
-                        c,
-                        if c.purpose().talks() {
-                            "Open"
-                        } else {
-                            "Listen"
-                        },
-                        false,
-                        cx,
-                    ))
+                let line = line().id(("channel", i));
+                if let Some(most) = self.too_high(c) {
+                    let about = format!("{about}. This radio ends at {most:.0} MHz");
+                    return line
+                        .child(two_lines(c.name, about))
+                        .child(dim("Out of reach").flex_none());
+                }
+                line.child(two_lines(c.name, about)).child(self.listen_chip(
+                    c,
+                    if c.purpose().talks() {
+                        "Open"
+                    } else {
+                        "Listen"
+                    },
+                    false,
+                    cx,
+                ))
             })
             .collect();
         let sending = self
@@ -232,11 +284,12 @@ impl Station {
             .child(words)
             .child(
                 column()
-                    .flex_1()
+                    .flex_grow(1.25)
+                    .flex_basis(px(0.0))
                     .min_w_0()
                     .min_h_0()
-                    .max_w(px(480.0))
-                    .child(above("What to listen to"))
+                    .max_w(px(560.0))
+                    .child(headline("What to listen to"))
                     .child(self.scrolls("channels", list, cx)),
             )
     }
@@ -759,7 +812,7 @@ mod tests {
 
     #[test]
     fn says_where_to_look() {
-        for (azimuth, side) in [(0.0, "north"), (134.0, "south-east"), (359.0, "north")] {
+        for (azimuth, side) in [(0.0, "North"), (134.0, "South-east"), (359.0, "North")] {
             assert_eq!(toward(azimuth), side);
         }
     }

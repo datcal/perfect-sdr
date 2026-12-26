@@ -688,20 +688,28 @@ impl Station {
     }
 
     pub fn show_transponder(&mut self) {
+        if self
+            .receiver()
+            .is_none_or(|r| self.radio(r.device).is_none())
+        {
+            return;
+        }
+        self.remember_before(self.tracked);
+        self.open_signal(0);
+        self.center_transponder();
+    }
+
+    /// Moves the picture of the radio there, without opening the page.
+    fn center_transponder(&mut self) {
         let Some(device) = self.receiver().map(|r| r.device) else {
             return;
         };
         let middle = BEACON - self.converter();
         let middle = middle + self.drift_at(device, middle);
-        let Some(radio) = self.radio(device) else {
-            return;
-        };
-        let span = WHOLE.min(radio.rate());
-        self.remember_before(self.tracked);
-        self.open_signal(0);
         let Some(radio) = self.radio_mut(device) else {
             return;
         };
+        let span = WHOLE.min(radio.rate());
         if radio.span != span || (radio.center - middle).abs() > 5e3 {
             radio.span = span;
             self.show_center(device, middle, 1e3);
@@ -827,7 +835,7 @@ impl Station {
                 .current()
                 .is_some_and(|r| r.span == WHOLE && r.running && !self.scans_with(r.device))
         {
-            self.show_transponder();
+            self.center_transponder();
         }
         if self.is_on("Link send") {
             self.transponder.apart = None;

@@ -63,9 +63,9 @@ impl Station {
     }
 
     fn star_mark(&self, on: bool) -> Stateful<Div> {
-        let color = match on {
-            true => self.mark_color(),
-            false => hue().text_dim,
+        let (name, color) = match on {
+            true => ("starred", self.mark_color()),
+            false => ("star", hue().text_dim),
         };
         row()
             .id("star")
@@ -74,7 +74,7 @@ impl Station {
             .size(px(28.0))
             .my(px(-4.0))
             .cursor_pointer()
-            .child(icon("star", 17.0, color))
+            .child(icon(name, 17.0, color))
     }
 
     fn favorites(&self, part: Div, cx: &mut Context<Self>) -> Div {
