@@ -4,6 +4,8 @@
 
 use gpui::{Context, Stateful, prelude::*, px, rgb};
 
+use crate::config;
+use crate::phone::shown_address;
 use crate::station::*;
 use crate::theme::*;
 use crate::usb;
@@ -101,10 +103,15 @@ impl Station {
                 None if usb::is_address(address) => {
                     ("RTL-SDR stick".into(), "USB, not plugged in".into())
                 }
-                None => ("Network radio".into(), address.to_string()),
+                None => ("Network radio".into(), shown_address(address)),
             };
+            let change = config::host_and_port(address).map(|_| {
+                let address = address.to_string();
+                button(("change radio", device), "Edit", false)
+                    .on_click(Self::act(cx, move |s| s.begin_change(&address)))
+            });
             rows.push(
-                line(name, about).child(
+                line(name, about).children(change).child(
                     button(("start radio", device), "Connect", true)
                         .on_click(Self::act(cx, move |s| s.connect(device))),
                 ),
