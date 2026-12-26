@@ -275,13 +275,15 @@ impl Station {
 
     /// The pages at the left.
     fn setting_list(&self, narrow: bool, cx: &mut Context<Self>) -> Div {
+        // All pages fit into a window 900 pixels high.
+        let low = self.window.1 < 1000.0;
         let mut lines: Vec<AnyElement> = Vec::new();
         for (group, pages) in SETTINGS {
             lines.push(
                 dim(group)
                     .flex_none()
                     .px(px(14.0))
-                    .pt(px(16.0))
+                    .pt(px(if low { 8.0 } else { 16.0 }))
                     .pb(px(4.0))
                     .text_size(px(small()))
                     .into_any_element(),
@@ -294,6 +296,8 @@ impl Station {
                         0 => "None".to_string(),
                         n => format!("{n} connected"),
                     },
+                    // There is no room for the locator as well.
+                    "Station" => self.text("Callsign").to_string(),
                     page => self.setting_value(page),
                 };
                 let name = match page {
@@ -305,7 +309,7 @@ impl Station {
                     row()
                         .id(name)
                         .flex_none()
-                        .h(px(44.0))
+                        .h(px(if low { 38.0 } else { 44.0 }))
                         .px(px(14.0))
                         .gap(px(12.0))
                         .rounded(px(9.0))
