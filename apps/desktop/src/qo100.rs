@@ -384,7 +384,9 @@ impl Station {
 
     /// Whether something is done or drawn for the Satellites screen while that is the screen of QO-100.
     pub fn shows_qo100(&self) -> bool {
-        self.place() == Screen::Satellites && self.is_on_qo100()
+        // On a computer QO-100 is a satellite like the others until its signals are opened.
+        let open = self.inside.is_some() || !desk() || self.signal_shown().is_some();
+        self.place() == Screen::Satellites && self.is_on_qo100() && open
     }
 
     /// The screen whose receiver follows the transponder.
@@ -696,6 +698,7 @@ impl Station {
         };
         let span = WHOLE.min(radio.rate());
         self.remember_before(self.tracked);
+        self.open_signal(0);
         let Some(radio) = self.radio_mut(device) else {
             return;
         };

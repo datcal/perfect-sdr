@@ -1,22 +1,26 @@
 // SPDX-License-Identifier: MPL-2.0
 
-//! The list of satellites on a computer, how one is added to it, and the menus above it.
+//! The list of satellites on a computer, the passes, and the menus above them.
 
-use gpui::{Context, Div, div, prelude::*, px, rgb};
+use std::sync::Arc;
+
+use gpui::{Context, Div, div, prelude::*, px, rgb, uniform_list};
 
 use super::satellites::wait;
 use super::*;
-use crate::catalog::{self, Entry};
+use crate::catalog::{self, Entry, Only};
 use crate::orbit::{self, Outlook, SATELLITES};
 use crate::passes;
 use crate::qo100;
 use crate::windows::Module;
 
-/// So many satellites are offered at once. Whoever looks for another one types more of its name.
-const OFFERED: usize = 40;
-
 /// The window has room for the passes beside the numbers below the map.
 const ROOMY: f32 = 1700.0;
+
+/// What hams call it: whether one can only listen or also send.
+fn ways(sends: bool) -> &'static str {
+    if sends { "RX+TX" } else { "RX" }
+}
 
 impl Station {
     pub(super) fn is_roomy(&self) -> bool {
@@ -33,88 +37,190 @@ impl Station {
             .children(passes)
     }
 
-    /// Every satellite, whether it comes by soon or not.
+    /// The favorites, or all satellites that send something.
     fn satellite_list(&self, cx: &mut Context<Self>) -> Div {
+        let every = self.tablet.every;
+        let choice = Self::segments(
+            "which satellites",
+            [(false, "Favorites"), (true, "All satellites")],
+            Some(every),
+            cx,
+            |s, all| match all {
+                true => s.look_for_satellite(),
+                false => (s.tablet.every, s.editing) = (false, None),
+            },
+        );
+        let part = card()
+            .min_h_0()
+            .pt(px(8.0))
+            .pb(px(4.0))
+            .gap(px(6.0))
+            .child(row().flex_none().child(choice.flex_1()));
+        match every {
+            true => self.every_satellite(part, cx),
+            false => self.favorites(part, cx),
+        }
+    }
+
+    fn star_mark(&self, on: bool) -> Stateful<Div> {
+        let color = match on {
+            true => self.mark_color(),
+            false => hue().text_dim,
+        };
+        row()
+            .id("star")
+            .flex_none()
+            .justify_center()
+            .size(px(28.0))
+            .my(px(-4.0))
+            .cursor_pointer()
+            .child(icon("star", 17.0, color))
+    }
+
+    fn favorites(&self, part: Div, cx: &mut Context<Self>) -> Div {
         let now = now();
-        let wanted = self.satellites_wanted();
-        let rows: Vec<_> = wanted
-            .iter()
-            .map(|&i| {
-                let chosen = i == self.tracked;
-                let (about, left) = match self.sky.outlook(i, now) {
-                    Outlook::Pass(p) if p.rise <= now => (
-                        format!("In view, up to {:.0}°", p.highest),
-                        format!("{} left", wait(p.set - now)),
-                    ),
-                    Outlook::Pass(p) => {
-                        (format!("Next up to {:.0}°", p.highest), wait(p.rise - now))
-                    }
-                    Outlook::Fixed(true) => ("Always in view".into(), String::new()),
-                    Outlook::Fixed(false) => ("Never in view".into(), String::new()),
-                    Outlook::NoLocation => ("Your location is missing".into(), String::new()),
-                    Outlook::NoData => (self.orbit_note(i), String::new()),
-                    Outlook::Never => ("No pass in ten days".into(), String::new()),
-                };
-                line()
-                    .id(("satellite", i))
-                    .cursor_pointer()
-                    .px(px(9.0))
-                    .when(chosen, |d| d.bg(rgb(hue().button)).rounded(px(7.0)))
-                    .child(two_lines(SATELLITES[i].name, about))
-                    .child(dim(left).flex_none())
-                    .when(qo100::is_it(i), |d| d.child(dim(MORE).flex_none()))
-                    // Only at the chosen one, so that nobody hits it by mistake.
-                    .when(chosen, |d| {
-                        d.child(close("take out").on_click(cx.listener(
-                            move |s, _: &gpui::ClickEvent, _, cx| {
-                                cx.stop_propagation();
-                                s.remove_satellite(i);
-                                cx.notify();
-                            },
-                        )))
-                    })
-                    .on_click(Self::act(cx, move |s| {
-                        if qo100::is_it(i) {
-                            // Where it goes back to.
-                            s.tablet.before = Some(s.tracked).filter(|t| !qo100::is_it(*t));
-                        }
-                        s.track(i);
-                        s.tablet.ahead = false;
-                    }))
-            })
-            .collect();
-        let none = rows
-            .is_empty()
-            .then(|| dim("No satellite is in the list.").py(px(8.0)));
+        let mut groups: [Vec<Stateful<Div>>; 2] = Default::default();
+        let mut shown = self.satellites_wanted();
+        // The followed one stays in sight, also if it is no favorite.
+        if !shown.contains(&self.tracked) {
+            shown.push(self.tracked);
+        }
+        for i in shown {
+            let satellite = &SATELLITES[i];
+            let chosen = i == self.tracked;
+            let outlook = self.sky.outlook(i, now);
+            let fixed = matches!(outlook, Outlook::Fixed(_)) || qo100::is_it(i);
+            let (about, left) = match outlook {
+                Outlook::Pass(p) if p.rise <= now => (
+                    format!("in view, up to {:.0}°", p.highest),
+                    format!("{} left", wait(p.set - now)),
+                ),
+                Outlook::Pass(p) => (format!("next up to {:.0}°", p.highest), wait(p.rise - now)),
+                Outlook::Fixed(true) => ("always in view".into(), String::new()),
+                Outlook::Fixed(false) => ("never in view".into(), String::new()),
+                Outlook::NoLocation => ("your location is missing".into(), String::new()),
+                Outlook::NoData => ("no orbit yet".into(), String::new()),
+                Outlook::Never => ("no pass in ten days".into(), String::new()),
+            };
+            let ways = ways(satellite.sends());
+            let line = line()
+                .id(("satellite", i))
+                .cursor_pointer()
+                .px(px(9.0))
+                .when(chosen, |d| d.bg(rgb(hue().button)).rounded(px(7.0)))
+                .child(two_lines(satellite.name, format!("{ways}, {about}")))
+                .child(dim(left).flex_none())
+                .child(self.star_mark(self.has_satellite(i)).on_click(cx.listener(
+                    move |s, _: &gpui::ClickEvent, _, cx| {
+                        cx.stop_propagation();
+                        s.star(i);
+                        cx.notify();
+                    },
+                )))
+                .on_click(Self::act(cx, move |s| {
+                    s.track(i);
+                    s.tablet.ahead = false;
+                }));
+            groups[usize::from(fixed)].push(line);
+        }
+        let [moving, fixed] = groups;
+        let add = chip("add satellite", "+ Add satellite", false)
+            .mt(px(8.0))
+            .on_click(Self::act(cx, Self::look_for_satellite));
         let list = column()
             .id("satellites")
             .pr(px(8.0))
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
-            .children(rows)
-            .children(none);
-        let open = self.tablet.sheet == Some(Sheet::AddSatellite);
-        let add = chip("add satellite", "+ Add satellite", open);
-        let add = self
-            .opens("add satellite", add)
-            .on_click(Self::act(cx, move |s| match open {
-                true => s.tablet.sheet = None,
-                false => s.look_for_satellite(),
-            }));
-        card()
-            .min_h_0()
-            .pt(px(8.0))
-            .pb(px(4.0))
-            .gap(px(4.0))
+            .when(!moving.is_empty(), |d| {
+                d.child(above("Moving, they come by")).children(moving)
+            })
+            .when(!fixed.is_empty(), |d| {
+                d.child(above("Fixed, always at the same place").pt(px(9.0)))
+                    .children(fixed)
+            })
+            .child(add);
+        part.child(self.scrolls("satellites", list, cx))
+    }
+
+    fn every_satellite(&self, part: Div, cx: &mut Context<Self>) -> Div {
+        let text = self.text(catalog::FIND).trim();
+        let found = self.all_satellites(text, self.tablet.only);
+        let note = match () {
+            _ if self.catalog.is_loading() => {
+                "Loading all satellites. These came with the app.".to_string()
+            }
+            _ if let Some(problem) = &self.catalog.problem => {
+                format!("Only those that came with the app are here. {problem}.")
+            }
+            _ if found.is_empty() => "No satellite fits.".into(),
+            _ => format!("{} satellites, from SatNOGS DB (CC BY-SA 4.0)", found.len()),
+        };
+        let only = Self::segments(
+            "only",
+            [
+                (Only::All, "All"),
+                (Only::Talk, "RX+TX"),
+                (Only::Pictures, "SSTV"),
+                (Only::Weather, "Weather"),
+                (Only::Fixed, "Fixed"),
+            ],
+            Some(self.tablet.only),
+            cx,
+            |s, only| s.tablet.only = only,
+        );
+        let rows = uniform_list(
+            "every satellite",
+            found.len(),
+            cx.processor(
+                move |this: &mut Self, range: std::ops::Range<usize>, _, cx| {
+                    let shown = found.get(range).unwrap_or_default();
+                    shown.iter().map(|e| this.entry_line(e, cx)).collect()
+                },
+            ),
+        );
+        part.child(self.named_field("Name or number", catalog::FIND, "Such as AO-91", cx))
+            .child(row().flex_none().child(only.flex_1()))
+            .child(dim(note).text_size(px(small())).whitespace_normal())
+            .child(rows.flex_1().min_h_0())
+    }
+
+    fn entry_line(&self, entry: &Arc<Entry>, cx: &mut Context<Self>) -> AnyElement {
+        let chosen = SATELLITES[self.tracked].number == entry.number;
+        let (open, star) = (entry.clone(), entry.clone());
+        let place = if entry.fixed { ", fixed" } else { "" };
+        let about = format!("{}{place}, {}", ways(entry.sends), entry.bands());
+        line()
+            .id(("entry", entry.number as usize))
+            .w_full()
+            .h(px(43.0))
+            .cursor_pointer()
+            .px(px(9.0))
+            .when(chosen, |d| d.bg(rgb(hue().button)).rounded(px(7.0)))
+            .child(two_lines(entry.name.clone(), about))
             .child(
-                row()
-                    .flex_none()
-                    .justify_between()
-                    .child(above(format!("{} satellites", wanted.len())))
-                    .child(add),
+                self.star_mark(self.is_favorite(entry.number))
+                    .on_click(cx.listener(move |s, _: &gpui::ClickEvent, _, cx| {
+                        cx.stop_propagation();
+                        s.star_entry(&star);
+                        cx.notify();
+                    })),
             )
-            .child(self.scrolls("satellites", list, cx))
+            .on_click(Self::act(cx, move |s| {
+                s.open_entry(&open);
+                s.tablet.ahead = false;
+            }))
+            .into_any_element()
+    }
+
+    /// Shows all satellites, ready to type a name.
+    pub fn look_for_satellite(&mut self) {
+        self.show(Screen::Satellites);
+        self.leave_signal();
+        self.tablet.every = true;
+        self.texts.insert(catalog::FIND, String::new());
+        self.edit(catalog::FIND);
     }
 
     /// The passes of the next hours, as a picture and as a table.
@@ -238,68 +344,5 @@ impl Station {
                         .border_b_0(),
                 ),
         )
-    }
-
-    /// Opens the box to add a satellite, ready to type.
-    pub fn look_for_satellite(&mut self) {
-        self.show(Screen::Satellites);
-        self.tablet.sheet = Some(Sheet::AddSatellite);
-        self.texts.insert(catalog::FIND, String::new());
-        self.edit(catalog::FIND);
-    }
-
-    /// Finds a satellite by its name and adds it.
-    pub(super) fn add_satellite_sheet(&self, cx: &mut Context<Self>) -> Div {
-        let text = self.text(catalog::FIND).trim();
-        let found = self.satellites_to_add(text);
-        let more = found.len().saturating_sub(OFFERED);
-        let note = match () {
-            _ if self.catalog.is_loading() && !text.is_empty() => {
-                Some("Loading the names of all satellites.".to_string())
-            }
-            _ if let Some(problem) = &self.catalog.problem => {
-                Some(format!("The names could not be loaded. {problem}."))
-            }
-            _ if text.is_empty() && found.is_empty() => {
-                Some("Type a name such as AO-91, or a catalog number.".into())
-            }
-            _ if found.is_empty() => Some(format!("No satellite is called {text}.")),
-            _ if more > 0 => Some(format!("{more} more. Type more of the name.")),
-            _ => None,
-        };
-        let rows = found.into_iter().take(OFFERED).map(|entry| {
-            let number = entry.number;
-            let there = (0..SATELLITES.len())
-                .any(|i| SATELLITES[i].number == number && self.has_satellite(i));
-            let about = match entry.others.is_empty() {
-                true => format!("Number {number}"),
-                false => format!("Number {number}, {}", entry.others),
-            };
-            line()
-                .id(("found", number as usize))
-                .child(two_lines(entry.name.clone(), about))
-                .child(match () {
-                    _ if there => dim("In the list").flex_none().into_any_element(),
-                    _ if self.catalog.is_adding(number) => {
-                        dim("Adding").flex_none().into_any_element()
-                    }
-                    _ => {
-                        let entry: Entry = entry;
-                        chip("add", "Add", false)
-                            .on_click(Self::act(cx, move |s| s.add_satellite(&entry)))
-                            .into_any_element()
-                    }
-                })
-        });
-        let rows: Vec<_> = rows.collect();
-        column()
-            .child(self.sheet_head("Add satellite", cx))
-            .child(self.named_field("Name or number", catalog::FIND, "Such as AO-91", cx))
-            .when(text.is_empty(), |d| {
-                d.child(above("Known and not in the list"))
-            })
-            .child(column().children(rows))
-            .children(note.map(|n| dim(n).whitespace_normal()))
-            .child(dim("Names and frequencies: SatNOGS DB, CC BY-SA 4.0").text_size(px(small())))
     }
 }

@@ -949,7 +949,7 @@ const TEXTS: &[(&str, &str)] = &[
     ("Now", "Starts a recording right away."),
     (
         "Add satellite",
-        "Finds any satellite by its name or catalog number and puts it in the list, with its frequencies and passes. The cross at a satellite takes it out again.",
+        "Opens the list of all satellites that send something. The star makes one a favorite, and favorites are in front, on the map and in the passes.",
     ),
     ("Satellite lists", "Which groups of satellites are loaded."),
     ("Options", "How often orbits are updated, and more."),

@@ -13,6 +13,7 @@ mod listen;
 mod logbook;
 mod recordings;
 mod sat_menus;
+mod sat_page;
 mod satellites;
 mod scan;
 mod settings;
@@ -60,6 +61,11 @@ pub struct Tablet {
     globes: [Globe; 3],
     /// The signal is shown below the map of the satellites.
     listening: bool,
+    /// Which signal of the followed satellite that page is about, on a computer.
+    signal: usize,
+    /// The list has all satellites and not only the favorites, and which of them.
+    every: bool,
+    only: crate::catalog::Only,
     /// The form for a contact is open.
     pub writing: bool,
     /// The name of the selected memory can be changed.
@@ -99,7 +105,6 @@ pub enum Sheet {
     Follows,
     PassRecording,
     Orbits,
-    AddSatellite,
     LogMore,
     ScanMode,
     PropagationMap,
@@ -138,6 +143,10 @@ impl Tablet {
             Screen::Propagation => 1,
             _ => 2,
         }]
+    }
+
+    pub fn stop_listening(&mut self) {
+        self.listening = false;
     }
 
     /// Closes what lies over the screen. Returns whether there was something.
@@ -445,6 +454,7 @@ impl Station {
             (Some(Page::Settings), _) => self.settings_screen(cx),
             (None, Screen::Receive) if desk() => self.listen_desk(cx),
             (None, Screen::Receive) => self.listen_screen(cx),
+            (None, Screen::Satellites) if desk() => self.satellite_desk(cx),
             (None, Screen::Satellites) if self.shows_qo100() => self.qo100_wide(cx),
             (None, Screen::Satellites) => self.satellite_screen(cx),
             (None, Screen::Logbook) => self.logbook_page(cx),
@@ -534,9 +544,8 @@ impl Station {
                 cx,
                 move |s| {
                     s.show(screen);
-                    // The menu of a computer leads to the passes, not to where somebody was once.
-                    if desk() && screen == Screen::Satellites && crate::qo100::is_it(s.tracked) {
-                        s.to_the_passes();
+                    if screen == Screen::Satellites {
+                        s.leave_signal();
                     }
                 },
             ))
@@ -969,10 +978,6 @@ impl Station {
                 (Stands::BelowRight("pass recording"), 300.0, content)
             }
             Sheet::Orbits => (Stands::BelowRight("orbits"), 300.0, self.orbits_sheet(cx)),
-            Sheet::AddSatellite => {
-                let content = self.add_satellite_sheet(cx);
-                (Stands::Below("add satellite"), 420.0, content)
-            }
             Sheet::LogMore => (Stands::BelowRight("log more"), 330.0, self.log_sheet(cx)),
             Sheet::ScanMode => (Stands::Middle, 420.0, self.scan_sheet(cx)),
             Sheet::PropagationMap => {

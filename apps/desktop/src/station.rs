@@ -1414,7 +1414,13 @@ impl Station {
                 "Weekly" => Some(7.0 * 86_400.0),
                 _ => None,
             };
-            let (home, wanted) = (self.location(), self.satellites_wanted());
+            let (home, mut wanted) = (self.location(), self.satellites_wanted());
+            if !wanted.contains(&self.tracked) {
+                wanted.push(self.tracked);
+            }
+            if self.tablet.on && crate::theme::desk() && self.screen == Screen::Satellites {
+                self.load_catalog();
+            }
             match self.sky.follow(now, home, &wanted, every) {
                 Some(Ok(())) => self.notice = Some(("The orbit data is new".into(), self.ticks)),
                 Some(Err(e)) => {
@@ -3096,9 +3102,6 @@ impl Station {
 
     pub fn edit(&mut self, field: &'static str) {
         self.show_field(field);
-        if field == catalog::FIND {
-            self.load_names();
-        }
         self.editing = Some(field);
         self.wants_keyboard = true;
     }
@@ -3120,7 +3123,6 @@ impl Station {
                     match field {
                         _ if FORM.contains(&field) => self.save_contact(),
                         "Memory name" => self.rename_memory(),
-                        catalog::FIND => self.add_found(),
                         crate::phone::NEW | crate::phone::PORT => self.connect_typed(),
                         layouts::NAME => self.save_typed_layout(),
                         _ if schedule::FIELDS.contains(&field) => self.add_typed_plan(),
@@ -3190,6 +3192,7 @@ impl Station {
                 && self.menu.take().is_none()
                 && self.popup.take().is_none()
                 && !self.tablet.close()
+                && !self.leave_signal()
                 && !(self.dialog.is_none() && self.clear_box())
             {
                 self.close_dialog();

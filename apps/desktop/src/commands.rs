@@ -8,6 +8,7 @@
 mod measure;
 
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use gpui::{
     AnyWindowHandle, App, Context, Keystroke, Modifiers, MouseButton, MouseDownEvent,
@@ -22,6 +23,7 @@ use perfect_sdr_propagation::reports::{BANDS, BROADCAST};
 use perfect_sdr_propagation::space;
 use serde_json::{Map, Value, json};
 
+use crate::catalog::{self, Only};
 use crate::choice::At;
 use crate::config;
 use crate::dialogs::PAGES;
@@ -464,7 +466,7 @@ const TOOLS: &[Tool] = &[
          tune_to_hz of a channel. The switch Beacon lock then takes out the drift, and qo100 in state tells about the \
          beacon, how strong the station here is against it, whether LEILA's siren sounds, and what the band plan allows \
          here. While QO-100 is followed, receivers can also be tuned to its own frequencies around 10489.75 MHz, and \
-         the Satellites screen shows its transponder. The app cannot send yet.",
+         go or listen shows its transponder on the Satellites screen. The app cannot send yet.",
         &[
             ("satellite", "string", "Name of the satellite"),
             ("pass", "integer", "Number of the pass from state"),
@@ -493,19 +495,29 @@ const TOOLS: &[Tool] = &[
             (
                 "find",
                 "string",
-                "Looks for satellites that can be added, by name or catalog number, and returns them. The first time the \
-                 names are loaded from the internet: ask again while it says loading",
+                "Looks among all satellites that send something, by name or catalog number, and returns up to 50. Empty for \
+                 the first ones. The list is loaded from the internet the first time: ask again while it says loading",
+            ),
+            (
+                "open",
+                "integer",
+                "Follows any satellite by its catalog number, from find, also one that is no favorite",
             ),
             (
                 "add",
                 "integer",
-                "Catalog number of a satellite to put in the list, from find. Its frequencies and orbit arrive a few \
-                 seconds later, and it is followed then",
+                "Makes a satellite a favorite, by its catalog number from find",
             ),
             (
                 "remove",
                 "string",
-                "Name of a satellite to take out of the list",
+                "Name of a satellite that shall be no favorite any more",
+            ),
+            (
+                "listen",
+                "string",
+                "Name of a channel of the followed satellite, from state: tunes to it and, on a computer, opens the page \
+                 for this kind of signal. none goes back to the satellites",
             ),
         ],
     ),
@@ -1195,33 +1207,56 @@ impl Station {
             "window" => self.window_command(given)?,
             "satellite" => {
                 if let Some(text) = given.text("find")? {
-                    self.load_names();
+                    self.load_catalog();
                     self.follow_catalog();
-                    let found = self.satellites_to_add(&text).into_iter().take(50);
+                    let found = self.all_satellites(&text, Only::All);
+                    let count = found.len();
                     let found: Vec<Value> = found
-                        .map(|e| json!({"number": e.number, "name": e.name, "other_names": e.others}))
+                        .iter()
+                        .take(50)
+                        .map(|e| {
+                            json!({
+                                "number": e.number, "name": e.name, "other_names": e.others, "bands": e.bands(),
+                                "can_send": e.sends, "stands_still": e.fixed, "pictures": e.pictures,
+                                "favorite": self.is_favorite(e.number),
+                            })
+                        })
                         .collect();
                     return Ok(json!({
-                        "loading": self.catalog.is_loading(), "problem": self.catalog.problem, "satellites": found,
+                        "loading": self.catalog.is_loading(), "problem": self.catalog.problem, "found": count,
+                        "satellites": found,
                     }));
                 }
+                if let Some(number) = given.whole("open")? {
+                    let entry = self.entry_of(number)?;
+                    self.open_entry(&entry);
+                }
                 if let Some(number) = given.whole("add")? {
-                    let found = self.satellites_to_add(&number.to_string());
-                    let found = found.iter().find(|e| e.number == number as u64);
-                    let entry =
-                        found.ok_or("Nothing is known about this number. Look with find first")?;
-                    self.add_satellite(&entry.clone());
+                    let entry = self.entry_of(number)?;
+                    if !self.is_favorite(entry.number) {
+                        self.star_entry(&entry);
+                    }
                 }
                 if let Some(name) = given.text("remove")? {
                     let all = SATELLITES.iter().enumerate();
                     let all = all.filter(|s| self.has_satellite(s.0));
                     let index = find("satellite", &name, all, |s| s.1.name)?.0;
-                    self.remove_satellite(index);
+                    self.star(index);
                 }
                 if let Some(name) = given.text("satellite")? {
                     let all = SATELLITES.iter().enumerate();
                     let found = find("satellite", &name, all, |s| s.1.name)?;
                     self.track(found.0);
+                }
+                if let Some(name) = given.text("listen")? {
+                    self.show(Screen::Satellites);
+                    if name.eq_ignore_ascii_case("none") {
+                        self.leave_signal();
+                    } else {
+                        let all = SATELLITES[self.tracked].channels.iter();
+                        let channel = find("signal", &name, all, |c| c.name)?;
+                        self.listen_to_channel(channel);
+                    }
                 }
                 if let Some(name) = given.text("go")? {
                     let goals = Self::qo100_goals().into_iter().map(|(n, p)| (n, Some(p)));
@@ -2175,6 +2210,13 @@ impl Station {
         })
     }
 
+    /// A satellite of the whole list.
+    fn entry_of(&self, number: usize) -> Result<Arc<catalog::Entry>, String> {
+        let found = self.all_satellites(&number.to_string(), Only::All);
+        let entry = found.into_iter().find(|e| e.number == number as u64);
+        entry.ok_or("Nothing is known about this number. Look with find first".into())
+    }
+
     fn satellite_state(&self, index: usize, satellite: &Satellite, now: f64) -> Value {
         let at = self.sky.at(index, now);
         let view = self.sky.view(index, now);
@@ -2197,7 +2239,7 @@ impl Station {
             .map(|c| {
                 let hz = (c.down * 1e6).round();
                 json!({
-                    "name": c.name, "down_hz": hz, "tune_to_hz": (hz - converter).round(), "up_mhz": c.up, "mode": c.mode,
+                    "name": c.name, "down_hz": hz, "tune_to_hz": (hz - converter).round(), "up_mhz": c.up, "mode": c.mode, "kind": c.purpose().label(),
                     "doppler_hz": view.map(|v| v.doppler(hz).round()),
                 })
             })
@@ -2205,7 +2247,7 @@ impl Station {
         json!({
             "satellite": satellite.name,
             "number": satellite.number,
-            "in_list": self.has_satellite(index),
+            "favorite": self.has_satellite(index),
             "outlook": outlook,
             "latitude": at.map(|p| p.latitude),
             "longitude": at.map(|p| p.longitude),

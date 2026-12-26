@@ -427,9 +427,15 @@ impl Station {
         }
         let changed = self.changing.clone();
         let by_hand = !self.has_receiver_here();
-        let through = self.shows_qo100() && self.qo100_downlink().is_some();
-        if changed.is_none() && through && self.text("Satellite").is_empty() {
-            self.texts.insert("Satellite", "QO-100".into());
+        let through = match self.shows_qo100() {
+            true => self.qo100_downlink().map(|_| "QO-100"),
+            false => self.talks_through(),
+        };
+        if changed.is_none()
+            && let Some(through) = through
+            && self.text("Satellite").is_empty()
+        {
+            self.texts.insert("Satellite", through.into());
         }
         let entry = match &changed {
             Some(id) => self.entry(id).ok_or("This contact was deleted".to_string()),

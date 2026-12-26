@@ -56,7 +56,69 @@ impl Channel {
     }
 }
 
+/// What a signal is good for. Each has a page of its own.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Purpose {
+    Picture,
+    /// One sends on one frequency and is heard on another one.
+    Repeater,
+    Transponder,
+    Weather,
+    Beacon,
+    Voice,
+    Data,
+}
+
+impl Purpose {
+    pub fn label(self) -> &'static str {
+        match self {
+            Purpose::Picture => "Pictures",
+            Purpose::Repeater => "Repeater",
+            Purpose::Transponder => "Transponder",
+            Purpose::Weather => "Weather picture",
+            Purpose::Beacon => "Beacon",
+            Purpose::Voice => "Voice",
+            Purpose::Data => "Data",
+        }
+    }
+
+    /// Whether one can talk through it.
+    pub fn talks(self) -> bool {
+        matches!(self, Purpose::Repeater | Purpose::Transponder)
+    }
+}
+
+impl Channel {
+    pub fn sends(&self) -> bool {
+        self.up.parse::<f64>().is_ok()
+    }
+
+    pub fn purpose(&self) -> Purpose {
+        let name = self.name.to_uppercase();
+        match self.mode {
+            _ if self.width > 0.0 => Purpose::Transponder,
+            _ if self.mode == "SSTV" || name.contains("SSTV") => Purpose::Picture,
+            "LRPT" | "APT" | "HRPT" | "AHRPT" => Purpose::Weather,
+            "CW" => Purpose::Beacon,
+            _ if ["APRS", "TLM", "TELEMETRY", "BEACON"]
+                .iter()
+                .any(|d| name.contains(d)) =>
+            {
+                Purpose::Data
+            }
+            "NFM" | "USB" if self.sends() => Purpose::Repeater,
+            "NFM" | "USB" | "AM" => Purpose::Voice,
+            _ => Purpose::Data,
+        }
+    }
+}
+
 impl Satellite {
+    /// Whether one can send to it.
+    pub fn sends(&self) -> bool {
+        self.channels.iter().any(Channel::sends)
+    }
+
     pub fn weather(&self) -> bool {
         self.list == WEATHER
     }
@@ -142,7 +204,7 @@ impl Index<usize> for Satellites {
 }
 
 /// Frequencies of the transponders: AMSAT, https://www.amsat.org/live-linear-satellites-2/, February 2026.
-static BUILT_IN: [Satellite; 11] = [
+pub static BUILT_IN: [Satellite; 11] = [
     Satellite {
         name: "ISS",
         number: 25544,
@@ -323,6 +385,17 @@ impl Sky {
         let before = self.orbits.len();
         self.orbits.extend(new.map(|s| orbit_data::kept(s.number)));
         if self.orbits.len() > before {
+            self.calculated = 0.0;
+        }
+    }
+
+    /// Takes an orbit from elsewhere, loaded at that time, unless there is a newer one.
+    pub fn give(&mut self, satellite: usize, orbit: Orbit, time: f64) {
+        if self.orbits[satellite]
+            .as_ref()
+            .is_none_or(|o| o.0.epoch < orbit.epoch)
+        {
+            self.orbits[satellite] = Some((orbit, time));
             self.calculated = 0.0;
         }
     }

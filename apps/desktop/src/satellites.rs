@@ -97,6 +97,10 @@ impl Station {
     }
 
     pub fn follow(&mut self, satellite: usize) {
+        if satellite != self.tracked && desk() {
+            // Its page was about a signal of the other one.
+            self.tablet.stop_listening();
+        }
         self.tracked = satellite;
         self.was_up = self.sky.is_up(satellite, now());
         if let Outlook::Pass(next) = self.sky.outlook(satellite, now()) {
@@ -115,7 +119,7 @@ impl Station {
         self.sky
             .passes(now)
             .filter(|p| p.rise < now + self.hours() * 3600.0 && p.highest >= lowest)
-            .filter(|p| self.has_satellite(p.satellite))
+            .filter(|p| p.satellite == self.tracked || self.has_satellite(p.satellite))
             .filter(|p| group == "All" || (group == "Weather") == p.satellite().weather())
             .collect()
     }

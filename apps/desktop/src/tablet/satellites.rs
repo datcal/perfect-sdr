@@ -65,18 +65,19 @@ impl Station {
         }
     }
 
-    pub(super) fn satellite_screen(&mut self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    /// The slider goes along with the time, until somebody moves it.
+    pub(super) fn follow_moment(&mut self) {
         if !self.tablet.ahead {
-            // The slider goes along with the time.
             let part = self.pass_in_view().map_or(0.0, |p| {
                 ((now() - p.rise) / (p.set - p.rise)).clamp(0.0, 1.0) * 100.0
             });
             self.set_value(Slider::PassTime, part as f32);
             self.tablet.ahead = false;
         }
-        if desk() {
-            return self.satellite_desk(cx);
-        }
+    }
+
+    pub(super) fn satellite_screen(&mut self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        self.follow_moment();
         let hours = format!(
             "{}, above {} {DOWN}",
             self.option("Hours ahead"),
@@ -379,7 +380,15 @@ impl Station {
             }))
     }
 
-    pub(super) fn listen_to_channel(&mut self, channel: &orbit::Channel) {
+    pub fn listen_to_channel(&mut self, channel: &orbit::Channel) {
+        let mut all = SATELLITES[self.tracked].channels.iter();
+        self.tablet.signal = all.position(|c| std::ptr::eq(c, channel)).unwrap_or(0);
+        if desk() && qo100::is_it(self.tracked) {
+            // It knows how to come back, and where the transponder is in the band of the radio.
+            self.open_qo100();
+            self.tablet.listening = true;
+            return;
+        }
         let hz = (channel.down * 1e6 - self.converter()).round();
         self.jump_with(hz, channel.receive_mode());
         self.tablet.listening = true;
@@ -881,13 +890,19 @@ impl Station {
     pub(super) fn on_map_sheet(&self, cx: &mut Context<Self>) -> Div {
         let switches =
             ["Footprint", "Sky plot", "Names", "Night"].map(|name| self.switch_row(name, name, cx));
+        let (label, on) = match desk() {
+            true => ("Show it above a signal too", self.tablet.both),
+            false => ("Signal below the map", self.tablet.listening),
+        };
         let signal = line()
             .id("line signal")
             .border_b_0()
-            .child(self.label("Signal below the map", "Signal", cx).flex_1())
+            .child(self.label(label, "Signal", cx).flex_1())
             .child(
-                checkbox("signal", self.tablet.listening)
-                    .on_click(Self::act(cx, |s| s.tablet.listening = !s.tablet.listening)),
+                checkbox("signal", on).on_click(Self::act(cx, move |s| match desk() {
+                    true => s.tablet.both = !on,
+                    false => s.tablet.listening = !on,
+                })),
             );
         column()
             .child(headline("On the map"))
@@ -955,6 +970,15 @@ impl Station {
                 .pb(px(tight(10.0)))
                 .child(parts)
         });
+        let body = self.qo100_body(cx);
+        let mut parts = vec![head.into_any_element()];
+        parts.extend(second.map(IntoElement::into_any_element));
+        parts.push(body.into_any_element());
+        parts
+    }
+
+    /// The transponder, the beacon, the dish and what one needs to talk.
+    pub(super) fn qo100_body(&mut self, cx: &mut Context<Self>) -> Div {
         let upright = self.is_upright();
         let details = row()
             .items_stretch()
@@ -991,7 +1015,7 @@ impl Station {
             )
             .when(self.is_on("Details"), |d| d.child(details));
         let talk = self.talk_card(cx);
-        let body = div()
+        div()
             .flex()
             .flex_1()
             .min_h_0()
@@ -1006,15 +1030,11 @@ impl Station {
                     let left = self.window.1 - 722.0;
                     talk.w_full().max_h(px(left.clamp(300.0, 570.0)))
                 }
-                false => talk.w(px(wide(340.0))),
-            });
-        let mut parts = vec![head.into_any_element()];
-        parts.extend(second.map(IntoElement::into_any_element));
-        parts.push(body.into_any_element());
-        parts
+                false => talk.w(px(sized(wide(340.0), 340.0))),
+            })
     }
 
-    fn fact(
+    pub(super) fn fact(
         &self,
         name: &'static str,
         key: &'static str,
@@ -1189,30 +1209,7 @@ impl Station {
             _ => None,
         };
         let speaking = self.is_speaking();
-        let logging = match self.changing.is_some() {
-            true => vec![
-                chip("logbook", "Finish the change in the logbook first", false)
-                    .h(px(tight(44.0)))
-                    .on_click(Self::act(cx, |s| s.show(Screen::Logbook)))
-                    .into_any_element(),
-            ],
-            false => vec![
-                self.named_field("Callsign", "Call", "", cx)
-                    .into_any_element(),
-                columns(
-                    2,
-                    [
-                        self.named_field("Sent", "Sent", "", cx),
-                        self.named_field("Received", "Received", "", cx),
-                    ],
-                )
-                .into_any_element(),
-                chip("log", "Log contact", false)
-                    .h(px(tight(44.0)))
-                    .on_click(Self::act(cx, Self::log_contact))
-                    .into_any_element(),
-            ],
-        };
+        let logging = self.contact_lines(cx);
         let part = part
             .child(self.large_digits(308.0, cx))
             .child(send)
@@ -1249,6 +1246,34 @@ impl Station {
             .child(above("Log this contact"))
             .children(logging);
         self.scrolls("talk", part, cx)
+    }
+
+    /// The fields to log a contact with what is heard now.
+    pub(super) fn contact_lines(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        match self.changing.is_some() {
+            true => vec![
+                chip("logbook", "Finish the change in the logbook first", false)
+                    .h(px(tight(44.0)))
+                    .on_click(Self::act(cx, |s| s.show(Screen::Logbook)))
+                    .into_any_element(),
+            ],
+            false => vec![
+                self.named_field("Callsign", "Call", "", cx)
+                    .into_any_element(),
+                columns(
+                    2,
+                    [
+                        self.named_field("Sent", "Sent", "", cx),
+                        self.named_field("Received", "Received", "", cx),
+                    ],
+                )
+                .into_any_element(),
+                chip("log", "Log contact", false)
+                    .h(px(tight(44.0)))
+                    .on_click(Self::act(cx, Self::log_contact))
+                    .into_any_element(),
+            ],
+        }
     }
 
     /// The station here against the beacon, which nobody may outdo.
