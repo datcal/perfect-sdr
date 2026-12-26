@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.23.0](https://github.com/perfect-sdr/perfect-sdr/compare/v0.22.1...v0.23.0) (2026-12-26)
+
+
+### Features
+
+* **desktop:** log and transmit beside the waterfall ([5061b95](https://github.com/perfect-sdr/perfect-sdr/commit/5061b954c6f8ae18b892f2739e3c25badcdf2a91))
+
 ## [0.22.1](https://github.com/perfect-sdr/perfect-sdr/compare/v0.22.0...v0.22.1) (2026-12-26)
 
 
