@@ -55,6 +55,7 @@ mod sstv;
 mod start;
 mod station;
 mod stay;
+mod streets;
 mod sync;
 mod tablet;
 mod talk;

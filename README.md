@@ -19,14 +19,14 @@ The signals, callsigns and contacts in these pictures are made up; `--samples` s
 
 ### Desktop
 
-One screen for each job, and up to four radios at once, each with its own spectrum and waterfall. Every part can also have a
-window of its own.
+One screen for each job in the menu at the left, and up to four radios at once, each with its own spectrum and waterfall. Every
+part can also have a window of its own.
 
-![Receive on the desktop: a radio on the 2 m band and one on the 70 cm band](docs/screens/desktop-receive.png)
+![Listen on the desktop: a radio on the 2 m band and one on the 70 cm band](docs/screens/desktop-receive.png)
 
 | Satellites | Logbook | SSTV |
 |---|---|---|
-| ![Map with the ISS, its frequencies and the next passes](docs/screens/desktop-satellites.png) | ![List of contacts with a QSL card and a map](docs/screens/desktop-logbook.png) | ![A picture that is being received beside the waterfall](docs/screens/desktop-sstv.png) |
+| ![Satellites beside the map with the ISS, where to look and what to listen to](docs/screens/desktop-satellites.png) | ![List of contacts with a QSL card and a map](docs/screens/desktop-logbook.png) | ![A picture that is being received beside the waterfall](docs/screens/desktop-sstv.png) |
 
 ### iPad
 
@@ -518,7 +518,7 @@ Saira Condensed, Work Sans, Bowlby One, Old Standard, Bebas Neue and Limelight u
 The world map `apps/desktop/assets/land.txt` with `antarctica.txt` comes from [Natural Earth](https://www.naturalearthdata.com) (public domain)
 through world-atlas, see `land.LICENSE.txt` beside it. The finer map in the settings, `atlas.txt`, comes from Natural Earth
 directly, see `atlas.LICENSE.txt`. The address search there asks [Photon](https://photon.komoot.io) with data of
-[OpenStreetMap](https://www.openstreetmap.org/copyright) (ODbL).
+[OpenStreetMap](https://www.openstreetmap.org/copyright) (ODbL), which also has the pictures of the streets.
 The photo on one of the QSL cards is by NASA/JPL-Caltech, see [cards/README.md](cards/README.md).
 
 `vendor` has changed copies of two parts of GPUI, Apache License 2.0; `CHANGES.md` in each folder says what and why.

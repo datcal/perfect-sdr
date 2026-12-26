@@ -637,7 +637,7 @@ fn takes_the_grid_locator_of_an_address(cx: &mut TestAppContext) {
         s.finder.found = vec![Found {
             name: "Zeil 1".into(),
             about: "Frankfurt, Germany".into(),
-            place: crate::orbit::spot(50.1109, 8.6821),
+            place: crate::atlas::spot(50.1109, 8.6821),
         }];
     });
     assert!(!app.call("state", json!({})).to_string().contains("Zeil"));

@@ -8,6 +8,7 @@ use super::*;
 use crate::address;
 use crate::dialogs::{Item, items};
 use crate::phone::tools::SETTINGS;
+use crate::streets::{self, Streets};
 use perfect_sdr_orbit::Location;
 
 /// Width of the column.
@@ -157,12 +158,12 @@ fn above_frame(name: impl Into<SharedString>) -> Div {
     dim(name).flex_none().pt(px(14.0)).pl(px(4.0))
 }
 
-/// What the card in the settings confirms while the logbook is empty.
 /// The grid locator of a place on the map.
-fn locator((x, y): (f32, f32)) -> String {
+fn locator(place: (f64, f64)) -> String {
+    let (latitude, longitude) = crate::atlas::position(place);
     let place = Location {
-        latitude: 90.0 - f64::from(y),
-        longitude: f64::from(x) - 180.0,
+        latitude,
+        longitude,
         height: 0.0,
     };
     place.grid().to_uppercase()
@@ -449,12 +450,28 @@ impl Station {
         let grid = self.text("Grid locator").trim().to_string();
         let place = Location::from_grid(&grid);
         let usual = match place {
-            Some(p) => (crate::orbit::spot(p.latitude, p.longitude), 9.0),
-            None => ((195.0, 42.0), 40.0),
+            Some(p) => (crate::atlas::spot(p.latitude, p.longitude), 13.0),
+            None => (crate::atlas::spot(48.0, 15.0), 60.0),
         };
-        self.tablet.place_globe().largest = 700.0;
+        let usual = ((usual.0.0 as f32, usual.0.1 as f32), usual.1);
+        let globe = self.tablet.place_globe();
+        globe.largest = streets::scale_of(18);
+        globe.edges = (-75.0, 255.0);
         let moved = self.is_globe_moved();
         let shown = grid.clone();
+        let mut near = false;
+        let pieces = match self.globe_scale() {
+            Some((area, scale)) => {
+                near = Streets::has(scale);
+                let center = self.tablet.place_globe().view(area).0;
+                self.streets.look(center, scale, area, cx)
+            }
+            None => Vec::new(),
+        };
+        let source = match pieces.is_empty() && self.streets.is_away() {
+            true => "The streets need the internet",
+            false => "\u{a9} OpenStreetMap contributors",
+        };
         // Somebody may have typed another place since.
         let pin = self
             .finder
@@ -462,7 +479,9 @@ impl Station {
             .clone()
             .filter(|f| locator(f.place) == grid);
         let pin = pin.map(|f| (f.place, f.name));
-        let paint = move |b: &mut crate::draw::Brush| crate::atlas::paint(b, &shown, pin.as_ref());
+        let paint = move |b: &mut crate::draw::Brush| {
+            crate::atlas::paint(b, &shown, pin.as_ref(), &pieces);
+        };
         let map = self
             .globe_view(usual, Vec::new(), |_, _| {}, paint, cx)
             .cursor(gpui::CursorStyle::Crosshair)
@@ -472,12 +491,12 @@ impl Station {
                     cx.notify();
                 }
             }));
-        let zoom = |id: &'static str, label: &'static str, factor: f32, cx: &mut Context<Self>| {
+        let zoom = |id: &'static str, label: &'static str, larger: bool, cx: &mut Context<Self>| {
             chip(id, label, false)
                 .w(px(38.0))
                 .px(px(0.0))
                 .bg(rgb(hue().panel))
-                .on_click(Self::act(cx, move |s| s.zoom_globe(factor)))
+                .on_click(Self::act(cx, move |s| s.zoom_globe(larger)))
         };
         let buttons = row()
             .absolute()
@@ -492,8 +511,8 @@ impl Station {
                         .on_click(Self::act(cx, Self::center_globe)),
                 )
             })
-            .child(zoom("map smaller", "\u{2212}", 0.5, cx))
-            .child(zoom("map larger", "+", 2.0, cx));
+            .child(zoom("map smaller", "\u{2212}", false, cx))
+            .child(zoom("map larger", "+", true, cx));
         let words = match grid.is_empty() {
             true => "No grid locator yet".to_string(),
             false => match place {
@@ -514,7 +533,7 @@ impl Station {
                     .gap(px(28.0))
                     .child(two_lines(
                         "Find it on the map",
-                        "Type your address or click on the map, and the grid locator is filled in.",
+                        "Type your address, or make the map larger until you see your street and click on it.",
                     ))
                     .child(
                         div()
@@ -529,6 +548,25 @@ impl Station {
                     .relative()
                     .h(px(MAP_HIGH))
                     .child(map)
+                    .when(near, |d| {
+                        d.child(
+                            div()
+                                .id("streets source")
+                                .absolute()
+                                .occlude()
+                                .left(px(12.0))
+                                .bottom(px(12.0))
+                                .px(px(8.0))
+                                .py(px(3.0))
+                                .rounded(px(6.0))
+                                .bg(rgb(hue().panel))
+                                .text_size(px(small()))
+                                .text_color(rgb(hue().text_soft))
+                                .cursor_pointer()
+                                .child(source)
+                                .on_click(|_, _, cx| cx.open_url(streets::RIGHTS)),
+                        )
+                    })
                     .child(buttons),
             )
             .child(corners(12.0, hue().background, None))
@@ -564,8 +602,8 @@ impl Station {
         let found: Vec<_> = found.collect();
         let note = match &self.finder.problem {
             Some(problem) => format!("{problem}."),
-            None => "Search by Photon, \u{a9} OpenStreetMap contributors. Only what you type here is sent, \
-                     when you press Find."
+            None => "Search by Photon, \u{a9} OpenStreetMap contributors. What you type is sent when you \
+                     press Find."
                 .into(),
         };
         column()
@@ -582,7 +620,7 @@ impl Station {
             )
     }
 
-    pub fn set_place(&mut self, place: (f32, f32)) {
+    pub fn set_place(&mut self, place: (f64, f64)) {
         self.editing = None;
         self.texts.insert("Grid locator", locator(place));
         self.unsaved = true;

@@ -51,6 +51,7 @@ use crate::scroll::{Scrolled, Typing};
 use crate::search::Search;
 use crate::sound::{self, Output};
 use crate::stay::Stay;
+use crate::streets::Streets;
 use crate::sync::{self, Sync};
 use crate::tablet::{Tablet, fits_ipad, quick_log};
 use crate::themes::{self, Signal, theme};
@@ -806,6 +807,7 @@ pub struct Station {
     /// Satellites that can be added.
     pub catalog: Catalog,
     pub finder: Finder,
+    pub streets: Streets,
     pub propagation: Propagation,
     pub transponder: Transponder,
     pub scan: Scan,
@@ -1110,6 +1112,7 @@ impl Station {
             sky: Sky::new(),
             catalog: Catalog::default(),
             finder: Finder::default(),
+            streets: Streets::default(),
             propagation: Propagation::new(),
             transponder: Transponder::default(),
             scan: Scan::new(),
