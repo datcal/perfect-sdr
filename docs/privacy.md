@@ -16,7 +16,7 @@ on your device. You can delete them at any time. On an iPhone or iPad they are r
 ## What the app loads from the internet
 
 These services see the network address of your device, as with every connection, and the name and version of the app. The app
-tells them neither your callsign nor your place, except for the address you type into the address search.
+tells them neither your callsign nor your place, except for what you look for on the map in the settings, as described below.
 
 | Service | What for | When |
 |---|---|---|
@@ -28,7 +28,10 @@ Links in the app open in your browser. There the rules of the page you visit app
 
 The address search in Settings, Callsign and place, sends the address you type to
 [Photon](https://photon.komoot.io), a service of komoot in Germany, when you press Find. The app neither keeps it nor writes it
-into the error log. You can click on the map or type the grid locator instead, which stays on your device.
+into the error log. The map there is on your device
+until you make it so large that it shows streets. Those pictures come from [OpenStreetMap](https://www.openstreetmap.org), run by the
+[OpenStreetMap Foundation](https://osmfoundation.org/wiki/Privacy_Policy), which sees what part of the map you look at. The
+pictures stay on your device for about a week. If you type the grid locator, neither of them is asked.
 
 ## What you can switch on
 
