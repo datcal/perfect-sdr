@@ -27,6 +27,7 @@ thread_local! {
     static PHONE: Cell<bool> = const { Cell::new(false) };
     static TABLET: Cell<bool> = const { Cell::new(false) };
     static DESK: Cell<bool> = const { Cell::new(false) };
+    static ROOMY: Cell<bool> = const { Cell::new(false) };
 }
 
 /// Whether what is drawn has to fit on a phone. The window decides it before it draws, see `phone.rs`.
@@ -56,6 +57,24 @@ pub fn set_desk(on: bool) {
     DESK.set(on);
 }
 
+/// While it is there, a computer gets the larger letters and gaps of an iPad: for pages that are read, not watched.
+pub struct Roomy(());
+
+pub fn roomy() -> Roomy {
+    ROOMY.set(true);
+    Roomy(())
+}
+
+impl Drop for Roomy {
+    fn drop(&mut self) {
+        ROOMY.set(false);
+    }
+}
+
+fn dense() -> bool {
+    desk() && !ROOMY.get()
+}
+
 /// Whether fingers do what the mouse does elsewhere.
 pub fn touch() -> bool {
     phone() || tablet() && !desk()
@@ -63,7 +82,7 @@ pub fn touch() -> bool {
 
 /// Heights, gaps and corners are given as they are on an iPad. This is what is left of them on a computer.
 pub fn tight(size: f32) -> f32 {
-    if desk() { (size * 0.75).round() } else { size }
+    if dense() { (size * 0.75).round() } else { size }
 }
 
 /// The first on an iPad, the second on a computer.
@@ -73,13 +92,13 @@ pub fn sized(on_tablet: f32, on_desk: f32) -> f32 {
 
 /// The same for widths and lines of text.
 pub fn wide(size: f32) -> f32 {
-    if desk() { (size * 0.88).ceil() } else { size }
+    if dense() { (size * 0.88).ceil() } else { size }
 }
 
 /// The same for letters. Small ones hardly shrink.
 pub fn letters(size: f32) -> f32 {
     match size {
-        _ if !desk() => size,
+        _ if !dense() => size,
         s if s < 15.0 => (s - 1.0).max(11.5),
         s => (s * 0.84).round(),
     }
@@ -87,7 +106,11 @@ pub fn letters(size: f32) -> f32 {
 
 /// Height of something to press. A finger needs more than a mouse.
 pub fn tap(height: f32) -> f32 {
-    if touch() { 44.0 } else { height }
+    match () {
+        () if touch() => 44.0,
+        () if ROOMY.get() => (height * 1.4).round(),
+        () => height,
+    }
 }
 
 /// The first on a phone, the second everywhere else.
@@ -97,12 +120,22 @@ pub fn either<T>(on_phone: T, elsewhere: T) -> T {
 
 /// Size of most texts.
 pub fn normal() -> f32 {
-    theme().size + if touch() { 2.0 } else { 0.0 }
+    let more = match () {
+        () if ROOMY.get() => 3.0,
+        () if touch() => 2.0,
+        () => 0.0,
+    };
+    theme().size + more
 }
 
 /// Size of labels and scales.
 pub fn small() -> f32 {
-    normal() - if touch() { 2.0 } else { 1.0 }
+    normal()
+        - if dense() || !tablet() && !phone() {
+            1.0
+        } else {
+            2.0
+        }
 }
 
 /// From the first color at the top to the second.

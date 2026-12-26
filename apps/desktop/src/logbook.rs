@@ -202,14 +202,18 @@ impl Station {
     }
 
     pub fn card_picture(&self, c: &Contact) -> Div {
-        let design = self.choice("Card design");
+        let width = self.extent(Part::Card) - 24.0;
+        self.card_in(self.choice("Card design"), width, c)
+    }
+
+    /// The card in this design, so many pixels wide.
+    pub fn card_in(&self, design: usize, width: f32, c: &Contact) -> Div {
         let card::Colors {
             back,
             ink,
             sub,
             foot,
         } = card::colors(design);
-        let width = self.extent(Part::Card) - 24.0;
         let scale = width / card::SIZE.0;
         let at = |x: f32, y: f32| {
             div()

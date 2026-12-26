@@ -3,6 +3,7 @@
 //! Perfect SDR, the desktop app.
 
 mod anonymous;
+mod atlas;
 mod borders;
 mod card;
 mod catalog;

@@ -1,0 +1,8 @@
+atlas.txt is made from Natural Earth (https://www.naturalearthdata.com, public domain), downloaded on 2026-12-26:
+
+- land and holes in it: ne_50m_land
+- borders: ne_50m_admin_0_boundary_lines_land
+- towns: ne_10m_populated_places_simple, with the field min_zoom, sorted by it and by the number of people
+
+Places are rounded to 0.01 degree and count from 180 degrees west and the north pole. In lines with several points, each
+point counts from the one before.

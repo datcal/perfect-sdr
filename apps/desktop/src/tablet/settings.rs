@@ -15,6 +15,9 @@ const FEW: usize = 5;
 
 impl Station {
     pub(super) fn settings_screen(&mut self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        if desk() {
+            return self.desk_settings(cx);
+        }
         let narrow = self.is_upright() || self.window.0 < wide(1250.0);
         let mut lines: Vec<AnyElement> = Vec::new();
         for (group, pages) in SETTINGS {
@@ -209,12 +212,12 @@ impl Station {
     // Radios
 
     /// Without recordings that are played, and radios that do not answer.
-    fn connected_radios(&self) -> usize {
+    pub(super) fn connected_radios(&self) -> usize {
         let works = |r: &&Radio| r.device != PLAYED && r.problem().is_none();
         self.radios.iter().filter(works).count()
     }
 
-    fn radio_settings(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    pub(super) fn radio_settings(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let mut rows: Vec<AnyElement> = Vec::new();
         for radio in &self.radios {
             if radio.device == PLAYED {
@@ -270,6 +273,9 @@ impl Station {
                 )
                 .into_any_element(),
         );
+        if desk() {
+            return rows;
+        }
         rows.push(
             above("When the app starts")
                 .pt(px(tight(9.0)))
@@ -405,7 +411,7 @@ impl Station {
 
     // Appearance
 
-    fn look_settings(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    pub(super) fn look_settings(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let chosen = self.option("Theme");
         let cards = themes::names().into_iter().map(|name| {
             let look = themes::sample(name);

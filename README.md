@@ -510,7 +510,8 @@ privately, see [SECURITY.md](SECURITY.md).
 The fonts are in `apps/desktop/assets/fonts`, each with its license beside it: Roboto under the Apache License 2.0; Saira,
 Saira Condensed, Work Sans and Bowlby One under the SIL Open Font License 1.1.
 The world map `apps/desktop/assets/land.txt` comes from [Natural Earth](https://www.naturalearthdata.com) (public domain)
-through world-atlas, see `land.LICENSE.txt` beside it.
+through world-atlas, see `land.LICENSE.txt` beside it. The finer map in the settings, `atlas.txt`, comes from Natural Earth
+directly, see `atlas.LICENSE.txt`.
 
 `vendor` has changed copies of two parts of GPUI, Apache License 2.0; `CHANGES.md` in each folder says what and why.
 

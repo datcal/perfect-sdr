@@ -9,6 +9,7 @@
 
 mod desk;
 mod desk_screens;
+mod desk_settings;
 mod listen;
 mod logbook;
 mod recordings;
@@ -59,6 +60,8 @@ pub struct Tablet {
     /// The satellite that was followed before QO-100.
     before: Option<usize>,
     globes: [Globe; 3],
+    /// The map in the settings that finds the grid locator.
+    place: Globe,
     /// The signal is shown below the map of the satellites.
     listening: bool,
     /// Which signal of the followed satellite that page is about, on a computer.
@@ -143,6 +146,10 @@ impl Tablet {
             Screen::Propagation => 1,
             _ => 2,
         }]
+    }
+
+    pub fn place_globe(&mut self) -> &mut Globe {
+        &mut self.place
     }
 
     pub fn stop_listening(&mut self) {

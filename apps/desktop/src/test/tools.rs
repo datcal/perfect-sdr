@@ -513,3 +513,35 @@ fn knows_which_window_is_open(cx: &mut TestAppContext) {
         assert_eq!(app.state()["window"], Value::Null, "{device:?}");
     }
 }
+
+/// A click on the map in the settings fills in the grid locator, and the wheel only makes the map larger.
+#[gpui::test]
+fn finds_the_grid_locator_on_the_map(cx: &mut TestAppContext) {
+    use crate::station::Place;
+
+    let mut app = Running::start(cx, Device::Computer);
+    app.call("set", json!({"values": {"Grid locator": "JO40"}}));
+    app.call("show", json!({"window": "settings", "page": "Station"}));
+    let map = app.look(|s| s.places.borrow()[&Place::Globe]);
+    let middle = (f32::from(map.center().x), f32::from(map.center().y));
+    let click = |dx: f32| json!({"action": "click", "x": middle.0 + dx, "y": middle.1});
+    let grid = |app: &mut Running| app.look(|s| s.text("Grid locator").to_string());
+    // The middle of the old square, which is a corner of small ones, and so many pixels to the east.
+    app.call("input", click(2.0));
+    let first = grid(&mut app);
+    assert!(first.starts_with("JO40M"), "{first}");
+    app.call("input", click(200.0));
+    let far = grid(&mut app);
+    assert!(!far.starts_with("JO40") && far.len() == 6, "{far}");
+
+    // The larger the map, the shorter the way of the same pixels.
+    app.call("set", json!({"values": {"Grid locator": "JO40"}}));
+    app.look(|s| s.center_globe());
+    let wheel = json!({"action": "scroll", "x": middle.0, "y": middle.1, "steps": 40});
+    app.call("input", wheel);
+    let after = app.look(|s| s.places.borrow()[&Place::Globe]);
+    assert_eq!(after, map, "the page moved");
+    app.call("input", click(200.0));
+    let near = grid(&mut app);
+    assert!(near.starts_with("JO40"), "{near}");
+}

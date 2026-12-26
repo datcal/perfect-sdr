@@ -17,6 +17,8 @@ pub struct Brush<'a> {
     pub scale: f32,
     /// Size of the area in pixels.
     pub size: (f32, f32),
+    /// The upper left corner of the area.
+    corner: Point<Pixels>,
     /// The whole earth is drawn several times beside each other.
     around: bool,
     window: &'a mut Window,
@@ -33,6 +35,7 @@ pub fn drawing(width: f32, paint: impl FnOnce(&mut Brush) + 'static) -> impl Int
                 origin: bounds.origin,
                 scale: area.0 / width,
                 size: area,
+                corner: bounds.origin,
                 around: false,
                 window,
                 cx,
@@ -63,6 +66,7 @@ pub fn section(
             origin,
             scale,
             size,
+            corner,
             around,
             ref mut window,
             ref mut cx,
@@ -72,6 +76,7 @@ pub fn section(
                 origin,
                 scale,
                 size,
+                corner,
                 around,
                 window,
                 cx,
@@ -121,6 +126,14 @@ impl Brush<'_> {
             self.origin.x + px(x * self.scale),
             self.origin.y + px(y * self.scale),
         )
+    }
+
+    /// What can be seen, in units: left, top, right and bottom.
+    pub fn seen(&self) -> [f32; 4] {
+        let left = f32::from(self.corner.x - self.origin.x) / self.scale;
+        let top = f32::from(self.corner.y - self.origin.y) / self.scale;
+        let (w, h) = self.size;
+        [left, top, left + w / self.scale, top + h / self.scale]
     }
 
     pub fn rect(&mut self, x: f32, y: f32, w: f32, h: f32, color: impl Into<Hsla>) {

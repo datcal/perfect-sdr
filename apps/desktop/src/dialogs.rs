@@ -452,7 +452,7 @@ fn wide(width: f32) -> gpui::DefiniteLength {
 
 impl Station {
     /// Where the grid locator is, so that a wrong letter is noticed.
-    fn position_words(&self) -> String {
+    pub fn position_words(&self) -> String {
         match self.location() {
             Some(place) => {
                 let part = |value: f64, names: [&str; 2]| {
