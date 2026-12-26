@@ -335,6 +335,18 @@ const TEXTS: &[(&str, &str)] = &[
         "Type the callsign and press Enter. Date, time, frequency and mode are filled in for you. Through a satellite, the frequency is the one you heard.",
     ),
     (
+        "Quick entry",
+        "Type a callsign and press Enter, the contact is saved with the time you began to type. After the callsign you can write the report you sent, the one you received, the name and the grid. Anything after the name is the comment. Put commas between several callsigns. Tab completes a callsign you know, the up arrow brings the last contact back to correct it.",
+    ),
+    (
+        "Quick MHz",
+        "The frequency of the radio you talk with. It stays until you change it. While it is empty, the frequency of the selected receiver is used.",
+    ),
+    (
+        "Quick mode",
+        "The mode of the radio you talk with. While it is empty, the usual one for the frequency is used.",
+    ),
+    (
         "Contact list",
         "Your contacts, newest first, as they are saved on this computer. The last column shows the state of the QSL card.",
     ),
