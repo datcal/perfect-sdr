@@ -143,8 +143,8 @@ fn square(grid: &str) -> Option<(Point, Point)> {
     Some(((x - size.0 / 2.0, y - size.1 / 2.0), size))
 }
 
-/// Draws the map with the square of this grid locator.
-pub fn paint(b: &mut Brush, grid: &str) {
+/// Draws the map with the square of this grid locator and perhaps a place with its name.
+pub fn paint(b: &mut Brush, grid: &str, pin: Option<&(Point, String)>) {
     let seen = b.seen();
     let pixel = 1.0 / b.scale;
     // The map is drawn three times beside each other, mostly out of sight.
@@ -214,6 +214,15 @@ pub fn paint(b: &mut Brush, grid: &str) {
 
     // A name is left out if it would lie on a more important one.
     let mut taken: Vec<[f32; 4]> = Vec::new();
+    if let Some((place, name)) = pin {
+        let strong = hue().text_strong;
+        b.circle(*place, 5.0 * pixel, None, rgb(strong));
+        let at = (place.0 + 11.0 * pixel, place.1 + 5.0 * pixel);
+        b.text(name, at, 15.0, TextAlign::Left, strong, Some(theme().land));
+        let wide = (name.chars().count() as f32 * 8.5 + 24.0) * pixel;
+        let (left, top) = (place.0 - 8.0 * pixel, place.1 - 11.0 * pixel);
+        taken.push([left, top, place.0 + wide, place.1 + 11.0 * pixel]);
+    }
     for town in &atlas.towns {
         let (x, y) = town.place;
         if town.from > b.scale || !overlap([x, y, x + pixel, y + pixel], seen) {

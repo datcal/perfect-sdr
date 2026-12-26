@@ -517,7 +517,9 @@ The fonts are in `apps/desktop/assets/fonts`, each with its license beside it: R
 Saira Condensed, Work Sans, Bowlby One, Old Standard, Bebas Neue and Limelight under the SIL Open Font License 1.1.
 The world map `apps/desktop/assets/land.txt` with `antarctica.txt` comes from [Natural Earth](https://www.naturalearthdata.com) (public domain)
 through world-atlas, see `land.LICENSE.txt` beside it. The finer map in the settings, `atlas.txt`, comes from Natural Earth
-directly, see `atlas.LICENSE.txt`. The photo on one of the QSL cards is by NASA/JPL-Caltech, see [cards/README.md](cards/README.md).
+directly, see `atlas.LICENSE.txt`. The address search there asks [Photon](https://photon.komoot.io) with data of
+[OpenStreetMap](https://www.openstreetmap.org/copyright) (ODbL).
+The photo on one of the QSL cards is by NASA/JPL-Caltech, see [cards/README.md](cards/README.md).
 
 `vendor` has changed copies of two parts of GPUI, Apache License 2.0; `CHANGES.md` in each folder says what and why.
 

@@ -61,7 +61,7 @@ impl Station {
             return vec![self.whole_map(cx)];
         }
         // Other parts of the app begin a contact by going into its first field, or change one.
-        if self.changing.is_some() || self.editing.is_some_and(|f| f != "Search") {
+        if self.changing.is_some() || self.editing.is_some_and(|f| FORM.contains(&f)) {
             self.tablet.writing = true;
         }
         let writing = self.tablet.writing;
@@ -70,6 +70,7 @@ impl Station {
             true => self.log_desk_head(cx),
             false => self.log_head(cx),
         };
+        let quick = (!writing).then(|| self.quick_card(cx));
         let table = self.log_table(cx);
         let beside = match writing {
             true => self.write_card(cx).into_any_element(),
@@ -90,7 +91,10 @@ impl Station {
             })
             .child(table)
             .child(beside);
-        vec![head.into_any_element(), body.into_any_element()]
+        let mut page = vec![head.into_any_element()];
+        page.extend(quick.map(IntoElement::into_any_element));
+        page.push(body.into_any_element());
+        page
     }
 
     pub(super) fn log_search(&self, narrow: bool, cx: &mut Context<Self>) -> Stateful<Div> {
@@ -163,10 +167,6 @@ impl Station {
             filter("Mode", "Contact mode"),
             filter("Card", "Card state"),
         ];
-        let new = match close {
-            true => round("new", "plus", true),
-            false => pictured("new", "plus", "New contact", true),
-        };
         self.head(Some("Logbook"), cx)
             .child(search)
             .child(div().flex_1())
@@ -185,7 +185,6 @@ impl Station {
                 ),
                 cx,
             ))
-            .child(new.on_click(Self::act(cx, Self::start_contact)))
     }
 
     fn log_cells(&self, cell: impl Fn(&Column) -> Div) -> Div {

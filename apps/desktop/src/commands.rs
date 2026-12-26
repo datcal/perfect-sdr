@@ -2158,6 +2158,8 @@ impl Station {
             .collect();
         let mut texts = self.texts.clone();
         texts.retain(|name, _| !cards::TYPED.contains(name));
+        // Where somebody lives is nothing for a report.
+        texts.remove(crate::address::FIND);
         for name in sync::SECRETS {
             if let Some(text) = texts.get_mut(name).filter(|t| !t.is_empty()) {
                 *text = "(set)".into();

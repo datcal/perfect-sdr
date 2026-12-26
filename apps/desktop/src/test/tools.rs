@@ -11,6 +11,8 @@ use crate::config::Place;
 use crate::mcp;
 use crate::orbit::SATELLITES;
 use crate::records::Ask;
+use crate::station::Screen;
+use crate::tablet::quick_log;
 
 /// Each tool answers without arguments or says what it needs, and refuses an argument that it does not know.
 #[gpui::test]
@@ -485,6 +487,46 @@ fn satellites_rise_and_the_way_back_from_qo_100_works(cx: &mut TestAppContext) {
     assert_eq!(receiver(&mut app).0, 145.2e6);
 }
 
+/// The radio of the Satellites screen is chosen by its name, and the open page of a signal goes along.
+#[gpui::test]
+fn a_screen_works_with_the_radio_that_is_clicked(cx: &mut TestAppContext) {
+    let mut app = Running::start(cx, Device::Computer);
+    app.look(|s| {
+        s.show(Screen::Satellites);
+        let first = s.receiver().unwrap().device;
+        let other = s.radios.iter().find(|r| r.device != first).unwrap().device;
+        let heard = s.selected_on(Screen::Receive);
+        let iss = SATELLITES.iter().position(|s| s.name == "ISS").unwrap();
+        s.track(iss);
+
+        s.use_radio(other);
+        assert_eq!(s.receiver().unwrap().device, other);
+        assert_eq!(s.selected_on(Screen::Receive), heard);
+        s.show(Screen::Receive);
+        s.show(Screen::Satellites);
+        assert_eq!(s.receiver().unwrap().device, other);
+
+        let before = s.receiver().unwrap().frequency;
+        s.listen_to_channel(&SATELLITES[iss].channels[0]);
+        let signal = s.receiver().unwrap().frequency;
+        assert_ne!(signal, before);
+        s.use_radio(first);
+        assert!(s.signal_shown().is_some());
+        let rx = s.receiver().unwrap();
+        assert_eq!((rx.device, rx.frequency), (first, signal));
+        let left = s.receivers.iter().find(|r| r.device == other).unwrap();
+        assert_eq!(left.frequency, before);
+
+        // One without a receiver gets one.
+        while let Some(i) = s.receivers.iter().position(|r| r.device == other) {
+            s.close_receiver(i);
+        }
+        s.use_radio(other);
+        let rx = s.receiver().unwrap();
+        assert_eq!((rx.device, rx.frequency), (other, signal));
+    });
+}
+
 #[gpui::test]
 fn propagation_is_explained(cx: &mut TestAppContext) {
     let mut app = Running::start(cx, Device::Computer);
@@ -581,4 +623,137 @@ fn finds_the_grid_locator_on_the_map(cx: &mut TestAppContext) {
     app.call("input", click(200.0));
     let near = grid(&mut app);
     assert!(near.starts_with("JO40"), "{near}");
+}
+
+/// An address that was found fills in the grid locator, and what was typed goes nowhere else.
+#[gpui::test]
+fn takes_the_grid_locator_of_an_address(cx: &mut TestAppContext) {
+    use crate::address::{FIND, Found};
+
+    let mut app = Running::start(cx, Device::Computer);
+    app.call("show", json!({"window": "settings", "page": "Station"}));
+    app.look(|s| {
+        s.texts.insert(FIND, "Zeil 1, Frankfurt".into());
+        s.finder.found = vec![Found {
+            name: "Zeil 1".into(),
+            about: "Frankfurt, Germany".into(),
+            place: crate::orbit::spot(50.1109, 8.6821),
+        }];
+    });
+    assert!(!app.call("state", json!({})).to_string().contains("Zeil"));
+    app.look(|s| s.choose_address(0));
+    app.look(|s| {
+        assert_eq!(s.text("Grid locator"), "JO40IC");
+        assert_eq!(s.text(FIND), "");
+        assert!(s.finder.found.is_empty() && s.finder.chosen.is_some());
+    });
+}
+
+/// Typing while talking: the line needs no mouse, and the frequency of the other radio stays.
+#[gpui::test]
+fn contacts_are_typed_one_after_another(cx: &mut TestAppContext) {
+    for device in [Device::Computer, Device::Ipad] {
+        let mut app = Running::start(cx, device);
+        app.call("show", json!({"screen": "Logbook"}));
+        if device == Device::Ipad {
+            app.look(|s| s.edit(quick_log::LINE));
+        }
+        let line = |app: &mut Running, text: &str| {
+            app.call("input", json!({"action": "type", "text": text}));
+            app.call("input", json!({"action": "key", "text": "enter"}));
+        };
+        let newest = |app: &mut Running| {
+            app.call("contacts", json!({"fields": true}))["contacts"][0]["fields"].clone()
+        };
+        line(&mut app, "145,500 fm");
+        assert_eq!(app.call("contacts", json!({}))["found"], 0);
+        line(&mut app, "q1abc 57 59 Maria JO40 loud and clear");
+        let first = newest(&mut app);
+        for (field, text) in [
+            ("CALL", "Q1ABC"),
+            ("FREQ", "145.5"),
+            ("BAND", "2m"),
+            ("MODE", "FM"),
+            ("RST_SENT", "57"),
+            ("RST_RCVD", "59"),
+            ("NAME", "Maria"),
+            ("GRIDSQUARE", "JO40"),
+            ("COMMENT", "loud and clear"),
+        ] {
+            assert_eq!(first[field], text, "{field}: {first}");
+        }
+        // The next one at once, also several. It is the selected one, although its place is not known.
+        line(&mut app, "q8new");
+        app.wait(0.2);
+        assert_eq!(app.look(|s| s.contacts[s.contact].call.clone()), "Q8NEW");
+        line(&mut app, "q2xyz, q3def");
+        assert_eq!(app.call("contacts", json!({}))["found"], 4);
+        // A slip is corrected, the contact stays the same one.
+        app.call("input", json!({"action": "key", "text": "up"}));
+        assert_eq!(
+            app.look(|s| s.text(quick_log::LINE).to_string()),
+            "Q2XYZ, Q3DEF"
+        );
+        app.call("input", json!({"action": "key", "text": "backspace"}));
+        line(&mut app, "g 55");
+        let found = app.call("contacts", json!({"search": "Q3DEG"}));
+        assert_eq!(
+            (&found["found"], &found["in_logbook"]),
+            (&json!(1), &json!(4))
+        );
+        assert_eq!(found["contacts"][0]["sent"], "55");
+        // The other radio, where another mode is usual, and the name from before.
+        line(&mut app, "7.11 q1abc portable");
+        let last = app.call("contacts", json!({"search": "portable", "fields": true}));
+        let last = &last["contacts"][0]["fields"];
+        assert_eq!(
+            (&last["BAND"], &last["SUBMODE"]),
+            (&json!("40m"), &json!("LSB"))
+        );
+        assert_eq!(
+            (&last["NAME"], &last["COMMENT"]),
+            (&json!("Maria"), &json!("portable"))
+        );
+        // The start of a callsign is enough.
+        app.call("input", json!({"action": "type", "text": "2x"}));
+        app.call("input", json!({"action": "key", "text": "tab"}));
+        assert_eq!(app.look(|s| s.text(quick_log::LINE).to_string()), "Q2XYZ ");
+        app.call("input", json!({"action": "key", "text": "escape"}));
+        // What is no callsign stays in the line.
+        line(&mut app, "hello");
+        assert_eq!(app.look(|s| s.text(quick_log::LINE).to_string()), "HELLO");
+        assert_eq!(app.call("contacts", json!({}))["found"], 5);
+        assert_eq!(app.look(|s| s.text(quick_log::MHZ).to_string()), "7.110");
+        app.call("input", json!({"action": "key", "text": "escape"}));
+        // Frequencies used before, without broadcasts and without the one that the receiver has its own button for.
+        let here = app.look(|s| s.receiver().map(|rx| s.on_air(rx)).unwrap());
+        for hz in [here, 99.7e6] {
+            app.call(
+                "log_contact",
+                json!({"call": "Q9XYZ", "frequency_hz": hz, "mode": "FM"}),
+            );
+        }
+        let mut recent = app.look(|s| s.recent_places());
+        recent.sort_by(|a, b| a.0.total_cmp(&b.0));
+        assert_eq!(
+            recent,
+            [(7.11e6, "LSB".to_string()), (145.5e6, "FM".to_string())]
+        );
+        // What was typed goes along into the form with all fields.
+        app.look(|s| s.edit(quick_log::LINE));
+        app.call("input", json!({"action": "type", "text": "q7all 55 Jo"}));
+        app.look(|s| s.quick_to_form());
+        app.call("input", json!({"action": "key", "text": "enter"}));
+        let last = app.call("contacts", json!({"search": "Q7ALL", "fields": true}));
+        let last = &last["contacts"][0]["fields"];
+        assert_eq!(
+            (&last["NAME"], &last["RST_SENT"]),
+            (&json!("Jo"), &json!("55"))
+        );
+        assert_eq!(
+            (&last["FREQ"], &last["SUBMODE"]),
+            (&json!("7.11"), &json!("LSB"))
+        );
+        app.wait(0.2);
+    }
 }

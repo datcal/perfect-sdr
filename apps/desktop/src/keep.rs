@@ -17,6 +17,7 @@ use crate::qo100;
 use crate::schedule;
 use crate::station::*;
 use crate::sync;
+use crate::tablet::quick_log;
 use crate::themes;
 
 /// Switches that start the same way every time, so that nothing is recorded or opened to others by itself.
@@ -37,8 +38,10 @@ const ELSEWHERE: [&str; 5] = [
     "Theme",
 ];
 
-/// Filters of the logbook, which would hide contacts after a start.
-const PASSING: [&str; 6] = [
+/// Filters of the logbook, which would hide contacts after a start, and what was looked for.
+const PASSING: [&str; 8] = [
+    crate::address::FIND,
+    quick_log::LINE,
     catalog::FIND,
     "Search",
     "Band",
