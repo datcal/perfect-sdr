@@ -452,6 +452,8 @@ impl Station {
 
     /// The menu with all screens.
     fn rail(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+        // All ten fit on a low screen too.
+        let height = ((self.window.1 - 30.0) / 10.0).clamp(52.0, 68.0);
         let entry = |label: &'static str, picture: &'static str, on: bool| {
             let color = match on {
                 true => hue().text_strong,
@@ -461,7 +463,7 @@ impl Station {
                 .id(label)
                 .relative()
                 .flex_none()
-                .h(px(68.0))
+                .h(px(height))
                 .items_center()
                 .justify_center()
                 .gap(px(4.0))

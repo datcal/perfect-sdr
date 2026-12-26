@@ -50,7 +50,11 @@ impl Station {
         set_phone(phone);
         set_tablet(tablet);
         // The mark at the bottom of an iPad would cover the messages in the status bar, that of a phone the screens.
-        let mark = insets.bottom.min(px(either(22.0, 12.0)));
+        // The buttons of Android need all their room.
+        let mark = match cfg!(target_os = "android") {
+            true => insets.bottom,
+            false => insets.bottom.min(px(either(22.0, 12.0))),
+        };
         let keyboard = window.insets().ime.bottom;
         self.typing.covered = keyboard > mark;
         // Behind what covers the screen nothing has to move.
