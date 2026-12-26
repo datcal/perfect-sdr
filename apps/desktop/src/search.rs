@@ -25,6 +25,7 @@ use crate::choice::At;
 use crate::commands::{SLIDERS, switches};
 use crate::dialogs::{Item, PAGES, items};
 use crate::help;
+use crate::own;
 use crate::panels::CHOICES;
 use crate::ribbon;
 use crate::screen::mhz;
@@ -403,7 +404,7 @@ impl Station {
         }
 
         // Things to do that are only beside a list, in a menu or on a key.
-        let more: [Extra; 11] = [
+        let more: [Extra; 12] = [
             (
                 "Sample signals",
                 "Recordings",
@@ -434,6 +435,10 @@ impl Station {
             ("Mute or unmute", "Receiver", "Mute", Self::toggle_mute),
             ("Start or stop", "Radio", "Start or stop", |s| {
                 s.toggle_radio()
+            }),
+            ("Edit QSL card", "QSL cards", "Card editor", |s| {
+                s.show(Screen::Cards);
+                s.open_card_editor()
             }),
             ("Open theme folder", "Look", "Theme", |s| {
                 s.open_themes = true
@@ -550,6 +555,19 @@ impl Station {
                             Function::new(format!("{name}: {device}"), &group, name, Kind::Do, run)
                         }))
                     }
+                    Item::Callsigns => {
+                        all.extend(self.own_callsigns().into_iter().map(|own| {
+                            let name = format!("Use the callsign {}", own.call());
+                            let run = move |s: &mut Self| s.use_callsign(&own.id);
+                            Function::new(name, &group, own::LIST, Kind::Do, run)
+                        }));
+                        let run = move |s: &mut Self| {
+                            s.open_settings(page);
+                            s.edit(own::NEW);
+                        };
+                        let name = "Add a callsign";
+                        all.push(Function::new(name, &group, own::LIST, Kind::Do, run));
+                    }
                     // The sliders are found among all the others.
                     Item::Heading
                     | Item::Info(_)
@@ -574,7 +592,6 @@ impl Station {
         }
         for (name, labels) in CHOICES {
             let screen = match name {
-                "Card design" => Screen::Logbook,
                 "Picture mode" => Screen::Sstv,
                 _ => Screen::Receive,
             };

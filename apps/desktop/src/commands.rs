@@ -23,12 +23,15 @@ use perfect_sdr_propagation::reports::{BANDS, BROADCAST};
 use perfect_sdr_propagation::space;
 use serde_json::{Map, Value, json};
 
+use crate::card::{self, Design};
+use crate::cards;
 use crate::catalog::{self, Only};
 use crate::choice::At;
 use crate::config;
 use crate::dialogs::PAGES;
 use crate::journal;
 use crate::orbit::{Outlook, SATELLITES, Satellite};
+use crate::own;
 use crate::panels::{CHOICES, GROUPS};
 use crate::propagation;
 use crate::qo100::{self, Kind};
@@ -211,7 +214,7 @@ const TOOLS: &[Tool] = &[
             (
                 "window",
                 "string",
-                "radios, settings, recordings, schedule, layouts, reports or none",
+                "radios, settings, recordings, schedule, layouts, reports, card editor or none",
             ),
             ("page", "string", "Page of the settings"),
             (
@@ -419,6 +422,34 @@ const TOOLS: &[Tool] = &[
         &[],
     ),
     tool(
+        "card_design",
+        false,
+        "The designs of the QSL cards. list (default) names them, the one that is used, and what is wrong with files. get \
+         returns a design as the text of a TOML file. save takes such a text, keeps it as an own design with the name in it and \
+         uses it; five designs come with the app and never change, so give a changed one a new name. rename and delete are for \
+         own designs. Choose one with set, for example {\"Card design\": \"Morse\"}; the contact tool saves a card as a picture to \
+         look at. A card is 1400 wide and 900 high. Copy how a part is written from the designs that are there. Kinds: text, box, \
+         picture, map, morse, earth. Fields in a text: {their_callsign}, {date} and so on, all in fields of the list. In \
+         what get returns, data = \"part 3\" stands for the picture of the third part, and save understands it for the same \
+         design. A new picture is file = \"/path/to/picture.jpg\". What cards say about the person is set with Operator name, City \
+         and country, Power on cards and Antenna on cards.",
+        &[
+            ("action", "string", "list, get, save, rename or delete"),
+            (
+                "name",
+                "string",
+                "Which design, for get, rename and delete. Without it, the one that is used",
+            ),
+            ("new_name", "string", "For rename"),
+            ("design", "string", "For save: the text of the TOML file"),
+            (
+                "from",
+                "string",
+                "For save: the design whose pictures data = \"part 3\" means, if it has another name",
+            ),
+        ],
+    ),
+    tool(
         "scan",
         false,
         "Goes through a band or the memories by itself and lists the signals that are on the air, with one radio. Returns the state and the list. What it does with a signal is the option When something is \
@@ -568,6 +599,11 @@ const TOOLS: &[Tool] = &[
             ("from", "string", "First date, as 2026-12-24"),
             ("to", "string", "Last date"),
             ("card", "string", "Make card, Sent, Received or No card"),
+            (
+                "own_callsign",
+                "string",
+                "Only contacts that the person made with this callsign of theirs",
+            ),
             ("limit", "integer", "How many at most, default 50"),
             ("skip", "integer", "How many to leave out at the start"),
             ("fields", "boolean", "Also return all ADIF fields"),
@@ -581,17 +617,56 @@ const TOOLS: &[Tool] = &[
         CHANGED_CONTACT,
     ),
     tool(
-        "logbook",
+        "own_callsign",
         false,
-        "Files of the whole logbook. import reads contacts from ADIF, as a file or as text, and leaves out those that \
-         are there already. export and backup write all contacts into a new ADIF file in the documents folder. \
-         save_cards draws the QSL cards of all contacts in the list on the screen that need one, at most \
-         500; set Search to choose them. print_cards puts them into a PDF file in the documents folder and opens it.",
+        "The callsigns of the person. Many have one for each country. Each has its own grid locator, height, city, power \
+         and antenna, and one is in use: new contacts, satellites and distances are for that one. Returns all of them. \
+         Contacts made before keep the callsign they were made with.",
         &[
             (
                 "action",
                 "string",
-                "import, export, backup, save_cards or print_cards",
+                "list (default), use, add (which also uses it, with the place of the one before), set or remove",
+            ),
+            ("callsign", "string", "Which one, for all but list"),
+            ("new_callsign", "string", "For set: what it is from now on"),
+            ("grid", "string", "For add and set: its grid locator"),
+            (
+                "height_m",
+                "string",
+                "For add and set: height above the sea",
+            ),
+            (
+                "city_and_country",
+                "string",
+                "For add and set: as printed on QSL cards",
+            ),
+            (
+                "power",
+                "string",
+                "For add and set: as printed on QSL cards",
+            ),
+            (
+                "antenna",
+                "string",
+                "For add and set: as printed on QSL cards",
+            ),
+        ],
+    ),
+    tool(
+        "logbook",
+        false,
+        "Files of the whole logbook. import reads contacts from ADIF, as a file or as text, and leaves out those that \
+         are there already. export and backup write all contacts into a new ADIF file in the documents folder, export with \
+         own_callsign only those made with it. \
+         save_cards draws the QSL cards of all contacts in the list on the screen that need one, at most \
+         500; set Search to choose them. print_cards puts them into a PDF file in the documents folder and opens it. mark_cards \
+         says that they are sent. On the screen QSL cards the list is that of Cards shown.",
+        &[
+            (
+                "action",
+                "string",
+                "import, export, backup, save_cards, print_cards or mark_cards",
             ),
             (
                 "file",
@@ -599,6 +674,11 @@ const TOOLS: &[Tool] = &[
                 "For import: path of an ADIF file on this computer",
             ),
             ("adif", "string", "For import: the text of an ADIF file"),
+            (
+                "own_callsign",
+                "string",
+                "For export: only contacts made with this callsign of the person",
+            ),
         ],
     ),
     tool(
@@ -619,8 +699,7 @@ const TOOLS: &[Tool] = &[
         "Reads the log of the app, the newest lines last: errors, warnings, lost and found radios, also from before the last \
          start. Look here first if something does not work. Passwords, the callsign, the place and names of computers are \
          left out. reports lists the error reports with all that is in them, those that wait and those that were sent. They \
-         only go to the developer, or to the server in Address for errors, while the switch Send error reports is on; ask \
-         the person before you switch it on. test sends a trial report then; ask for the log again a moment later to see \
+         only go to the developer while the switch Send error reports is on; ask the person before you switch it on. test sends a trial report then; ask for the log again a moment later to see \
          whether it arrived. delete_reports deletes all reports on this device.",
         &[
             (
@@ -708,6 +787,11 @@ macro_rules! contact_arguments {
             ("frequency_hz", "number", "In Hz"),
             ("mode", "string", "Such as FM, USB, CW or FT8"),
             ("card", "string", "State of the QSL card: Make card, Sent, Received or No card"),
+            (
+                "own_callsign",
+                "string",
+                "The callsign of the person in this contact. Default for a new contact: the one in use",
+            ),
             ("fields", "object", "Any other ADIF fields, for example {\"TX_PWR\": \"5\"}"),
         ]
     };
@@ -1183,6 +1267,7 @@ impl Station {
                     "problems": themes::problems(),
                 }));
             }
+            "card_design" => return self.card_command(given),
             "radio" => self.radio_command(given)?,
             "receiver" => {
                 let at = match given.text("screen")? {
@@ -1329,11 +1414,13 @@ impl Station {
                 entry.set("RST_SENT", "59");
                 entry.set("RST_RCVD", "59");
                 fill(&mut entry, given)?;
+                self.fill_own(&mut entry, given)?;
                 let id = new_id();
                 self.save_entry(&id, entry)?;
                 return Ok(json!({"id": id, "contact": self.contact_by_id(&id).map(contact_json)}));
             }
             "contacts" => return self.find_contacts(given),
+            "own_callsign" => return self.callsign_command(given),
             "contact" => return self.contact_command(given),
             "logbook" => return self.logbook_command(given, cx),
             "memory" => return self.memory_command(given),
@@ -1462,6 +1549,7 @@ impl Station {
             Some(name) => Some(find("card", &name, Card::ALL, |c| c.label())?.label()),
             None => None,
         };
+        let own = given.text("own_callsign")?.map(|c| c.trim().to_uppercase());
         let found: Vec<&Contact> = self
             .contacts
             .iter()
@@ -1471,6 +1559,7 @@ impl Station {
                     && c.date >= from
                     && (to.is_empty() || c.date <= to)
                     && card.is_none_or(|card| c.card == card)
+                    && own.as_ref().is_none_or(|own| c.own == *own)
             })
             .collect();
         let limit = given.whole("limit")?.unwrap_or(50).clamp(1, 1000);
@@ -1490,6 +1579,80 @@ impl Station {
         Ok(json!({"found": found.len(), "in_logbook": self.contacts.len(), "contacts": some}))
     }
 
+    /// The own callsign that was given for a contact, with its place if it is known.
+    fn fill_own(&self, entry: &mut Entry, given: &Given) -> Result<(), String> {
+        let Some(call) = given.text("own_callsign")? else {
+            return Ok(());
+        };
+        let call = call.trim().to_uppercase();
+        if call != entry.get("STATION_CALLSIGN").to_uppercase() {
+            entry.set("STATION_CALLSIGN", &call);
+            if let Some(grid) = self.grid_of_own(&call) {
+                entry.set("MY_GRIDSQUARE", &grid);
+            }
+        }
+        Ok(())
+    }
+
+    fn callsign_command(&mut self, given: &Given) -> Result<Value, String> {
+        let call = given.text("callsign")?;
+        let call = || call.clone().ok_or("Which callsign?".to_string());
+        let mut texts = Vec::new();
+        for (argument, name) in [
+            ("new_callsign", "Callsign"),
+            ("grid", "Grid locator"),
+            ("height_m", "Height, m"),
+            ("city_and_country", cards::OWN[1].0),
+            ("power", cards::OWN[2].0),
+            ("antenna", cards::OWN[3].0),
+        ] {
+            if let Some(text) = given.text(argument)? {
+                texts.push((name, text));
+            }
+        }
+        // Before anything is changed.
+        let wrong = |t: &&(&str, String)| {
+            t.0 == "Grid locator" && !t.1.is_empty() && Location::from_grid(&t.1).is_none()
+        };
+        if let Some((_, grid)) = texts.iter().find(wrong) {
+            return Err(format!(
+                "{grid} is no grid locator, which looks like JO40 or JO40ab"
+            ));
+        }
+        let before = match given.text("action")?.as_deref() {
+            None | Some("list") => return Ok(self.callsigns_state()),
+            Some("use") => {
+                let id = self.own_named(&call()?)?;
+                self.use_callsign(&id);
+                return Ok(self.callsigns_state());
+            }
+            Some("remove") => {
+                let id = self.own_named(&call()?)?;
+                self.remove_callsign(&id)?;
+                return Ok(self.callsigns_state());
+            }
+            Some("add") => {
+                texts.retain(|t| t.0 != "Callsign");
+                self.add_callsign(&call()?)?
+            }
+            Some("set") => {
+                let id = self.own_named(&call()?)?;
+                let all = self.own_callsigns();
+                let before = all.iter().find(|o| self.is_in_use(o)).map(|o| o.id.clone());
+                self.use_callsign(&id);
+                before.unwrap_or(id)
+            }
+            Some(_) => return Err("action must be list, use, add, set or remove".into()),
+        };
+        for (name, text) in texts {
+            self.set_by_name(name, &text.into())?;
+        }
+        // Changing one is not using it.
+        self.use_callsign(&before);
+        self.list_logged();
+        Ok(self.callsigns_state())
+    }
+
     fn contact_command(&mut self, given: &Given) -> Result<Value, String> {
         let id = given.text("id")?.ok_or("contact needs an id")?;
         let place = self.contacts.iter().position(|c| c.id == id);
@@ -1498,6 +1661,7 @@ impl Station {
             None | Some("set") => {
                 let mut entry = self.entry(&id).ok_or("The contact is gone")?;
                 fill(&mut entry, given)?;
+                self.fill_own(&mut entry, given)?;
                 self.save_entry(&id, entry)?;
                 Ok(json!({"id": id, "contact": self.contact_by_id(&id).map(contact_json)}))
             }
@@ -1525,14 +1689,21 @@ impl Station {
                 } else {
                     "Logbook backup"
                 };
-                let (done, path) = self.backup(name)?;
+                let own = given.text("own_callsign")?;
+                let own = own.map(|c| c.trim().to_uppercase());
+                if action == "backup" && own.is_some() {
+                    return Err("A backup always has all contacts".into());
+                }
+                let (done, path) = self.backup(name, own.as_deref())?;
                 return Ok(json!({"done": done, "file": path}));
             }
             Some("save_cards") => self.save_cards(cx)?,
             Some("print_cards") => self.print_cards(cx)?,
+            Some("mark_cards") => self.mark_cards()?,
             _ => {
                 return Err(
-                    "action must be import, export, backup, save_cards or print_cards".into(),
+                    "action must be import, export, backup, save_cards, print_cards or mark_cards"
+                        .into(),
                 );
             }
         };
@@ -1840,6 +2011,14 @@ impl Station {
                 .ok_or_else(|| format!("{kind} must be text"))?;
             self.choose_by_name(kind, wanted)?;
         } else if let Some(field) = self.texts.keys().copied().find(same) {
+            if cards::TYPED.contains(&field) {
+                return Err("Use card_design for what is on a card".into());
+            }
+            if [own::NEW, own::OF_CONTACT].contains(&field) {
+                return Err(
+                    "Use own_callsign to add one, and contact for that of a contact".into(),
+                );
+            }
             if [sound::SPEAKER_NAME, sound::MICROPHONE_NAME].contains(&field) {
                 return Err("Set Speaker or Microphone instead".into());
             }
@@ -1871,6 +2050,55 @@ impl Station {
         Ok(())
     }
 
+    fn card_command(&mut self, given: &Given) -> Result<Value, String> {
+        let problems = self.reload_cards();
+        let used = self.card_design();
+        let name = given.text("name")?.unwrap_or(used.name.clone());
+        let (new, text) = (given.text("new_name")?, given.text("design")?);
+        let from = given.text("from")?;
+        let named = |name: &str| find("card design", name, card::designs(), |d| d.name.as_str());
+        match given.text("action")?.as_deref() {
+            None | Some("list") => {
+                let designs: Vec<Value> = card::designs()
+                    .iter()
+                    .map(|d| json!({"name": d.name, "own": !d.is_built_in()}))
+                    .collect();
+                let fields: Vec<&str> = card::FIELDS.iter().map(|f| f.0).collect();
+                let fonts: Vec<&str> = card::FONTS.iter().map(|f| f.0).collect();
+                return Ok(json!({
+                    "chosen": used.name,
+                    "designs": designs,
+                    "fields": fields,
+                    "fonts": fonts,
+                    "folder": card::folder(),
+                    "problems": problems,
+                }));
+            }
+            Some("get") => {
+                let design = named(&name)?;
+                return Ok(json!({"name": design.name, "design": design.write_short()}));
+            }
+            Some("save") => {
+                let text = text.ok_or("save needs design")?;
+                let from = from.map(|name| named(&name)).transpose()?;
+                let design = Design::read_with_pictures(&text, from.as_deref())?;
+                self.take_design(design)?;
+            }
+            Some("rename") => {
+                let new = new.ok_or("rename needs new_name")?;
+                self.choose_card(&named(&name)?.name);
+                self.rename_design(&new)?;
+                self.fill_card_fields();
+            }
+            Some("delete") => {
+                let name = named(&name)?.name.clone();
+                self.delete_design(&name)?;
+            }
+            Some(_) => return Err("action must be list, get, save, rename or delete".into()),
+        }
+        Ok(json!({"chosen": self.card_design().name}))
+    }
+
     fn show_command(&mut self, given: &Given) -> Result<(), String> {
         if let Some(name) = given.text("screen")? {
             self.show(find("screen", &name, Screen::ALL, |s| s.label())?);
@@ -1878,7 +2106,13 @@ impl Station {
         if let Some(name) = given.text("page")? {
             self.open_settings(find("page", &name, PAGES, |p| p)?);
         }
-        if let Some(name) = given.text("window")? {
+        let window = given.text("window")?;
+        let edits = window.as_deref() == Some("card editor");
+        if edits {
+            self.show(Screen::Cards);
+            self.open_card_editor();
+        }
+        if let Some(name) = window.filter(|_| !edits) {
             let all = [
                 ("radios", Some(Dialog::Radios)),
                 ("settings", Some(Dialog::Settings)),
@@ -1889,6 +2123,7 @@ impl Station {
                 ("none", None),
             ];
             self.dialog = find("window", &name, all, |w| w.0)?.1;
+            self.close_card_editor();
             if self.dialog.is_none() {
                 self.tablet.leave();
             }
@@ -2017,6 +2252,7 @@ impl Station {
             "sstv": self.picture_state(),
             "transceiver": self.transceiver_state(),
             "screen": self.screen.label(),
+            "card_editor": self.cards.open,
             "window": self.opened().map(|d| match d {
                 Dialog::Radios => "radios",
                 Dialog::Settings => "settings",
@@ -2066,6 +2302,7 @@ impl Station {
             .map(|(name, slider)| (name.into(), self.value(slider).into()))
             .collect();
         let mut texts = self.texts.clone();
+        texts.retain(|name, _| !cards::TYPED.contains(name));
         // Where somebody lives is nothing for a report.
         texts.remove(crate::address::FIND);
         for name in sync::SECRETS {
@@ -2143,6 +2380,7 @@ impl Station {
             "settings_pages": PAGES,
             "history_hz": self.history.iter().map(|h| h.0).collect::<Vec<_>>(),
             "memories": memories,
+            "own_callsigns": self.callsigns_state(),
             "contacts_in_logbook": self.contacts.len(),
             "latest_contacts": contacts,
             "saved_pictures": self.saved_pictures(),
@@ -2289,7 +2527,7 @@ fn contact_json(c: &Contact) -> Value {
     json!({
         "id": c.id, "date": c.date, "time": c.time, "call": c.call, "name": c.name, "band": c.band,
         "mhz": c.mhz, "mode": c.mode, "sent": c.sent, "received": c.received, "grid": c.grid,
-        "satellite": c.satellite, "comment": c.comment, "card": c.card,
+        "satellite": c.satellite, "comment": c.comment, "card": c.card, "own_callsign": c.own,
     })
 }
 

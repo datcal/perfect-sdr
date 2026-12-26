@@ -205,7 +205,9 @@ impl Contact {
         let (mode, submode) = match name.as_str() {
             "NFM" | "WFM" => ("FM", ""),
             "USB" | "LSB" => ("SSB", name.as_str()),
-            "FT4" => ("MFSK", "FT4"),
+            "FT4" | "JS8" => ("MFSK", name.as_str()),
+            "PSK31" => ("PSK", "PSK31"),
+            "DMR" | "C4FM" | "DSTAR" | "FREEDV" => ("DIGITALVOICE", name.as_str()),
             _ => (name.as_str(), ""),
         };
         self.set("MODE", mode);
@@ -370,6 +372,8 @@ mod tests {
         assert_eq!(c.mode(), "FM");
         c.set_mode("USB");
         assert_eq!((c.get("MODE"), c.mode()), ("SSB", "USB"));
+        c.set_mode("DMR");
+        assert_eq!((c.get("MODE"), c.mode()), ("DIGITALVOICE", "DMR"));
         c.set_frequency(98.8e6);
         assert_eq!((c.get("BAND"), c.band()), ("", "99 MHz".into()));
         c.set_frequency(7.1e6);

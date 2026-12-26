@@ -23,6 +23,7 @@ pub mod globe;
 mod kit;
 mod listen;
 pub mod log;
+mod qsl;
 mod radios;
 mod scan;
 mod settings;
@@ -415,6 +416,7 @@ impl Station {
                 Screen::Receive => self.listen_page(area, cx),
                 Screen::Satellites => self.sky_page(cx),
                 Screen::Logbook => self.log_page(cx),
+                Screen::Cards => self.cards_page(cx),
                 Screen::Scan => self.scan_page(cx),
                 Screen::Sstv => self.pictures_page(area, cx),
                 Screen::Transmit => self.test_page(cx),
@@ -503,7 +505,7 @@ impl Station {
     }
 
     /// What was just done or went wrong. The status bar says it on a larger screen.
-    fn message(&self) -> Option<Div> {
+    pub fn message(&self) -> Option<Div> {
         let text = self.notice.as_ref().map(|n| crate::files::short(&n.0));
         let text = text.or_else(|| self.audio_error.clone());
         let problem = || Some(self.current()?.problem()?.to_string());

@@ -15,7 +15,7 @@ use std::io::Write;
 use std::path::Path;
 
 pub use contact::{Card, Contact, band_of};
-pub use line::{Line, capital_calls, capitals};
+pub use line::{Line, capital_calls, capitals, is_call};
 pub use store::{Record, Store, new_id};
 
 /// Named texts. An empty text is the same as none.

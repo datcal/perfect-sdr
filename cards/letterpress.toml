@@ -1,0 +1,333 @@
+# SPDX-License-Identifier: MPL-2.0
+# A two-color card as printers set them around 1930. The format is described in cards/README.md.
+
+format = 1
+name = "Letterpress"
+background = "#efe4cb"
+
+[[part]]
+kind = "box"
+at = [36, 36]
+size = [1328, 828]
+color = "#26211c"
+line = 7
+
+[[part]]
+kind = "box"
+at = [50, 50]
+size = [1300, 800]
+color = "#26211c"
+line = 2
+
+[[part]]
+kind = "text"
+text = "AMATEUR RADIO STATION"
+at = [92, 120]
+size = 35
+font = "Old Standard TT"
+weight = 700
+color = "#26211c"
+spacing = 5
+
+[[part]]
+kind = "text"
+text = "{my_place}, {my_locator}"
+at = [92, 166]
+size = 33
+font = "Old Standard TT"
+italic = true
+color = "#26211c"
+fit = 820
+
+[[part]]
+kind = "text"
+text = "To Radio"
+at = [960, 117]
+size = 30
+font = "Old Standard TT"
+italic = true
+color = "#26211c"
+
+[[part]]
+kind = "text"
+text = "{their_callsign}"
+at = [1308, 120]
+size = 54
+font = "Old Standard TT"
+weight = 700
+color = "#26211c"
+align = "right"
+fit = 222
+
+[[part]]
+kind = "box"
+at = [960, 133]
+size = [348, 2]
+color = "#26211c"
+
+[[part]]
+kind = "text"
+text = "{my_callsign}"
+at = [700, 510]
+size = 330
+font = "Ultra"
+color = "#c2301f"
+align = "center"
+spacing = 8
+fit = 1190
+outline = "#26211c"
+
+[[part]]
+kind = "box"
+at = [92, 563.5]
+size = [1216, 7]
+color = "#26211c"
+
+[[part]]
+kind = "box"
+at = [92, 576]
+size = [1216, 2]
+color = "#26211c"
+
+[[part]]
+kind = "text"
+text = "Confirming our contact of"
+at = [92, 650]
+size = 34
+font = "Old Standard TT"
+italic = true
+color = "#26211c"
+
+[[part]]
+kind = "box"
+at = [480.2, 656]
+size = [251.8, 1.6]
+color = "#26211c"
+
+[[part]]
+kind = "text"
+text = "{date}"
+at = [606.1, 649]
+size = 39
+font = "Old Standard TT"
+weight = 700
+color = "#26211c"
+align = "center"
+fit = 243.8
+
+[[part]]
+kind = "text"
+text = "at"
+at = [752, 650]
+size = 34
+font = "Old Standard TT"
+italic = true
+color = "#26211c"
+
+[[part]]
+kind = "box"
+at = [791.1, 656]
+size = [160.9, 1.6]
+color = "#26211c"
+
+[[part]]
+kind = "text"
+text = "{utc}"
+at = [871.6, 649]
+size = 39
+font = "Old Standard TT"
+weight = 700
+color = "#26211c"
+align = "center"
+fit = 152.9
+
+[[part]]
+kind = "text"
+text = "UTC on"
+at = [972, 650]
+size = 34
+font = "Old Standard TT"
+italic = true
+color = "#26211c"
+
+[[part]]
+kind = "box"
+at = [1099.6, 656]
+size = [208.4, 1.6]
+color = "#26211c"
+
+[[part]]
+kind = "text"
+text = "{band}"
+at = [1203.8, 649]
+size = 39
+font = "Old Standard TT"
+weight = 700
+color = "#26211c"
+align = "center"
+fit = 200.4
+
+[[part]]
+kind = "text"
+text = "Your"
+at = [92, 722]
+size = 34
+font = "Old Standard TT"
+italic = true
+color = "#26211c"
+
+[[part]]
+kind = "box"
+at = [176.3, 728]
+size = [155.7, 1.6]
+color = "#26211c"
+
+[[part]]
+kind = "text"
+text = "{mode}"
+at = [254.1, 721]
+size = 39
+font = "Old Standard TT"
+weight = 700
+color = "#26211c"
+align = "center"
+fit = 147.7
+
+[[part]]
+kind = "text"
+text = "signals were"
+at = [352, 722]
+size = 34
+font = "Old Standard TT"
+italic = true
+color = "#26211c"
+
+[[part]]
+kind = "box"
+at = [542.1, 728]
+size = [149.9, 1.6]
+color = "#26211c"
+
+[[part]]
+kind = "text"
+text = "{report}"
+at = [617.1, 721]
+size = 39
+font = "Old Standard TT"
+weight = 700
+color = "#26211c"
+align = "center"
+fit = 141.9
+
+[[part]]
+kind = "text"
+text = "Frequency"
+at = [712, 722]
+size = 34
+font = "Old Standard TT"
+italic = true
+color = "#26211c"
+
+[[part]]
+kind = "box"
+at = [874.7, 728]
+size = [433.3, 1.6]
+color = "#26211c"
+
+[[part]]
+kind = "text"
+text = "{frequency}"
+at = [1091.3, 721]
+size = 39
+font = "Old Standard TT"
+weight = 700
+color = "#26211c"
+align = "center"
+fit = 425.3
+
+[[part]]
+kind = "text"
+text = "Power"
+at = [92, 794]
+size = 34
+font = "Old Standard TT"
+italic = true
+color = "#26211c"
+
+[[part]]
+kind = "box"
+at = [192.8, 800]
+size = [199.2, 1.6]
+color = "#26211c"
+
+[[part]]
+kind = "text"
+text = "{my_power}"
+at = [292.4, 793]
+size = 39
+font = "Old Standard TT"
+weight = 700
+color = "#26211c"
+align = "center"
+fit = 191.2
+
+[[part]]
+kind = "text"
+text = "Antenna"
+at = [412, 794]
+size = 34
+font = "Old Standard TT"
+italic = true
+color = "#26211c"
+
+[[part]]
+kind = "box"
+at = [548.1, 800]
+size = [333.9, 1.6]
+color = "#26211c"
+
+[[part]]
+kind = "text"
+text = "{my_antenna}"
+at = [715.1, 793]
+size = 39
+font = "Old Standard TT"
+weight = 700
+color = "#26211c"
+align = "center"
+fit = 325.9
+
+[[part]]
+kind = "text"
+text = "Operator"
+at = [902, 794]
+size = 34
+font = "Old Standard TT"
+italic = true
+color = "#26211c"
+
+[[part]]
+kind = "box"
+at = [1042.5, 800]
+size = [139.5, 1.6]
+color = "#26211c"
+
+[[part]]
+kind = "text"
+text = "{my_name}"
+at = [1112.2, 793]
+size = 39
+font = "Old Standard TT"
+weight = 700
+color = "#26211c"
+align = "center"
+fit = 131.5
+
+[[part]]
+kind = "text"
+text = "73"
+at = [1308, 797]
+size = 62
+font = "Ultra"
+color = "#c2301f"
+align = "right"

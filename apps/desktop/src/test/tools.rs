@@ -620,6 +620,16 @@ fn finds_the_grid_locator_on_the_map(cx: &mut TestAppContext) {
     app.call("input", wheel);
     let after = app.look(|s| s.places.borrow()[&Place::Globe]);
     assert_eq!(after, map, "the page moved");
+    // While the page is being moved, the map under the mouse stays as it is, and the page goes on.
+    let before = app.look(|s| s.globe_scale());
+    app.look(|s| s.tablet.page_moved = Some(std::time::Instant::now()));
+    app.call(
+        "input",
+        json!({"action": "scroll", "x": middle.0, "y": middle.1, "steps": -1}),
+    );
+    assert_eq!(app.look(|s| s.globe_scale()), before);
+    app.look(|s| s.tablet.page_moved = None);
+    app.call("show", json!({"window": "settings", "page": "Station"}));
     app.call("input", click(200.0));
     let near = grid(&mut app);
     assert!(near.starts_with("JO40"), "{near}");
@@ -637,7 +647,7 @@ fn takes_the_grid_locator_of_an_address(cx: &mut TestAppContext) {
         s.finder.found = vec![Found {
             name: "Zeil 1".into(),
             about: "Frankfurt, Germany".into(),
-            place: crate::orbit::spot(50.1109, 8.6821),
+            place: crate::atlas::spot(50.1109, 8.6821),
         }];
     });
     assert!(!app.call("state", json!({})).to_string().contains("Zeil"));
@@ -647,6 +657,18 @@ fn takes_the_grid_locator_of_an_address(cx: &mut TestAppContext) {
         assert_eq!(s.text(FIND), "");
         assert!(s.finder.found.is_empty() && s.finder.chosen.is_some());
     });
+    // The way back leads to the street, without an address to the town.
+    let scale = |app: &mut Running| app.look(|s| s.globe_scale().unwrap().1);
+    let street = scale(&mut app);
+    app.look(|s| s.center_globe());
+    assert!(scale(&mut app) < street);
+    app.look(|s| s.show_my_place());
+    assert_eq!(scale(&mut app), street);
+    app.look(|s| {
+        s.finder.chosen = None;
+        s.show_my_place();
+    });
+    assert_eq!(scale(&mut app), crate::streets::scale_of(12));
 }
 
 /// Typing while talking: the line needs no mouse, and the frequency of the other radio stays.
@@ -739,6 +761,20 @@ fn contacts_are_typed_one_after_another(cx: &mut TestAppContext) {
             recent,
             [(7.11e6, "LSB".to_string()), (145.5e6, "FM".to_string())]
         );
+        // The large frequency: another one brings the usual mode, Escape brings the one before back.
+        app.look(|s| s.type_frequency());
+        app.call("input", json!({"action": "type", "text": "145,5"}));
+        let place = |app: &mut Running| {
+            app.look(|s| [quick_log::MHZ, quick_log::MODE].map(|t| s.text(t).to_string()))
+        };
+        assert_eq!(place(&mut app), ["145.500", "FM"]);
+        app.call("input", json!({"action": "key", "text": "escape"}));
+        assert_eq!(place(&mut app), ["7.110", "LSB"]);
+        app.look(|s| s.type_frequency());
+        app.call("input", json!({"action": "type", "text": "7120"}));
+        app.call("input", json!({"action": "key", "text": "enter"}));
+        assert_eq!(place(&mut app), ["7.120", "LSB"]);
+        assert_eq!(app.look(|s| s.editing), Some(quick_log::LINE));
         // What was typed goes along into the form with all fields.
         app.look(|s| s.edit(quick_log::LINE));
         app.call("input", json!({"action": "type", "text": "q7all 55 Jo"}));
@@ -752,7 +788,7 @@ fn contacts_are_typed_one_after_another(cx: &mut TestAppContext) {
         );
         assert_eq!(
             (&last["FREQ"], &last["SUBMODE"]),
-            (&json!("7.11"), &json!("LSB"))
+            (&json!("7.12"), &json!("LSB"))
         );
         app.wait(0.2);
     }

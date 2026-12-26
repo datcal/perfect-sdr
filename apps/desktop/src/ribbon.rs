@@ -11,7 +11,7 @@ use crate::panels::CHOICES;
 use crate::passes;
 use crate::propagation::PAGES;
 use crate::qo100;
-use crate::records::FileWish;
+use crate::records::{FileWish, PILE};
 use crate::search::Kind;
 use crate::station::*;
 use crate::theme::*;
@@ -32,7 +32,8 @@ pub fn tabs(screen: Screen) -> &'static [&'static str] {
         ],
         Screen::Satellites => &["Home", "Passes", "Recording", "Data files", "Windows"],
         Screen::Propagation => &["Home", "Web pages", "Windows"],
-        Screen::Logbook => &["Home", "QSL cards", "Import and sync", "Windows"],
+        Screen::Logbook => &["Home", "Import and sync", "Windows"],
+        Screen::Cards => &["Home"],
         Screen::Scan | Screen::Sstv | Screen::Transmit => &["Home", "Windows"],
     }
 }
@@ -588,6 +589,7 @@ impl Station {
             Screen::Propagation => self.propagation_ribbon(cx),
             Screen::Scan => self.scan_ribbon(cx),
             Screen::Logbook => self.logbook_ribbon(cx),
+            Screen::Cards => self.cards_ribbon(cx),
             Screen::Sstv => vec![
                 self.pictures("Receiver", vec![RADIOS], cx),
                 self.modes(cx),
@@ -1329,34 +1331,38 @@ impl Station {
         ]
     }
 
+    fn cards_ribbon(&self, cx: &mut Context<Self>) -> Vec<Stateful<Div>> {
+        vec![
+            self.choices(PILE, PILE, &["To make", "Sent", "Received", "All"], cx),
+            self.pictures(
+                "Waiting cards",
+                vec![
+                    ("Save all", "save", "Save all", Do(Self::ask_save_cards)),
+                    ("Print", "print", "Print", Do(Self::ask_print_cards)),
+                    (
+                        "Mark as sent",
+                        "check",
+                        "Mark as sent",
+                        Do(Self::ask_mark_cards),
+                    ),
+                ],
+                cx,
+            ),
+            self.pictures(
+                "Station",
+                vec![(
+                    "My details",
+                    "home",
+                    "My details",
+                    Do(|s| s.open_settings("Station")),
+                )],
+                cx,
+            ),
+        ]
+    }
+
     fn logbook_ribbon(&self, cx: &mut Context<Self>) -> Vec<Stateful<Div>> {
         match self.tab() {
-            "QSL cards" => vec![
-                self.choices(
-                    "Card state",
-                    "Card state",
-                    &["All", "Make card", "Sent", "Received"],
-                    cx,
-                ),
-                self.pictures(
-                    "Waiting cards",
-                    vec![
-                        ("Save all", "save", "Save all", Do(Self::ask_save_cards)),
-                        ("Print", "print", "Print", Do(Self::ask_print_cards)),
-                    ],
-                    cx,
-                ),
-                self.pictures(
-                    "Station",
-                    vec![(
-                        "My details",
-                        "home",
-                        "My details",
-                        Do(|s| s.open_settings("Station")),
-                    )],
-                    cx,
-                ),
-            ],
             "Import and sync" => vec![
                 self.pictures(
                     "ADIF file",
@@ -1410,6 +1416,12 @@ impl Station {
                     "Contact mode",
                     "Contact mode",
                     &["All", "FM", "SSB", "CW"],
+                    cx,
+                ),
+                self.choices(
+                    "Card state",
+                    "Card state",
+                    &["All", "Make card", "Sent", "Received"],
                     cx,
                 ),
                 self.pictures(

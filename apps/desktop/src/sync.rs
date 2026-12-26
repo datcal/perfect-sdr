@@ -19,6 +19,7 @@ use serde_json::{Value, json};
 use crate::config::{self, Config};
 use crate::journal;
 use crate::orbit_data::agent;
+use crate::own;
 use crate::scope::Palette;
 use crate::station::*;
 use crate::themes;
@@ -40,7 +41,7 @@ pub const PLACES: &[&str] = &[HERE, FOLDER, SERVER, GOOGLE];
 /// The text that is never shown, never told to other programs and not in the settings file.
 pub const PASSWORD: &str = "Server password";
 /// All texts of this kind.
-pub const SECRETS: [&str; 3] = [PASSWORD, transceiver::PASSWORD, journal::ADDRESS];
+pub const SECRETS: [&str; 2] = [PASSWORD, transceiver::PASSWORD];
 /// The texts that say where the data goes.
 const FIELDS: [&str; 4] = ["Sync folder", "Server address", "Server user", PASSWORD];
 
@@ -55,8 +56,12 @@ const PAUSE: Duration = Duration::from_secs(15 * 60);
 
 /// Settings that a person wants everywhere. What is not here belongs to one computer: its devices and folders, what is
 /// used while listening, such as filters and steps, and the microphone.
-const EVERYWHERE: [&str; 15] = [
+const EVERYWHERE: [&str; 19] = [
     "Callsign",
+    crate::cards::OWN[0].0,
+    crate::cards::OWN[1].0,
+    crate::cards::OWN[2].0,
+    crate::cards::OWN[3].0,
     "Grid locator",
     "Height, m",
     "Reconnect by itself",
@@ -106,7 +111,7 @@ fn is_shared(name: &str) -> bool {
         return is_reachable(address);
     }
     match name.split_once('.') {
-        Some(("set", name)) => EVERYWHERE.contains(&name),
+        Some(("set", name)) => EVERYWHERE.contains(&name) || own::is_line(name),
         Some(("view", name)) => LOOKS.contains(&name),
         _ => ["colors", "peak_hold", "names", "help"].contains(&name),
     }
@@ -159,8 +164,13 @@ struct Accounts {
     transceiver: String,
     /// Lasting access to the files of the app in Google Drive.
     google: String,
-    /// Where errors are sent. It has a key in it.
-    reports: String,
+}
+
+/// Whether error reports went to a server of the person, which was possible up to version 0.21.
+fn had_own_server(path: &Path) -> bool {
+    let text = std::fs::read_to_string(path).unwrap_or_default();
+    let all: Value = serde_json::from_str(&text).unwrap_or_default();
+    all["reports"].as_str().is_some_and(|a| !a.is_empty())
 }
 
 impl Accounts {
@@ -176,7 +186,6 @@ impl Accounts {
             password: text("server_password"),
             transceiver: text("transceiver_password"),
             google: text("google"),
-            reports: text("reports"),
         }
     }
 
@@ -184,7 +193,6 @@ impl Accounts {
         use std::io::Write;
         let text = json!({
             "server_password": self.password, "transceiver_password": self.transceiver, "google": self.google,
-            "reports": self.reports,
         })
         .to_string();
         if let Some(folder) = path.parent() {
@@ -434,8 +442,21 @@ impl Station {
         self.texts.insert(PASSWORD, password);
         let password = self.shared.accounts.transceiver.clone();
         self.texts.insert(transceiver::PASSWORD, password);
-        let address = self.shared.accounts.reports.clone();
-        self.texts.insert(journal::ADDRESS, address);
+        if Accounts::path().is_some_and(|p| had_own_server(&p)) {
+            self.forget_own_server();
+        }
+    }
+
+    /// Who sent reports to a server of their own has not agreed to send them to the developer, so that is off again, and
+    /// the app says so. The address goes last, so that nothing is sent if the settings could not be saved.
+    fn forget_own_server(&mut self) {
+        self.on.remove(journal::SWITCH);
+        self.config.set.remove(journal::SWITCH);
+        self.config.told_reports = false;
+        match config::save(&self.config) {
+            Ok(()) => self.save_accounts(),
+            Err(e) => log::error!(target: "settings", "{e}"),
+        }
     }
 
     fn save_accounts(&mut self) {
@@ -493,7 +514,7 @@ impl Station {
             folders.push("logbook");
         }
         if self.is_on("Sync settings") {
-            folders.extend(["memories", "settings"]);
+            folders.extend(["memories", "settings", "designs"]);
         }
         if folders.is_empty() {
             return Err("Nothing is chosen to be copied.");
@@ -533,7 +554,6 @@ impl Station {
             password: self.text(PASSWORD).into(),
             transceiver: self.text(transceiver::PASSWORD).into(),
             google: self.shared.accounts.google.clone(),
-            reports: self.text(journal::ADDRESS).trim().into(),
         };
         if self.shared.accounts != accounts {
             self.shared.accounts = accounts;
@@ -551,6 +571,7 @@ impl Station {
                 _ => None,
             };
             self.shared.target = target;
+            self.cards.changed = true;
         }
         if let Some(status) = self.shared.worker.as_ref().map(Worker::status) {
             if status.lost && self.shared.is_signed_in() {
@@ -698,6 +719,15 @@ impl Station {
                     .is_some_and(|w| w.status().done.is_some()))
     }
 
+    /// Whether own card designs go to the other devices, and what those have was looked at in the last seconds.
+    pub fn designs_can_be_shared(&self, seconds: f64) -> bool {
+        let target = self.shared.target.as_ref();
+        let status = self.shared.worker.as_ref().map(Worker::status);
+        target.is_some_and(|t| t.folders.contains(&"designs"))
+            && status
+                .is_some_and(|s| s.problem.is_none() && s.done.is_some_and(|t| now() - t < seconds))
+    }
+
     /// Writes changed settings into the file for the other devices, and uses those that came from them.
     /// The first time, what the others have counts more, and what only this device has is added.
     pub fn exchange_settings(&mut self) {
@@ -735,6 +765,10 @@ impl Station {
         let news = differences(&known, &theirs);
         for (name, value) in &news {
             self.use_setting(name, value.as_deref());
+        }
+        let is_own = |name: &str| name.strip_prefix("set.").is_some_and(own::is_line);
+        if news.iter().any(|n| is_own(&n.0)) {
+            self.learn_callsigns();
         }
         if !news.is_empty() {
             self.note_controls();
@@ -822,7 +856,6 @@ mod tests {
             "size.map",
             "view.Bandwidth",
             "set.Server password",
-            "set.Address for errors",
             "set.Send error reports",
             "set.Keep data in",
             "set.Microphone",
@@ -837,6 +870,8 @@ mod tests {
         }
         for name in [
             "set.Callsign",
+            "set.Callsign in use",
+            "set.Own callsign 0",
             "view.Theme",
             "colors",
             "radio nas.local:1234",
@@ -852,7 +887,8 @@ mod tests {
             let known = crate::commands::switches().any(|s| s == name)
                 || crate::panels::CHOICES.iter().any(|c| c.0 == name)
                 || !Station::entries(name).is_empty()
-                || ["Callsign", "Grid locator", "Height, m"].contains(&name);
+                || ["Callsign", "Grid locator", "Height, m"].contains(&name)
+                || crate::cards::OWN.iter().any(|o| o.0 == name);
             assert!(known, "{name}");
         }
     }
@@ -881,6 +917,29 @@ mod tests {
     }
 
     #[test]
+    fn notices_a_server_for_reports_from_before() {
+        let folder = std::env::temp_dir().join(perfect_sdr_logbook::new_id());
+        let path = folder.join("accounts.json");
+        assert!(!had_own_server(&path));
+        std::fs::create_dir_all(&folder).unwrap();
+        for (text, had) in [
+            (
+                r#"{"google": "c", "reports": "https://key@radio.local/1"}"#,
+                true,
+            ),
+            (r#"{"google": "c", "reports": ""}"#, false),
+            (r#"{"google": "c"}"#, false),
+        ] {
+            std::fs::write(&path, text).unwrap();
+            assert_eq!(had_own_server(&path), had, "{text}");
+        }
+        Accounts::load(&path).save(&path).unwrap();
+        assert!(!had_own_server(&path));
+        assert_eq!(Accounts::load(&path).google, "c");
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
     fn accounts_are_only_for_this_user() {
         let folder = std::env::temp_dir().join(perfect_sdr_logbook::new_id());
         let path = folder.join("accounts.json");
@@ -888,7 +947,6 @@ mod tests {
             password: "a \"b\"".into(),
             transceiver: "d".into(),
             google: "c".into(),
-            reports: "https://key@radio.local/1".into(),
         };
         accounts.save(&path).unwrap();
         accounts.save(&path).unwrap();

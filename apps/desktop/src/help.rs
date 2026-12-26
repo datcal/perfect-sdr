@@ -102,6 +102,10 @@ const TEXTS: &[(&str, &str)] = &[
         "Your contacts, your QSL cards and where they are kept.",
     ),
     (
+        "QSL cards tab",
+        "Cards that confirm your contacts: choose a design or make your own, print or save the cards, and note which are sent.",
+    ),
+    (
         "In its own window",
         "Press a part to take it out of this window, and again to put it back. Closing its window puts it back too.",
     ),
@@ -339,12 +343,8 @@ const TEXTS: &[(&str, &str)] = &[
         "Type a callsign and press Enter, the contact is saved with the time you began to type. After the callsign you can write the report you sent, the one you received, the name and the grid. Anything after the name is the comment. Put commas between several callsigns. Tab completes a callsign you know, the up arrow brings the last contact back to correct it.",
     ),
     (
-        "Quick MHz",
-        "The frequency of the radio you talk with. It stays until you change it. While it is empty, the frequency of the selected receiver is used.",
-    ),
-    (
-        "Quick mode",
-        "The mode of the radio you talk with. While it is empty, the usual one for the frequency is used.",
+        "Quick frequency",
+        "The frequency of the radio you talk with. It stays until you change it. The list also has the frequency of the receiver, those you used before and the saved ones.",
     ),
     (
         "Contact list",
@@ -356,7 +356,64 @@ const TEXTS: &[(&str, &str)] = &[
     ),
     (
         "Card design",
-        "The background of the card. Your callsign and the contact details are added for you.",
+        "How your QSL cards look. Callsigns and the details of the contact are filled in for you. Edit opens the editor, where you can change everything.",
+    ),
+    (
+        "Card editor",
+        "Here you make the card your own. A design that comes with the app never changes: the first change makes a copy with its own name, which is saved by itself.",
+    ),
+    (
+        "Card designs",
+        "Click a design to use it for your cards. Own designs are files in one folder. Put a file from a friend there and it is in this list the next time you open the editor.",
+    ),
+    (
+        "Card parts",
+        "Puts something new in the middle of the card. Then drag it where you want it.",
+    ),
+    (
+        "Card fields",
+        "These are filled in from the logbook for each contact. In a text they stand in braces, such as {date}. A text whose fields are all empty is left out.",
+    ),
+    (
+        "Card about you",
+        "What the card says about you, beside your callsign and grid locator from the settings. It is the same in all designs. Place, power and antenna belong to the callsign in use.",
+    ),
+    (
+        "Card list",
+        "Everything on the card, the front at the top. Click something here if it is hard to hit on the card.",
+    ),
+    ("Card order", "What is in front covers what is behind it."),
+    (
+        "Card font",
+        "The app brings these fonts along, so the card looks the same on every device.",
+    ),
+    (
+        "Name of the card design",
+        "What this design is called. Its file has the same name. Press Enter when you are done.",
+    ),
+    (
+        "Text on the card",
+        "What this text says. Words in braces, such as {date}, are filled in for each contact.",
+    ),
+    (
+        "Color on the card",
+        "The colors that are on the card come first. For any other, type its number, such as #c2301f.",
+    ),
+    (
+        "Operator name",
+        "Your name, as other operators should read it on the card.",
+    ),
+    (
+        "City and country",
+        "Where your station is, in words, for example Istanbul, Turkey.",
+    ),
+    (
+        "Power on cards",
+        "The power you usually send with. The Letterpress card shows it; without it, there is a line to write on.",
+    ),
+    (
+        "Antenna on cards",
+        "The antenna you usually use. The Letterpress card shows it; without it, there is a line to write on.",
     ),
     (
         "Card details",
@@ -386,6 +443,22 @@ const TEXTS: &[(&str, &str)] = &[
     (
         "Callsign",
         "Your ham radio callsign. It is used in the logbook and on QSL cards.",
+    ),
+    (
+        "My callsigns",
+        "If you have several callsigns, add them all here. Each keeps its own place, power and antenna. Click the one you use now: new contacts, satellites and distances follow it. Contacts you made before keep the callsign they were made with, also on their QSL cards.",
+    ),
+    (
+        "New callsign",
+        "Type it and press Enter. It begins with the place of the one before.",
+    ),
+    (
+        "Logged as",
+        "Shows only contacts you made with one of your callsigns. Export writes only these as well, because most online logbooks want a file for each callsign.",
+    ),
+    (
+        "Callsign of the contact",
+        "Which of your callsigns you used in this contact. If you choose another one, its place comes along.",
     ),
     (
         "Grid locator",
@@ -521,7 +594,7 @@ const TEXTS: &[(&str, &str)] = &[
     ("Sync logbook", "Shares your contacts between your devices."),
     (
         "Sync settings",
-        "Shares memories, network radios, your station and the look of the app. What belongs to one computer, such as its speaker, and everything about transmitting stays here.",
+        "Shares memories, network radios, your station, your own card designs and the look of the app. What belongs to one computer, such as its speaker, and everything about transmitting stays here.",
     ),
     ("Shortcuts", "Keys that work anywhere in the main window."),
     (
@@ -607,20 +680,8 @@ const TEXTS: &[(&str, &str)] = &[
         "Sends errors and crashes to the developer, through the service Sentry, so that they can be fixed. A report has the error, the version and the system, but not who or where you are. Off by default. Those that were kept until now are sent too; Show reports has all of them.",
     ),
     (
-        "Address for errors",
-        "Only if you want the reports yourself instead of sending them to the developer: the address of a project on your server, which Sentry, Rustrak and similar programs call DSN. Kept only on this device, in a file that only you can read, and never copied by sync.",
-    ),
-    (
-        "Copied address",
-        "Puts the address you have copied elsewhere into the field above.",
-    ),
-    (
         "Reports",
         "How many errors were kept or sent. Show reports opens them with every word that is in them, and can delete them. Without a connection they wait, also until the next start.",
-    ),
-    (
-        "Test report",
-        "Sends a report without an error in it, to see whether it arrives.",
     ),
     (
         "Version",
@@ -979,6 +1040,18 @@ const TEXTS: &[(&str, &str)] = &[
     ),
     ("Delete", "Deletes the selected contact after asking you."),
     ("Card", "Shows the card of the selected contact."),
+    (
+        "Cards shown",
+        "Which contacts are in the list: those without a card, those whose card is sent or received, or all.",
+    ),
+    (
+        "Many cards",
+        "The buttons are for the contacts you ticked. Without ticks they are for all in the list that still need a card.",
+    ),
+    (
+        "Mark as sent",
+        "Notes for these contacts that their card is sent today.",
+    ),
     ("Waiting cards", "Contacts that still need a card."),
     (
         "Save all",

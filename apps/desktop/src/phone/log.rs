@@ -2,13 +2,17 @@
 
 //! The logbook: contacts day by day, a page to write a new one, one for each contact, and the map.
 
-use gpui::{AnyElement, Context, Div, Stateful, TextAlign, div, prelude::*, px, rgb, uniform_list};
+use gpui::{
+    AnyElement, Context, Div, SharedString, Stateful, TextAlign, div, prelude::*, px, rgb,
+    uniform_list,
+};
 use perfect_sdr_orbit::Location;
 
 use super::Page;
 use super::kit::*;
-use crate::logbook::distance;
+use crate::cards::DESIGN;
 use crate::orbit;
+use crate::own::{LOGGED_AS, OF_CONTACT};
 use crate::records::{Contact, FileWish};
 use crate::screen::mhz;
 use crate::station::*;
@@ -17,6 +21,9 @@ use crate::windows::{Inside, Module};
 
 /// Height of a line of the list. All have the same, so that only those that can be seen are made.
 const LINE: f32 = 62.0;
+
+/// What the own callsign of a contact is called beside that of the other one.
+pub const OF_ME: &str = "My callsign";
 
 /// A line of the list.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -57,9 +64,9 @@ pub fn joined<const N: usize>(parts: [String; N]) -> String {
 }
 
 impl Station {
-    /// Distance to a grid in words, if both places are known.
-    pub fn how_far(&self, grid: &str) -> String {
-        let far = self.sky.home().and_then(|home| distance(grid, home));
+    /// Distance of a contact in words, if both places are known.
+    pub fn how_far(&self, c: &Contact) -> String {
+        let far = self.km_of(c);
         far.map_or(String::new(), |km| format!("{km:.0} km"))
     }
 
@@ -215,7 +222,7 @@ impl Station {
             .h(px(LINE))
             .child(two_lines(
                 c.call.clone(),
-                joined([c.name.clone(), c.grid.clone(), self.how_far(&c.grid), via]),
+                joined([c.name.clone(), c.grid.clone(), self.how_far(c), via]),
             ))
             .child(
                 column()
@@ -293,6 +300,25 @@ impl Station {
             .on_click(Self::act(cx, |s| s.edit("Call")));
         let mut content = vec![call.into_any_element()];
         content.extend((!changing).then(|| self.known_line(cx)).flatten());
+        let own = self.form_callsigns().into_iter().map(|(call, on)| {
+            let chosen = call.clone();
+            chip(SharedString::from(format!("own {call}")), call, on)
+                .on_click(Self::act(cx, move |s| s.choose_form_callsign(&chosen)))
+        });
+        let own: Vec<_> = own.collect();
+        if !own.is_empty() {
+            content.push(
+                column()
+                    .flex_none()
+                    .pt(px(9.0))
+                    .pb(px(6.0))
+                    .border_b_1()
+                    .border_color(rgb(hue().line))
+                    .child(div().px(px(SIDES)).child(self.label(OF_ME, OF_CONTACT, cx)))
+                    .child(strip("own callsigns", own))
+                    .into_any_element(),
+            );
+        }
         content.push(
             row()
                 .flex_none()
@@ -396,20 +422,22 @@ impl Station {
         // The card is drawn 12 pixels away from each side.
         let width = area.0.min(520.0).min(area.1 * 1.3);
         let card = self.within_area(inside, (width, width * 2.0), |s| s.card_picture(&c));
-        let design = self.choice("Card design");
-        let designs = crate::panels::choices("Card design")
-            .iter()
-            .enumerate()
-            .map(|(i, name)| {
-                chip(*name, *name, i == design)
-                    .on_click(Self::act(cx, move |s| s.set_choice("Card design", i)))
-            });
+        let chosen = self.card_design();
+        let designs = Self::entries(DESIGN).into_iter().map(|name| {
+            chip(name, name, name == chosen.name)
+                .on_click(Self::act(cx, move |s| s.choose_card(name)))
+        });
         let mut designs: Vec<_> = designs.collect();
+        // In front, because the others do not fit beside each other.
+        designs.insert(
+            0,
+            chip("edit card", "Edit card", false).on_click(Self::act(cx, Self::open_card_editor)),
+        );
         designs.push(
             chip("save card", "Save card", false).on_click(Self::act(cx, Self::save_selected_card)),
         );
         let who = joined([c.name.clone(), c.grid.clone()]);
-        let far = self.how_far(&c.grid);
+        let far = self.how_far(&c);
         let mut content = vec![
             div()
                 .flex_none()
@@ -446,6 +474,9 @@ impl Station {
             if !value.is_empty() {
                 content.push(self.fact_line(name, name, value.clone(), cx));
             }
+        }
+        if self.logs_several() && !c.own.is_empty() {
+            content.push(self.fact_line(OF_ME, OF_CONTACT, c.own.clone(), cx));
         }
         let (sent, received) = (c.card_sent, c.card == "Received");
         let (id, same) = (c.id.clone(), c.id.clone());
@@ -485,19 +516,28 @@ impl Station {
             "{shown} of {} contacts are in the list.",
             self.contacts.len()
         );
-        let content = vec![
+        let mut content = vec![
             remark(count).into_any_element(),
             self.option_line("Show contacts with card", "Card state", cx),
+        ];
+        if self.logs_several() {
+            content.push(self.option_line("Show contacts of", LOGGED_AS, cx));
+        }
+        content.extend([
             caption("Cards").into_any_element(),
-            self.deed_line("Save all waiting cards", "", cx, Self::ask_save_cards),
-            self.deed_line("Print waiting cards", "", cx, Self::ask_print_cards),
+            self.deed_line("QSL cards", self.card_design().name.clone(), cx, |s| {
+                s.show(Screen::Cards)
+            }),
             caption("ADIF file").into_any_element(),
             self.deed_line("Import contacts", "", cx, |s| {
                 s.file_wish = Some(FileWish::Import)
             }),
-            self.deed_line("Export contacts", "", cx, |s| {
-                s.file_wish = Some(FileWish::Export)
-            }),
+            self.deed_line(
+                "Export contacts",
+                self.only_logged_as().unwrap_or_default(),
+                cx,
+                |s| s.file_wish = Some(FileWish::Export),
+            ),
             caption("Keep safe").into_any_element(),
             self.deed_line("Sync", self.sync_short().0, cx, |s| s.open_settings("Sync")),
             self.deed_line("Save a backup", "", cx, Self::save_backup),
@@ -505,7 +545,7 @@ impl Station {
             self.deed_line("My details", self.text("Callsign").to_string(), cx, |s| {
                 s.open_settings("Station")
             }),
-        ];
+        ]);
         self.rolls("log options", title, content, cx)
     }
 
@@ -524,6 +564,11 @@ impl Station {
                 squares.insert(c.grid.get(..4)?).then_some((*i, place))
             })
             .collect();
+        // Each line begins where the own station was then.
+        let lines: Vec<_> = marks
+            .iter()
+            .filter_map(|(i, place)| Some([spot(self.home_of(&self.contacts[*i])?), *place]))
+            .collect();
         // Beside the list the map only follows it, also to a contact whose place is not known.
         let beside = self.tablet.on && !self.tablet.contact_map;
         let chosen = shown.contains(&self.contact).then_some(self.contact);
@@ -532,16 +577,18 @@ impl Station {
             .or(marks.first().map(|m| m.0).filter(|_| !beside));
         let selected = chosen.map(|i| self.contacts[i].clone());
         let to = selected.as_ref().and_then(|c| grid(&c.grid));
-        let station = self.sky.home().map(spot);
+        let station = match &selected {
+            Some(c) => self.home_of(c),
+            None => self.sky.home(),
+        };
+        let station = station.map(spot);
         let points: Vec<_> = marks.iter().map(|m| m.1).collect();
         let call = selected.as_ref().map(|c| c.call.clone());
         let paint = move |b: &mut crate::draw::Brush| {
             b.land(theme().land, None);
             let pixels = 1.0 / b.scale;
-            if let Some(home) = station {
-                for p in &points {
-                    b.shape(&[home, *p], Some(0.8), rgb(hue().mark));
-                }
+            for line in &lines {
+                b.shape(line, Some(0.8), rgb(hue().mark));
             }
             for p in &points {
                 b.circle(*p, 4.0 * pixels, None, rgb(hue().text_soft));
@@ -585,7 +632,7 @@ impl Station {
                 };
                 (
                     joined([c.call.clone(), c.name.clone()]),
-                    joined([c.grid.clone(), self.how_far(&c.grid), count]),
+                    joined([c.grid.clone(), self.how_far(c), count]),
                 )
             }
         };

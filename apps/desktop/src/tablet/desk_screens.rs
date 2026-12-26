@@ -309,7 +309,8 @@ impl Station {
     // Logbook
 
     pub(super) fn log_desk_head(&self, cx: &mut Context<Self>) -> Div {
-        let chosen = ["Band", "Contact mode", "Card state"].map(|key| self.option(key));
+        let chosen = ["Band", "Contact mode", "Card state", crate::own::LOGGED_AS]
+            .map(|key| self.option(key));
         let chosen: Vec<_> = chosen.into_iter().filter(|o| *o != "All").collect();
         let filter = match chosen.is_empty() {
             true => format!("Filter {DOWN}"),
@@ -345,10 +346,14 @@ impl Station {
                 )
                 .into_any_element();
         };
-        let who = joined([c.name.clone(), c.grid.clone(), self.how_far(&c.grid)]);
+        let who = joined([c.name.clone(), c.grid.clone(), self.how_far(&c)]);
         let place = match c.satellite.as_str() {
             "" => format!("{} MHz {}", c.mhz, c.mode),
             satellite => format!("{} MHz {} by {satellite}", c.mhz, c.mode),
+        };
+        let place = match self.logs_several() && !c.own.is_empty() {
+            true => format!("{place}, as {}", c.own),
+            false => place,
         };
         let reports = joined([
             match c.sent.as_str() {
@@ -402,14 +407,7 @@ impl Station {
         let (sent, received) = (c.card_sent, c.card == "Received");
         let content = (self.tablet.line == Some("Card")).then(|| {
             let (id, same) = (c.id.clone(), c.id.clone());
-            let designs = crate::panels::choices("Card design").iter().copied();
-            let designs = Self::segments(
-                "designs",
-                designs.enumerate(),
-                Some(self.choice("Card design")),
-                cx,
-                |s, i| s.set_choice("Card design", i),
-            );
+            let designs = self.design_chips(cx);
             column().gap(px(8.0)).child(designs).child(
                 row()
                     .gap(px(10.0))
@@ -430,6 +428,7 @@ impl Station {
             (true, _) => "Sent",
             _ => "Not sent",
         };
+        let state = format!("{}, {}", self.card_design().name, state.to_lowercase());
         let card_line = self.value_line("Card", "Card design", state, content, cx);
         let card = card()
             .id("card")

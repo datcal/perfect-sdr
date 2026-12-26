@@ -5,8 +5,8 @@
 use gpui::{Context, Div, Stateful, div, prelude::*, px, rgb, uniform_list};
 
 use super::*;
-use crate::logbook::distance;
-use crate::phone::log::{Line, by_day, day_words, joined};
+use crate::own::{LOGGED_AS, OF_CONTACT};
+use crate::phone::log::{Line, OF_ME, by_day, day_words, joined};
 use crate::records::{Contact, FileWish};
 use crate::screen::mhz;
 use crate::windows::{Inside, Module};
@@ -33,7 +33,7 @@ const COLUMNS: [Column; 11] = [
     }),
     ("Grid", 70.0, |_, c| c.grid.clone()),
     ("km", 52.0, |s, c| {
-        let far = s.sky.home().and_then(|home| distance(&c.grid, home));
+        let far = s.km_of(c);
         far.map_or(String::new(), |km| format!("{km:.0}"))
     }),
     ("Satellite", 78.0, |_, c| c.satellite.clone()),
@@ -162,11 +162,14 @@ impl Station {
             self.list_button(key, pill(key, label, narrow && chosen != "All"), cx)
                 .when(close, |d| d.px(px(10.0)))
         };
-        let filters = [
+        let mut filters = vec![
             filter("Band", "Band"),
             filter("Mode", "Contact mode"),
             filter("Card", "Card state"),
         ];
+        if self.logs_several() {
+            filters.push(filter("As", LOGGED_AS));
+        }
         self.head(Some("Logbook"), cx)
             .child(search)
             .child(div().flex_1())
@@ -328,15 +331,7 @@ impl Station {
         // The card is drawn 12 pixels away from each side.
         let width = wide(if upright { 392.0 } else { 360.0 }) + 24.0;
         let picture = self.within_area(inside, (width, width * 2.0), |s| s.card_picture(&c));
-        let design = self.choice("Card design");
-        let designs = crate::panels::choices("Card design");
-        let designs = Self::segments(
-            "designs",
-            designs.iter().copied().enumerate(),
-            Some(design),
-            cx,
-            |s, i| s.set_choice("Card design", i),
-        );
+        let designs = self.design_chips(cx);
         let (sent, received) = (c.card_sent, c.card == "Received");
         let (id, same) = (c.id.clone(), c.id.clone());
         let buttons = [
@@ -392,7 +387,7 @@ impl Station {
                         })),
                     ),
             );
-        let who = joined([c.name.clone(), c.grid.clone(), self.how_far(&c.grid)]);
+        let who = joined([c.name.clone(), c.grid.clone(), self.how_far(&c)]);
         let map = self.contact_globe(cx).0;
         let map = column()
             .relative()
@@ -570,7 +565,8 @@ impl Station {
                 ],
             ))
             .child(field("Comment", "", cx))
-            .child(columns(2, rest));
+            .child(columns(2, rest))
+            .children(self.own_choice(cx));
         // Save stays in sight however far the fields are scrolled.
         card()
             .flex_none()
@@ -580,6 +576,29 @@ impl Station {
             })
             .child(head)
             .child(self.scrolls("write contact", fields, cx))
+    }
+
+    /// The own callsign of the contact in the fields, if there are several.
+    fn own_choice(&self, cx: &mut Context<Self>) -> Option<Div> {
+        let all = self.form_callsigns();
+        let chips = all.iter().map(|(call, on)| {
+            let chosen = call.clone();
+            let id = SharedString::from(format!("own {call}"));
+            chip(id, call.clone(), *on)
+                .on_click(Self::act(cx, move |s| s.choose_form_callsign(&chosen)))
+        });
+        let chips: Vec<_> = chips.collect();
+        let label = self
+            .label(OF_ME, OF_CONTACT, cx)
+            .text_size(px(small()))
+            .text_color(rgb(hue().text_dim));
+        (!all.is_empty()).then(|| {
+            column()
+                .flex_none()
+                .gap(px(tight(6.0)))
+                .child(label)
+                .child(wrap(chips))
+        })
     }
 
     /// All contacts on a map that fills the screen.
@@ -676,20 +695,17 @@ impl Station {
                     ))
                     .child(deed(
                         "out",
-                        "Export ADIF file".into(),
+                        match self.only_logged_as() {
+                            Some(call) => format!("Export ADIF file of {call}"),
+                            None => "Export ADIF file".into(),
+                        },
                         |s| s.file_wish = Some(FileWish::Export),
                         cx,
                     ))
                     .child(deed(
-                        "save",
-                        "Save waiting cards".into(),
-                        Self::ask_save_cards,
-                        cx,
-                    ))
-                    .child(deed(
-                        "print",
-                        "Print waiting cards".into(),
-                        Self::ask_print_cards,
+                        "qsl",
+                        "QSL cards".into(),
+                        |s| s.show(Screen::Cards),
                         cx,
                     ))
                     .child(deed(

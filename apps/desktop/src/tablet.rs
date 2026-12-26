@@ -7,11 +7,14 @@
 //! What draws a signal, a map or a card is the same as everywhere else. There is no ribbon. Sizes are those of an iPad;
 //! [`tight`], [`wide`] and [`letters`] make them smaller on a computer. What only a computer has is in `desk.rs`.
 
+mod card_editor;
 mod desk;
 mod desk_screens;
 mod desk_settings;
 mod listen;
+mod log_places;
 mod logbook;
+pub mod qsl;
 pub mod quick_log;
 mod recordings;
 mod sat_menus;
@@ -63,6 +66,8 @@ pub struct Tablet {
     globes: [Globe; 3],
     /// The map in the settings that finds the grid locator.
     place: Globe,
+    /// When the wheel moved the page of the settings, which has a map on it.
+    pub page_moved: Option<std::time::Instant>,
     /// The signal is shown below the map of the satellites.
     listening: bool,
     /// Which signal of the followed satellite that page is about, on a computer.
@@ -125,6 +130,9 @@ pub enum Sheet {
     Windows,
     /// What the logbook shows.
     Filter,
+    /// Frequencies and modes for a contact.
+    LogPlaces,
+    LogModes,
     /// Working together with a transceiver on the cable.
     Transceiver,
 }
@@ -471,6 +479,7 @@ impl Station {
             (None, Screen::Satellites) if self.shows_qo100() => self.qo100_wide(cx),
             (None, Screen::Satellites) => self.satellite_screen(cx),
             (None, Screen::Logbook) => self.logbook_page(cx),
+            (None, Screen::Cards) => self.qsl_page(cx),
             (None, Screen::Scan) => self.scan_wide(cx),
             (None, Screen::Sstv) => self.sstv_page(cx),
             (None, Screen::Propagation) => self.propagation_page(cx),
@@ -550,6 +559,7 @@ impl Station {
             ("Listen", "listen", Screen::Receive),
             ("Satellites", "sat", Screen::Satellites),
             ("Logbook", "log", Screen::Logbook),
+            ("QSL cards", "qsl", Screen::Cards),
             ("Scan", "spec", Screen::Scan),
             ("SSTV", "sstv", Screen::Sstv),
             ("Propagation", "map", Screen::Propagation),
@@ -617,6 +627,10 @@ impl Station {
                         .child(format!("{} UTC", &clock()[..5])),
                 )
             })
+            .children(
+                self.has_several_callsigns()
+                    .then(|| self.callsign_button(cx)),
+            )
             .child(entry("Search", "zoom", false).on_click(search))
             .child(
                 entry("Settings", "dsp", page == Some(Page::Settings))
@@ -636,6 +650,37 @@ impl Station {
                         s.open_settings(s.page);
                     })),
             )
+    }
+
+    /// The own callsign in use. A click opens the list with the others.
+    fn callsign_button(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+        let call = self.text("Callsign").trim().to_string();
+        // One such as DL/Q1ABC/P is as wide as the menu.
+        let size = if call.chars().count() > 7 { 11.5 } else { 14.0 };
+        let button = column()
+            .id("callsign in use")
+            .relative()
+            .flex_none()
+            .h(px(sized(52.0, 44.0)))
+            .items_center()
+            .justify_center()
+            .rounded(px(tight(12.0)))
+            .cursor_pointer()
+            .overflow_hidden()
+            .whitespace_nowrap()
+            .bg(rgb(hue().header))
+            .child(
+                bold(call)
+                    .text_size(px(letters(size)))
+                    .line_height(px(wide(18.0)))
+                    .text_color(rgb(hue().text_strong)),
+            )
+            .child(
+                dim(format!("{} {DOWN}", self.text("Grid locator").trim()))
+                    .text_size(px(letters(11.5)))
+                    .line_height(px(wide(15.0))),
+            );
+        self.list_button(crate::own::LIST, button, cx)
     }
 
     /// What was just done or went wrong.
@@ -698,6 +743,7 @@ impl Station {
                     "Listen" => "Listen tab",
                     "Satellites" => "Satellites tab",
                     "Logbook" => "Logbook tab",
+                    "QSL cards" => "QSL cards tab",
                     "Scan" => "Scan tab",
                     "SSTV" => "SSTV tab",
                     "Propagation" => "Propagation tab",
@@ -1016,6 +1062,8 @@ impl Station {
             }
             Sheet::Windows => (Stands::BelowRight("view"), 440.0, self.windows_sheet(cx)),
             Sheet::Filter => (Stands::Below("filter"), 330.0, self.filter_sheet(cx)),
+            Sheet::LogPlaces => (Stands::Below("log place"), 340.0, self.places_sheet(cx)),
+            Sheet::LogModes => (Stands::Below("log modes"), 200.0, self.modes_sheet(cx)),
         };
         Some(self.stand(stands, width, content, cx).into_any_element())
     }
@@ -1207,6 +1255,8 @@ mod tests {
             (Screen::Satellites, None, Sheet::Passes),
             (Screen::Satellites, None, Sheet::OnMap),
             (Screen::Logbook, None, Sheet::LogMore),
+            (Screen::Logbook, None, Sheet::LogPlaces),
+            (Screen::Logbook, None, Sheet::LogModes),
             (Screen::Scan, None, Sheet::ScanMode),
             (Screen::Propagation, None, Sheet::PropagationMap),
             (Screen::Propagation, None, Sheet::WebPages),

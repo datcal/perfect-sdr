@@ -769,6 +769,10 @@ impl Station {
                     .child(self.option_row("Band", "Band", cx))
                     .child(self.option_row("Mode", "Contact mode", cx))
                     .child(self.option_row("Card", "Card state", cx))
+                    .children(
+                        self.logs_several()
+                            .then(|| self.option_row("My callsign", crate::own::LOGGED_AS, cx)),
+                    )
                     .child(self.switch_row(ALL_COLUMNS, ALL_COLUMNS, cx).border_b_0()),
             )
     }

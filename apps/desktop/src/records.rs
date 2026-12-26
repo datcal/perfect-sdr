@@ -6,6 +6,7 @@
 //! disk; if that fails the person is told, and what they typed stays in the fields.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use gpui::Context;
 #[cfg(not(target_os = "ios"))]
@@ -14,11 +15,12 @@ use std::collections::BTreeMap;
 
 use perfect_sdr_logbook::{Card, Contact as Entry, Fields, Store, adif, new_id};
 
+use crate::card::{Design, Facts};
 use crate::files::{self, Folder};
+use crate::own::OF_CONTACT;
 use crate::panels::GROUPS;
 use crate::station::*;
-use crate::theme::theme;
-use crate::{card, config, print};
+use crate::{config, print};
 
 /// A contact as the screens show it.
 #[derive(Clone, Default)]
@@ -36,6 +38,9 @@ pub struct Contact {
     pub received: String,
     pub grid: String,
     pub satellite: String,
+    /// The own callsign and place at that time, in capital letters.
+    pub own: String,
+    pub own_grid: String,
     pub comment: String,
     /// State of the card: "Make card", "Sent", "Received" or "No card".
     pub card: &'static str,
@@ -67,6 +72,8 @@ impl Contact {
             received: text("RST_RCVD"),
             grid: text("GRIDSQUARE").to_uppercase(),
             satellite: text("SAT_NAME"),
+            own: text("STATION_CALLSIGN").to_uppercase(),
+            own_grid: text("MY_GRIDSQUARE").to_uppercase(),
             comment: text("COMMENT"),
             card: entry.card().label(),
             card_sent: entry.card_sent(),
@@ -198,6 +205,10 @@ pub struct Records {
     memories: Kept,
     /// Settings that are the same on all devices, each with its name as id.
     settings: Kept,
+    /// Own designs of QSL cards for the other devices, and their pictures.
+    designs: Kept,
+    /// Another device has changed them.
+    new_designs: bool,
 }
 
 impl Records {
@@ -213,6 +224,8 @@ impl Records {
             device: device.into(),
             contacts: open("logbook", device),
             settings: open("settings", device),
+            designs: open("designs", device),
+            new_designs: false,
             memories,
         }
     }
@@ -270,6 +283,56 @@ impl Records {
         })
     }
 
+    /// Reads what came from other devices.
+    pub fn look_at_designs(&mut self) {
+        match &mut self.designs {
+            Ok(store) => match store.refresh() {
+                Ok(new) => self.new_designs |= new,
+                Err(e) => log::error!(target: "files", "Cannot read the designs again: {e}"),
+            },
+            Err(_) => {
+                self.designs = open("designs", &self.device);
+                self.new_designs |= self.designs.is_ok();
+            }
+        }
+    }
+
+    /// The shared designs with their texts; `None` is one that was deleted.
+    pub fn designs(&self) -> BTreeMap<String, Option<String>> {
+        let store = self.designs.iter();
+        let every = store.flat_map(Store::every);
+        every
+            .filter(|(id, _)| id.starts_with("design "))
+            .map(|(id, fields)| (id.into(), fields.and_then(|f| f.get("DESIGN").cloned())))
+            .collect()
+    }
+
+    pub fn design_picture(&self, name: &str) -> Option<String> {
+        self.designs.as_ref().ok()?.get(name)?.get("DATA").cloned()
+    }
+
+    /// Shares a design. A picture that is already there is not written again.
+    pub fn save_design(
+        &mut self,
+        id: &str,
+        text: &str,
+        pictures: BTreeMap<String, String>,
+    ) -> Result<(), String> {
+        change(&mut self.designs, |s| {
+            let mut new: Vec<_> = pictures
+                .into_iter()
+                .filter(|(name, _)| s.get(name).is_none())
+                .map(|(name, data)| (name, Fields::from([("DATA".into(), data)])))
+                .collect();
+            new.push((id.into(), Fields::from([("DESIGN".into(), text.into())])));
+            s.put(new)
+        })
+    }
+
+    pub fn delete_design(&mut self, id: &str) -> Result<(), String> {
+        change(&mut self.designs, |s| s.delete(&[id.to_string()]))
+    }
+
     /// Reads what other programs changed, and tries again what could not be read.
     fn refresh(&mut self) -> bool {
         let mut changed = false;
@@ -303,6 +366,8 @@ pub enum FileWish {
     Recording,
     /// The folder that all devices share.
     SyncFolder,
+    /// For the card editor.
+    CardPicture,
 }
 
 /// What a question in the middle of the window is about.
@@ -311,12 +376,18 @@ pub enum Ask {
     DeleteContact(String),
     DeleteMemory(String),
     DeleteRecording(PathBuf),
+    DeleteCardDesign(String),
+    RemoveCallsign(String),
     SaveCards,
     PrintCards,
+    MarkCards,
 }
 
 /// Largest ADIF file that is read; a million contacts are less.
 const LARGEST: u64 = 500 << 20;
+
+/// Which contacts the screen for cards shows.
+pub const PILE: &str = "Cards shown";
 
 /// So many cards are drawn at once. More are hardly meant, for example after an import.
 const MOST_CARDS: usize = 500;
@@ -359,6 +430,7 @@ impl Station {
         self.contact = selected
             .and_then(|id| self.contacts.iter().position(|c| c.id == id))
             .unwrap_or(0);
+        self.list_logged();
         let mut memories: Vec<(u64, Memory)> = match &self.records.memories {
             Ok(store) => store
                 .all()
@@ -375,6 +447,8 @@ impl Station {
         if self.records.refresh() {
             self.list_records();
         }
+        self.records.look_at_designs();
+        self.cards.changed |= std::mem::take(&mut self.records.new_designs);
     }
 
     // Contacts
@@ -459,6 +533,13 @@ impl Station {
                     entry.set_time(self.text("UTC"))?;
                 }
             }
+            let own = self.text(OF_CONTACT);
+            if changed.is_some() && own != entry.get("STATION_CALLSIGN").to_uppercase() {
+                entry.set("STATION_CALLSIGN", own);
+                if let Some(grid) = self.grid_of_own(own) {
+                    entry.set("MY_GRIDSQUARE", &grid);
+                }
+            }
             if changed.is_some() || by_hand {
                 let mhz = self.text("MHz").trim().replace(',', ".");
                 if mhz != entry.mhz() {
@@ -540,6 +621,7 @@ impl Station {
             ("UTC", c.time),
             ("MHz", c.mhz),
             ("Mode", c.mode),
+            (OF_CONTACT, c.own),
         ] {
             self.texts.insert(field, text);
         }
@@ -580,10 +662,24 @@ impl Station {
                     "Delete",
                 )
             }
+            Some(Ask::DeleteCardDesign(name)) => (
+                format!("Delete the card design {name}? It cannot be brought back."),
+                "Delete",
+            ),
+            Some(Ask::RemoveCallsign(id)) => {
+                let own = self.own_callsigns().into_iter().find(|o| o.id == *id);
+                let call = own.map_or("this callsign".into(), |o| o.call().to_string());
+                (
+                    format!(
+                        "Remove {call} from your callsigns? Contacts made with it stay in the logbook."
+                    ),
+                    "Remove",
+                )
+            }
             Some(Ask::SaveCards) => {
                 let count = plural(self.waiting_cards().map_or(0, |w| w.len()), "card");
                 (
-                    format!("Save {count} as pictures? Only contacts in the list that need one."),
+                    format!("Save {count} as pictures?{}", self.which_cards()),
                     "Save",
                 )
             }
@@ -591,9 +687,17 @@ impl Station {
                 let count = plural(self.waiting_cards().map_or(0, |w| w.len()), "card");
                 (
                     format!(
-                        "Make a PDF of {count} to print? Four fit on an A4 page. Only contacts in the list that need one."
+                        "Make a PDF of {count} to print? Four fit on an A4 page.{}",
+                        self.which_cards()
                     ),
                     "Make PDF",
+                )
+            }
+            Some(Ask::MarkCards) => {
+                let count = plural(self.waiting_cards().map_or(0, |w| w.len()), "card");
+                (
+                    format!("Note that {count} went out today?{}", self.which_cards()),
+                    "Mark as sent",
                 )
             }
             None => (String::new(), "Close"),
@@ -606,8 +710,11 @@ impl Station {
             Some(Ask::DeleteContact(id)) => self.delete_contact(&id),
             Some(Ask::DeleteMemory(id)) => self.delete_memory(&id),
             Some(Ask::DeleteRecording(path)) => self.delete_recording(&path),
+            Some(Ask::DeleteCardDesign(name)) => self.delete_design(&name),
+            Some(Ask::RemoveCallsign(id)) => self.remove_callsign(&id),
             Some(Ask::SaveCards) => self.save_cards(cx),
             Some(Ask::PrintCards) => self.print_cards(cx),
+            Some(Ask::MarkCards) => self.mark_cards(),
             None => return,
         };
         self.tell(result);
@@ -670,13 +777,15 @@ impl Station {
         self.import(&file)
     }
 
-    fn adif(&self) -> Result<(String, usize), String> {
+    /// All contacts, or only those with this own callsign.
+    fn adif(&self, own: Option<&str>) -> Result<(String, usize), String> {
         let store = self.records.contacts.as_ref().map_err(|e| e.clone())?;
         // Oldest first, as other programs write them.
         let entries: Vec<Entry> = self
             .contacts
             .iter()
             .rev()
+            .filter(|c| own.is_none_or(|own| c.own == own))
             .filter_map(|c| {
                 Some(Entry {
                     fields: store.get(&c.id)?.clone(),
@@ -688,8 +797,8 @@ impl Station {
         Ok((text, entries.len()))
     }
 
-    pub fn export_file(&mut self, path: &Path) -> Result<String, String> {
-        let (text, count) = self.adif()?;
+    pub fn export_file(&mut self, path: &Path, own: Option<&str>) -> Result<String, String> {
+        let (text, count) = self.adif(own)?;
         perfect_sdr_logbook::write_safely(path, text.as_bytes())
             .map_err(|e| format!("Cannot write {}: {e}", path.display()))?;
         Ok(format!(
@@ -699,16 +808,26 @@ impl Station {
         ))
     }
 
-    /// Writes all contacts into a new file in the documents folder.
-    pub fn backup(&mut self, name: &str) -> Result<(String, PathBuf), String> {
+    /// The name of an ADIF file.
+    fn export_name(&self) -> String {
+        let own = self.only_logged_as().map(|c| format!("{c} "));
+        files::clean(&format!("Logbook {}{}", own.unwrap_or_default(), date())) + ".adi"
+    }
+
+    /// Writes all contacts, or those with this own callsign, into a new file in the documents folder.
+    pub fn backup(&mut self, name: &str, own: Option<&str>) -> Result<(String, PathBuf), String> {
         let folder = files::folder(Folder::Documents)?;
         let time = clock()[..5].replace(':', "");
+        let name = match own {
+            Some(own) => files::clean(&format!("{name} {own}")),
+            None => name.into(),
+        };
         let path = files::free(&folder, &format!("{name} {} {time}", date()), "adi");
-        Ok((self.export_file(&path)?, path))
+        Ok((self.export_file(&path, own)?, path))
     }
 
     pub fn save_backup(&mut self) {
-        let result = self.backup("Logbook backup").map(|done| done.0);
+        let result = self.backup("Logbook backup", None).map(|done| done.0);
         self.tell(result);
     }
 
@@ -728,11 +847,11 @@ impl Station {
         use crate::ios::{Choice, choose};
         self.choosing = Some((wish, String::new()));
         match wish {
-            FileWish::Import | FileWish::Recording => choose(Choice::Open),
+            FileWish::Import | FileWish::Recording | FileWish::CardPicture => choose(Choice::Open),
             FileWish::SyncFolder => choose(Choice::Folder),
             FileWish::Export => {
-                let path = std::env::temp_dir().join(format!("Logbook {}.adi", date()));
-                self.export_file(&path)?;
+                let path = std::env::temp_dir().join(self.export_name());
+                self.export_file(&path, self.only_logged_as())?;
                 self.choosing = Some((wish, "The logbook is saved".into()));
                 choose(Choice::Save(&path))
             }
@@ -754,6 +873,7 @@ impl Station {
                 self.tell(Ok(done));
             }
             FileWish::Recording => self.play_chosen(&path),
+            FileWish::CardPicture => self.use_picture(&path),
             FileWish::SyncFolder => self.use_sync_folder(&path),
         }
     }
@@ -792,22 +912,23 @@ impl Station {
                 })
                 .detach();
             }
-            FileWish::Recording => {
+            FileWish::Recording | FileWish::CardPicture => {
+                let plays = matches!(wish, FileWish::Recording);
                 let paths = cx.prompt_for_paths(PathPromptOptions {
                     files: true,
                     directories: false,
                     multiple: false,
-                    prompt: Some("Play".into()),
+                    prompt: Some(if plays { "Play" } else { "Use this picture" }.into()),
                 });
                 cx.spawn(async move |this, cx| {
                     let chosen = paths.await;
                     let _ = this.update(cx, |this, cx| {
                         match chosen {
-                            Ok(Ok(Some(paths))) => {
-                                if let Some(path) = paths.first() {
-                                    this.play_chosen(path);
-                                }
-                            }
+                            Ok(Ok(Some(paths))) => match paths.first() {
+                                Some(path) if plays => this.play_chosen(path),
+                                Some(path) => this.use_picture(path),
+                                None => {}
+                            },
                             Ok(Err(e)) => this.say(format!("No window to choose a file: {e}")),
                             _ => return,
                         }
@@ -845,15 +966,16 @@ impl Station {
             FileWish::Export => {
                 // The window of the desktop starts in a folder that exists.
                 let _ = std::fs::create_dir_all(&folder);
-                let name = format!("Logbook {}.adi", date());
+                let name = self.export_name();
+                let own = self.only_logged_as();
                 let path = cx.prompt_for_new_path(&folder, Some(&name));
                 cx.spawn(async move |this, cx| {
                     let chosen = path.await;
                     let _ = this.update(cx, |this, cx| {
                         let result = match chosen {
-                            Ok(Ok(Some(path))) => this.export_file(&path),
+                            Ok(Ok(Some(path))) => this.export_file(&path, own),
                             // Without such a window the file goes where the backups are.
-                            Ok(Err(_)) => this.backup("Logbook").map(|done| done.0),
+                            Ok(Err(_)) => this.backup("Logbook", own).map(|done| done.0),
                             _ => return,
                         };
                         this.tell(result);
@@ -868,24 +990,25 @@ impl Station {
     // Cards
 
     /// Folder and name for the picture of a card, and what is needed to draw it.
-    fn card_job(&self) -> Result<(PathBuf, usize, String, String), String> {
-        let own = self.text("Callsign").trim().to_uppercase();
-        if own.is_empty() {
+    fn card_job(&self) -> Result<(PathBuf, Arc<Design>), String> {
+        if self.text("Callsign").trim().is_empty() {
             return Err("Enter your callsign first".into());
         }
-        let folder = files::folder(Folder::Pictures)?;
-        Ok((
-            folder,
-            self.choice("Card design"),
-            own,
-            theme().font.to_string(),
-        ))
+        Ok((files::folder(Folder::Pictures)?, self.card_design()))
+    }
+
+    fn with_facts(&self, contacts: Vec<Contact>) -> Vec<(Contact, Facts)> {
+        let facts = |c: Contact| {
+            let facts = self.card_facts(&c);
+            (c, facts)
+        };
+        contacts.into_iter().map(facts).collect()
     }
 
     pub fn save_card(&mut self, id: &str) -> Result<PathBuf, String> {
-        let (folder, design, own, font) = self.card_job()?;
+        let (folder, design) = self.card_job()?;
         let contact = self.contact_by_id(id).ok_or("There is no such contact")?;
-        write_card(&folder, design, &own, &font, contact)
+        write_card(&folder, &design, &self.card_facts(contact), contact)
     }
 
     pub fn save_selected_card(&mut self) {
@@ -900,14 +1023,40 @@ impl Station {
         self.tell(result.map(|path| format!("Saved: {}", path.display())));
     }
 
-    /// The contacts in the list whose card is still to be made.
+    pub fn tick_card(&mut self, id: &str) {
+        if !self.cards.ticked.remove(id) {
+            self.cards.ticked.insert(id.into());
+        }
+    }
+
+    /// The contacts that are ticked on the screen for cards, or else those in the list whose card is still to be made.
+    fn chosen_cards(&self) -> (Vec<&Contact>, bool) {
+        let shown = self.contacts_shown().into_iter().map(|i| &self.contacts[i]);
+        let mut shown: Vec<&Contact> = shown.collect();
+        let is_ticked = |c: &&Contact| self.cards.ticked.contains(&c.id);
+        if self.screen == Screen::Cards && shown.iter().any(is_ticked) {
+            shown.retain(is_ticked);
+            return (shown, true);
+        }
+        shown.retain(|c| c.card == Card::Make.label());
+        (shown, false)
+    }
+
+    /// How many cards the buttons for several are about, and whether these are ticked.
+    pub fn cards_at_once(&self) -> (usize, bool) {
+        let (cards, ticked) = self.chosen_cards();
+        (cards.len(), ticked)
+    }
+
+    fn which_cards(&self) -> &'static str {
+        match self.chosen_cards().1 {
+            true => "",
+            false => " Only contacts in the list that need one.",
+        }
+    }
+
     fn waiting_cards(&self) -> Result<Vec<Contact>, String> {
-        let shown = self.contacts_shown().into_iter();
-        let waiting: Vec<Contact> = shown
-            .map(|i| &self.contacts[i])
-            .filter(|c| c.card == Card::Make.label())
-            .cloned()
-            .collect();
+        let waiting: Vec<Contact> = self.chosen_cards().0.into_iter().cloned().collect();
         match waiting.len() {
             0 => Err("No contact in the list needs a card".into()),
             n if n > MOST_CARDS => Err(format!(
@@ -925,6 +1074,30 @@ impl Station {
         self.ask_cards(Ask::PrintCards);
     }
 
+    pub fn ask_mark_cards(&mut self) {
+        match self.waiting_cards() {
+            Ok(_) => self.ask(Ask::MarkCards),
+            Err(e) => _ = self.tell(Err(e)),
+        }
+    }
+
+    /// Notes that the cards are sent.
+    pub fn mark_cards(&mut self) -> Result<String, String> {
+        let today = today();
+        let mut changed = Vec::new();
+        for contact in self.waiting_cards()? {
+            if let Some(mut entry) = self.entry(&contact.id) {
+                entry.set_card_sent(true, &today);
+                changed.push((contact.id, entry.fields));
+            }
+        }
+        let count = plural(changed.len(), "card");
+        change(&mut self.records.contacts, |s| s.put(changed))?;
+        self.cards.ticked.clear();
+        self.list_records();
+        Ok(format!("{count} marked as sent"))
+    }
+
     fn ask_cards(&mut self, ask: Ask) {
         if let Err(e) = self.card_job() {
             self.open_settings("Station");
@@ -939,14 +1112,14 @@ impl Station {
 
     /// Draws all waiting cards beside the window, which goes on.
     pub fn save_cards(&mut self, cx: &mut Context<Self>) -> Result<String, String> {
-        let (folder, design, own, font) = self.card_job()?;
-        let contacts = self.waiting_cards()?;
+        let (folder, design) = self.card_job()?;
+        let contacts = self.with_facts(self.waiting_cards()?);
         let what = format!("{} in {}", plural(contacts.len(), "card"), folder.display());
         let done = format!("Saved {what}");
         let work = cx.background_executor().spawn(async move {
             contacts
                 .iter()
-                .try_for_each(|c| write_card(&folder, design, &own, &font, c).map(|_| ()))
+                .try_for_each(|(c, facts)| write_card(&folder, &design, facts, c).map(|_| ()))
         });
         cx.spawn(async move |this, cx| {
             let result = work.await.map(|()| done);
@@ -980,7 +1153,8 @@ impl Station {
         contacts: Vec<Contact>,
         cx: &mut Context<Self>,
     ) -> Result<String, String> {
-        let (_, design, own, font) = self.card_job()?;
+        let (_, design) = self.card_job()?;
+        let contacts = self.with_facts(contacts);
         let name = format!("QSL cards {} {}", date(), clock_at(now()).replace(':', ""));
         let path = files::folder(Folder::Documents)?.join(format!("{name}.pdf"));
         let what = format!("{} in {}", plural(contacts.len(), "card"), path.display());
@@ -988,7 +1162,7 @@ impl Station {
         let work = cx.background_executor().spawn(async move {
             let cards = contacts
                 .iter()
-                .map(|c| card::png(design, &own, &font, c))
+                .map(|(_, facts)| design.png(facts))
                 .collect::<Result<Vec<_>, _>>()?;
             perfect_sdr_logbook::write_safely(&file, &print::pdf(&cards)?)
                 .map_err(|e| format!("Cannot write {}: {e}", file.display()))
@@ -1113,12 +1287,11 @@ impl Station {
 
 fn write_card(
     folder: &Path,
-    design: usize,
-    own: &str,
-    font: &str,
+    design: &Design,
+    facts: &Facts,
     c: &Contact,
 ) -> Result<PathBuf, String> {
-    let file = card::png(design, own, font, c)?;
+    let file = design.png(facts)?;
     // A card that is made again replaces the older picture of the same contact.
     let name = format!("QSL {} {} {}", c.call, c.date, c.time.replace(':', ""));
     let path = folder.join(format!("{}.png", files::clean(name.trim())));

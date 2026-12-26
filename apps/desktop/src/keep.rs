@@ -7,16 +7,19 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
+use crate::cards;
 use crate::catalog;
 use crate::commands::{LAYOUTS, SLIDERS, switches};
 use crate::layouts;
 use crate::orbit::SATELLITES;
+use crate::own;
 use crate::panels::CHOICES;
 use crate::qo100;
 use crate::schedule;
 use crate::station::*;
 use crate::sync;
 use crate::tablet::quick_log;
+use crate::themes;
 
 /// Switches that start the same way every time, so that nothing is recorded or opened to others by itself.
 const NEVER: [&str; 5] = [
@@ -37,14 +40,19 @@ const ELSEWHERE: [&str; 5] = [
 ];
 
 /// Filters of the logbook, which would hide contacts after a start, and what was looked for.
-const PASSING: [&str; 8] = [
+const PASSING: [&str; 13] = [
     crate::address::FIND,
     quick_log::LINE,
+    quick_log::TYPED,
     catalog::FIND,
     "Search",
     "Band",
     "Contact mode",
     "Card state",
+    own::LOGGED_AS,
+    own::NEW,
+    own::OF_CONTACT,
+    crate::records::PILE,
     "Group",
 ];
 
@@ -57,6 +65,7 @@ fn is_kept(name: &str) -> bool {
     let mut others = NEVER.iter().chain(&ELSEWHERE).chain(&PASSING).chain(view);
     !others.any(|o| *o == name)
         && !FORM.contains(&name)
+        && !cards::TYPED.contains(&name)
         && !ADDRESSES.contains(&name)
         && ![crate::phone::NEW, crate::phone::PORT].contains(&name)
         && !sync::SECRETS.contains(&name)
@@ -115,7 +124,10 @@ impl Station {
         let number = |name: &str| set.get(name)?.parse::<f64>().ok();
         for (name, value) in set.iter().filter(|s| is_kept(s.0)) {
             if let Some(option) = self.options.keys().copied().find(|o| o == name) {
-                if let Some(value) = Self::entries(option).into_iter().find(|e| e == value) {
+                // The design can be on another device only. Its name stays until there is another choice.
+                if option == cards::DESIGN {
+                    self.options.insert(option, themes::keep(value));
+                } else if let Some(value) = Self::entries(option).into_iter().find(|e| e == value) {
                     self.options.insert(option, value);
                 }
             } else if let Some(text) = self.texts.keys().copied().find(|t| t == name) {
@@ -144,6 +156,7 @@ impl Station {
         if let Some(satellite) = set.get(FOLLOWED).and_then(followed) {
             self.tracked = satellite;
         }
+        self.learn_callsigns();
     }
 
     /// Sets one of them while the app runs, because it was changed on another device; `None` is the first state.
@@ -154,6 +167,14 @@ impl Station {
                 None => _ = self.config.set.remove(name),
             }
             self.learn_satellites();
+            return;
+        }
+        // They are taken over together, once all news are there.
+        if own::is_line(name) {
+            match value {
+                Some(value) => _ = self.config.set.insert(name.into(), value.into()),
+                None => _ = self.config.set.remove(name),
+            }
             return;
         }
         if !is_kept(name) {
@@ -168,7 +189,10 @@ impl Station {
             }
         } else if let Some(usual) = self.defaults.option(name) {
             let option = self.options.keys().copied().find(|o| *o == name);
-            let entry = Self::entries(name).into_iter().find(|e| Some(*e) == value);
+            let entry = match name {
+                cards::DESIGN => value.map(themes::keep),
+                _ => Self::entries(name).into_iter().find(|e| Some(*e) == value),
+            };
             if let Some(option) = option {
                 self.options.insert(option, entry.unwrap_or(usual));
             }
@@ -183,6 +207,7 @@ impl Station {
 
     /// Notes the controls in the settings.
     pub fn note_controls(&mut self) {
+        self.note_callsigns();
         let start = &self.defaults;
         let mut now: Vec<(&'static str, Option<String>)> = Vec::new();
         for name in switches() {

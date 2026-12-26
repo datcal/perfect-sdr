@@ -24,17 +24,18 @@ use perfect_sdr_orbit::Location;
 
 use crate::address::{self, Finder};
 use crate::borders::{Border, Pull};
+use crate::cards::{self, Cards};
 use crate::catalog::{self, Catalog};
 use crate::choice::{At, Choice, next_number};
 use crate::config::{self, Config, Heard};
 use crate::correct;
 use crate::files::{self, Folder};
-use crate::journal;
 use crate::keep::Defaults;
 use crate::layouts;
 use crate::mcp;
 use crate::measure::Measuring;
 use crate::orbit::{SATELLITES, Sky};
+use crate::own::{self, Owns};
 use crate::passes::{self, Watch};
 use crate::phone::Phone;
 use crate::playback::Player;
@@ -50,6 +51,7 @@ use crate::scroll::{Scrolled, Typing};
 use crate::search::Search;
 use crate::sound::{self, Output};
 use crate::stay::Stay;
+use crate::streets::Streets;
 use crate::sync::{self, Sync};
 use crate::tablet::{Tablet, fits_ipad, quick_log};
 use crate::themes::{self, Signal, theme};
@@ -550,17 +552,19 @@ pub enum Screen {
     Propagation,
     Sstv,
     Logbook,
+    Cards,
     Transmit,
 }
 
 impl Screen {
-    pub const ALL: [Screen; 7] = [
+    pub const ALL: [Screen; 8] = [
         Screen::Receive,
         Screen::Scan,
         Screen::Satellites,
         Screen::Propagation,
         Screen::Sstv,
         Screen::Logbook,
+        Screen::Cards,
         Screen::Transmit,
     ];
 
@@ -572,6 +576,7 @@ impl Screen {
             Screen::Propagation => "Propagation",
             Screen::Sstv => "SSTV",
             Screen::Logbook => "Logbook",
+            Screen::Cards => "QSL cards",
             Screen::Transmit => "Transmit",
         }
     }
@@ -754,8 +759,6 @@ pub struct Station {
     pub open_log: bool,
     /// The error report that is shown, by its id.
     pub open_report: Option<String>,
-    /// The text field that gets what was copied elsewhere.
-    pub paste: Option<&'static str>,
     /// The folder with the recordings is to be opened, on the SSTV screen that with the pictures.
     pub open_recordings: bool,
     /// A picture of the main window is to be saved.
@@ -790,6 +793,9 @@ pub struct Station {
     pub memory: Option<String>,
     pub question: Option<Ask>,
     /// A window to choose a file is to be opened.
+    /// The QSL cards and their editor.
+    pub cards: Cards,
+    pub own: Owns,
     pub file_wish: Option<FileWish>,
     /// What the open window for files is for, and what to say when it worked.
     #[cfg(target_os = "ios")]
@@ -803,6 +809,7 @@ pub struct Station {
     /// Satellites that can be added.
     pub catalog: Catalog,
     pub finder: Finder,
+    pub streets: Streets,
     pub propagation: Propagation,
     pub transponder: Transponder,
     pub scan: Scan,
@@ -897,6 +904,8 @@ enum Drag {
     Box,
     /// The map of the screen, held here.
     Globe(Point<Pixels>),
+    /// Something on a QSL card, see `cards.rs`.
+    Part,
 }
 
 /// The text that was copied, in this app or in another one.
@@ -956,6 +965,7 @@ impl Station {
                 ("Comment", String::new()),
                 ("Search", String::new()),
                 (quick_log::LINE, String::new()),
+                (quick_log::TYPED, String::new()),
                 (quick_log::MHZ, String::new()),
                 (quick_log::MODE, String::new()),
                 (catalog::FIND, String::new()),
@@ -963,8 +973,17 @@ impl Station {
                 ("Sent", "59".into()),
                 ("Received", "59".into()),
                 ("Callsign", String::new()),
+                (own::NEW, String::new()),
+                (own::OF_CONTACT, String::new()),
                 ("Grid locator", String::new()),
                 ("Height, m", String::new()),
+                (cards::OWN[0].0, String::new()),
+                (cards::OWN[1].0, String::new()),
+                (cards::OWN[2].0, String::new()),
+                (cards::OWN[3].0, String::new()),
+                (cards::NAME, String::new()),
+                (cards::WORDS, String::new()),
+                (cards::COLOR, String::new()),
                 (passes::TICKS, String::new()),
                 (schedule::PLANS, String::new()),
                 (schedule::DATE, String::new()),
@@ -987,7 +1006,6 @@ impl Station {
                 (transceiver::ADDRESS, String::new()),
                 (transceiver::USER, String::new()),
                 (transceiver::PASSWORD, String::new()),
-                (journal::ADDRESS, String::new()),
             ]),
             opens_full: start.config.main.as_ref().is_some_and(|p| p.full),
             config: start.config,
@@ -1021,7 +1039,6 @@ impl Station {
             open_themes: false,
             open_log: false,
             open_report: None,
-            paste: None,
             open_recordings: false,
             photo: false,
             pictures: Default::default(),
@@ -1066,6 +1083,10 @@ impl Station {
                 ("Speed", "Normal"),
                 ("Resolution", "Medium"),
                 ("Theme", themes::DEFAULT),
+                (
+                    cards::DESIGN,
+                    themes::keep(&crate::card::built_in()[0].name),
+                ),
                 ("Signal display", FROM_THEME),
                 ("Window", "Blackman-Harris"),
                 ("Hours ahead", "6 h"),
@@ -1073,12 +1094,16 @@ impl Station {
                 ("Band", "All"),
                 ("Contact mode", "All"),
                 ("Card state", "All"),
+                (own::LOGGED_AS, "All"),
+                (crate::records::PILE, "To make"),
             ]),
             choices: HashMap::new(),
             records,
             shared: Sync::default(),
             updates: Updates::new(),
             transceiver: Transceiver::default(),
+            cards: Cards::default(),
+            own: Owns::default(),
             contacts: Vec::new(),
             contact: 0,
             changing: None,
@@ -1093,6 +1118,7 @@ impl Station {
             sky: Sky::new(),
             catalog: Catalog::default(),
             finder: Finder::default(),
+            streets: Streets::default(),
             propagation: Propagation::new(),
             transponder: Transponder::default(),
             scan: Scan::new(),
@@ -1133,6 +1159,7 @@ impl Station {
             remote: false,
         };
         station.prepare_scan();
+        station.reload_cards();
         station.defaults = station.defaults();
         station.restore();
         station.start_sound();
@@ -1291,6 +1318,7 @@ impl Station {
         self.at(At::On(Screen::Satellites), Self::note_transponder);
         self.at(At::On(self.talking_screen()), Self::follow_transponder);
         self.follow_propagation(cx);
+        self.follow_cards(cx);
         if self.ticks.is_multiple_of(20) {
             self.follow_themes();
             self.follow_updates(cx);
@@ -1306,23 +1334,13 @@ impl Station {
         {
             files::show(&file, cx);
         }
-        if let Some(field) = self.paste.take() {
-            match copied(cx) {
-                Some(text) => {
-                    self.texts.insert(field, text.trim().to_string());
-                }
-                None if cfg!(target_os = "ios") => self.say(
-                    "There is no text to paste. Copy it again, and allow pasting if the iPad asks",
-                ),
-                None => self.say("There is no text to paste"),
-            }
-        }
         if let Some(wish) = self.file_wish.take() {
             self.choose_file(wish, cx);
         }
         if self.ticks.is_multiple_of(80) {
             self.follow_records();
             self.follow_sync();
+            self.share_designs();
             self.follow_journal();
         }
         if let Some(page) = self.shared.open.take() {
@@ -1821,6 +1839,9 @@ impl Station {
     }
 
     pub fn set_option(&mut self, name: &'static str, value: &'static str) {
+        if name == cards::DESIGN {
+            self.leave_design();
+        }
         match Palette::ALL
             .into_iter()
             .find(|p| name == "Colors" && p.label() == value)
@@ -1853,6 +1874,7 @@ impl Station {
                 self.transponder.near.borrow_mut().set_row_time(time);
             }
             "AGC" | rewind::KEEP | rewind::LEAD => self.sync(),
+            cards::DESIGN => self.fill_card_fields(),
             "Bandwidth" | "Resolution" | "Window" => {
                 self.sync();
                 if self.radios.iter().all(Radio::is_sample) {
@@ -1888,7 +1910,11 @@ impl Station {
     }
 
     pub fn show(&mut self, screen: Screen) {
+        self.close_card_editor();
         self.screen = screen;
+        if screen == Screen::Cards {
+            self.fill_card_fields();
+        }
         self.leave_page();
         self.popup = None;
         self.menu = None;
@@ -1902,6 +1928,7 @@ impl Station {
     }
 
     pub fn open_settings(&mut self, page: &'static str) {
+        self.close_card_editor();
         self.page = page;
         self.dialog = Some(Dialog::Settings);
     }
@@ -3032,6 +3059,7 @@ impl Station {
         match drag {
             Drag::Slider(slider) => self.slide(slider, position),
             Drag::Box => self.pull_box(position),
+            Drag::Part => self.drag_part(position),
             Drag::Scroll(name, from, place) => self.pull_bar(name, place, position.y - from),
             Drag::Level(_, from, floor) => {
                 let moved = f32::from(position.y - from);
@@ -3078,10 +3106,16 @@ impl Station {
         self.dragging = Some(Drag::Globe(position));
     }
 
+    /// Something on a card is in the hand.
+    pub fn hold_part(&mut self) {
+        self.dragging = Some(Drag::Part);
+    }
+
     pub fn released(&mut self) {
         match self.dragging.take() {
             Some(Drag::Border(_) | Drag::Axis(_)) => self.save(),
             Some(Drag::Box) => self.drop_box(),
+            Some(Drag::Part) => self.drop_part(),
             // The sound follows when the waterfall is where it should be.
             Some(Drag::Time(device, ..)) => {
                 let time = self.radio(device).and_then(|r| r.scope.borrow().past());
@@ -3119,7 +3153,7 @@ impl Station {
 
     fn edit_key(&mut self, field: &'static str, event: &KeyDownEvent, cx: &mut Context<Self>) {
         let key = &event.keystroke;
-        self.unsaved = true;
+        self.unsaved |= !cards::TYPED.contains(&field);
         if quick_log::FIELDS.contains(&field) {
             let paste = key.modifiers.secondary(cx) && key.key == "v";
             return self.quick_key(field, key, paste.then(|| copied(cx)).flatten(), cx);
@@ -3138,9 +3172,11 @@ impl Station {
                     match field {
                         _ if FORM.contains(&field) => self.save_contact(),
                         "Memory name" => self.rename_memory(),
+                        own::NEW => self.add_typed_callsign(),
                         address::FIND => self.find_address(),
                         crate::phone::NEW | crate::phone::PORT => self.connect_typed(),
                         layouts::NAME => self.save_typed_layout(),
+                        cards::NAME => self.card_name_typed(),
                         _ if schedule::FIELDS.contains(&field) => self.add_typed_plan(),
                         transmit::TEXT => self.send_morse(),
                         _ if let Some(device) = ADDRESSES.iter().position(|a| *a == field) => {
@@ -3177,10 +3213,13 @@ impl Station {
             text.extend(typed.chars().filter(|c| !c.is_control()));
             if matches!(
                 field,
-                "Call" | "Callsign" | "Grid" | "Grid locator" | "Mode"
+                "Call" | "Callsign" | "Grid" | "Grid locator" | "Mode" | own::NEW
             ) {
                 *text = perfect_sdr_logbook::capitals(text);
             }
+        }
+        if cards::TYPED.contains(&field) {
+            self.card_typed(field);
         }
     }
 
@@ -3194,6 +3233,9 @@ impl Station {
         }
         if let Some(field) = self.editing {
             return self.edit_key(field, event, cx);
+        }
+        if self.cards.open && self.dialog.is_none() && self.hint.is_none() {
+            return self.card_key(event, cx);
         }
         let key = &event.keystroke;
         if key.modifiers.secondary(cx) {

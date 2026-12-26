@@ -186,6 +186,13 @@ impl Store {
         self.records.get(id)?.fields.as_ref()
     }
 
+    /// Every record there ever was, in no order; those without fields are deleted.
+    pub fn every(&self) -> impl Iterator<Item = (&str, Option<&Fields>)> {
+        self.records
+            .iter()
+            .map(|(id, r)| (id.as_str(), r.fields.as_ref()))
+    }
+
     /// Everything that is not deleted, in no order.
     pub fn all(&self) -> impl Iterator<Item = (&str, &Fields)> {
         self.records

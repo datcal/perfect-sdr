@@ -7,6 +7,7 @@ mod anonymous;
 mod atlas;
 mod borders;
 mod card;
+mod cards;
 mod catalog;
 mod choice;
 mod commands;
@@ -29,6 +30,7 @@ mod measure;
 mod menus;
 mod orbit;
 mod orbit_data;
+mod own;
 mod panels;
 mod passes;
 mod phone;
@@ -54,6 +56,7 @@ mod sstv;
 mod start;
 mod station;
 mod stay;
+mod streets;
 mod sync;
 mod tablet;
 mod talk;
@@ -88,7 +91,7 @@ Without one it connects to the radios that were connected when it was closed.
   --help         show this text";
 
 /// Every font the app brings along, for the screen and for pictures of cards.
-pub const FONTS: [&[u8]; 13] = [
+pub const FONTS: [&[u8]; 20] = [
     include_bytes!("../assets/fonts/Roboto-Regular.ttf"),
     include_bytes!("../assets/fonts/Roboto-Medium.ttf"),
     include_bytes!("../assets/fonts/Roboto-Bold.ttf"),
@@ -102,6 +105,13 @@ pub const FONTS: [&[u8]; 13] = [
     include_bytes!("../assets/fonts/WorkSans-Medium.ttf"),
     include_bytes!("../assets/fonts/WorkSans-Bold.ttf"),
     include_bytes!("../assets/fonts/BowlbyOne-Regular.ttf"),
+    include_bytes!("../assets/fonts/Ultra-Regular.ttf"),
+    include_bytes!("../assets/fonts/OldStandard-Regular.ttf"),
+    include_bytes!("../assets/fonts/OldStandard-Bold.ttf"),
+    include_bytes!("../assets/fonts/OldStandard-Italic.ttf"),
+    include_bytes!("../assets/fonts/BebasNeue-Regular.ttf"),
+    include_bytes!("../assets/fonts/SpecialElite-Regular.ttf"),
+    include_bytes!("../assets/fonts/Limelight-Regular.ttf"),
 ];
 
 /// Whether the app has one window that fills the screen, and is used with fingers.
