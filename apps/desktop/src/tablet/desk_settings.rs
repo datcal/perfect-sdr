@@ -5,6 +5,8 @@
 use gpui::{Context, Div, div, prelude::*, px, rgb};
 
 use super::*;
+use std::time::Instant;
+
 use crate::address;
 use crate::dialogs::{Item, items};
 use crate::phone::tools::SETTINGS;
@@ -246,6 +248,9 @@ impl Station {
             .min_w_0()
             .min_h_0()
             .overflow_y_scroll()
+            .on_scroll(cx.listener(|s, _: &gpui::ScrollEvent, _, _| {
+                s.tablet.page_moved = Some(Instant::now());
+            }))
             .child(
                 div().flex().justify_center().child(
                     column()
@@ -508,7 +513,7 @@ impl Station {
                 d.child(
                     chip("to my place", "Show my place", false)
                         .bg(rgb(hue().panel))
-                        .on_click(Self::act(cx, Self::center_globe)),
+                        .on_click(Self::act(cx, Self::show_my_place)),
                 )
             })
             .child(zoom("map smaller", "\u{2212}", false, cx))
@@ -571,6 +576,24 @@ impl Station {
             )
             .child(corners(12.0, hue().background, None))
             .into_any_element()
+    }
+
+    /// Goes back to the address that was chosen, or to the square of the locator in its town.
+    pub fn show_my_place(&mut self) {
+        let grid = self.text("Grid locator").trim().to_string();
+        let Some(place) = Location::from_grid(&grid) else {
+            return;
+        };
+        match &self.finder.chosen {
+            Some(found) if locator(found.place) == grid => {
+                self.show_on_globe(found.place, streets::scale_of(17));
+            }
+            _ if grid.len() > 4 => {
+                let middle = crate::atlas::spot(place.latitude, place.longitude);
+                self.show_on_globe(middle, streets::scale_of(12));
+            }
+            _ => self.center_globe(),
+        }
     }
 
     /// The field for an address and what was found.

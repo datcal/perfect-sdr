@@ -42,6 +42,7 @@ const ELSEWHERE: [&str; 5] = [
 const PASSING: [&str; 9] = [
     crate::address::FIND,
     quick_log::LINE,
+    quick_log::TYPED,
     catalog::FIND,
     "Search",
     "Band",
