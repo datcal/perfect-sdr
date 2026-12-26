@@ -17,7 +17,7 @@ use gpui::{Context, Div, div, prelude::*, px, rgb};
 use log::{Level, LevelFilter, Log, Metadata, Record};
 use serde_json::{Value, json};
 
-use crate::report::{self, Address, Queue};
+use crate::report::{self, Queue};
 use crate::station::*;
 use crate::theme::*;
 use crate::{config, files, sound, sync, transceiver};
@@ -26,8 +26,8 @@ pub const PAGE: &str = "Error log";
 /// Named differently up to version 0.19, when it was only about the person's own server. Who had that on has not agreed to
 /// anything else, so it is off again.
 pub const SWITCH: &str = "Send error reports";
-/// Contains a key, so it is treated like a password.
-pub const ADDRESS: &str = "Address for errors";
+
+const NO_ADDRESS: &str = "This build cannot send reports";
 
 const NAME: &str = "errors.txt";
 const OLD: &str = "errors-old.txt";
@@ -361,7 +361,7 @@ impl Station {
                 all.push((text.to_string(), instead));
             }
         };
-        for name in [sync::PASSWORD, transceiver::PASSWORD, ADDRESS] {
+        for name in [sync::PASSWORD, transceiver::PASSWORD] {
             add(self.text(name), "(secret)");
         }
         add(self.shared.google_access(), "(secret)");
@@ -380,7 +380,6 @@ impl Station {
         add(self.text(transceiver::USER), "(user)");
         for (name, instead) in [
             ("Server address", "(server)"),
-            (ADDRESS, "(server)"),
             (transceiver::ADDRESS, "(transceiver)"),
         ] {
             add(host(self.text(name).trim()).unwrap_or_default(), instead);
@@ -399,18 +398,14 @@ impl Station {
     /// Keeps the log informed about what is private and where the errors go; runs every two seconds.
     pub fn follow_journal(&mut self) {
         let private = self.private();
-        let half = self.editing == Some(ADDRESS);
-        let address = self.is_on(SWITCH).then(|| self.report_address());
+        let address = self.is_on(SWITCH).then(report::built_in).flatten();
         with(|j| {
             // First, so that nothing is sent before.
             if j.private != private {
                 j.queue.clean(|text| clean(text, &private));
                 j.private = private;
             }
-            // Not with half an address.
-            if !half {
-                j.queue.send_to(address.and_then(Result::ok));
-            }
+            j.queue.send_to(address);
         });
     }
 
@@ -432,18 +427,9 @@ impl Station {
         })
     }
 
-    /// Where reports go: to the server of the person if there is one, otherwise to the developer.
-    fn report_address(&self) -> Result<Address, String> {
-        match self.text(ADDRESS).trim() {
-            "" => report::built_in()
-                .ok_or("This build has no address for reports, enter one of your own".into()),
-            own => Address::parse(own),
-        }
-    }
-
     pub fn report_words(&self) -> String {
-        match self.report_address() {
-            Err(e) if self.is_on(SWITCH) => e,
+        match report::built_in() {
+            None if self.is_on(SWITCH) => NO_ADDRESS.into(),
             _ => with(|j| j.queue.words()).unwrap_or_default(),
         }
     }
@@ -573,7 +559,7 @@ impl Station {
         if !self.is_on(SWITCH) {
             return Err(format!("Switch on {SWITCH} first"));
         }
-        self.report_address()?;
+        report::built_in().ok_or(NO_ADDRESS)?;
         self.follow_journal();
         with_queue(|q| {
             q.push_now(report::event(
@@ -585,7 +571,7 @@ impl Station {
         .ok_or("The log could not be started".into())
     }
 
-    /// For other programs. It never contains the address, because of its key.
+    /// For other programs.
     pub fn log_state(
         &mut self,
         count: usize,
@@ -615,7 +601,6 @@ impl Station {
             "lines": found[first..],
             "reports": {
                 "on": self.is_on(SWITCH),
-                "address_set": !self.text(ADDRESS).trim().is_empty(),
                 "state": self.report_words(),
                 "waiting": with_queue(|q| q.waiting()),
                 "kept": with_queue(|q| q.reports().len()),

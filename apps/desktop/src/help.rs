@@ -607,20 +607,8 @@ const TEXTS: &[(&str, &str)] = &[
         "Sends errors and crashes to the developer, through the service Sentry, so that they can be fixed. A report has the error, the version and the system, but not who or where you are. Off by default. Those that were kept until now are sent too; Show reports has all of them.",
     ),
     (
-        "Address for errors",
-        "Only if you want the reports yourself instead of sending them to the developer: the address of a project on your server, which Sentry, Rustrak and similar programs call DSN. Kept only on this device, in a file that only you can read, and never copied by sync.",
-    ),
-    (
-        "Copied address",
-        "Puts the address you have copied elsewhere into the field above.",
-    ),
-    (
         "Reports",
         "How many errors were kept or sent. Show reports opens them with every word that is in them, and can delete them. Without a connection they wait, also until the next start.",
-    ),
-    (
-        "Test report",
-        "Sends a report without an error in it, to see whether it arrives.",
     ),
     (
         "Version",

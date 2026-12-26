@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 
-//! Reports of errors and crashes for the developer, or for a server of the person. Both understand Sentry.
+//! Reports of errors and crashes for the developer, in the form that Sentry understands.
 //!
 //! Reports are always written, but stay on this device until the person switches the sending on; then those that wait go
 //! too. The person can read each of them, word by word, before and after it was sent. `anonymous.rs` takes out what could
@@ -73,8 +73,7 @@ impl Address {
     }
 }
 
-/// Where this build sends its reports unless the person has a server of their own, if the one who built it said so. See
-/// `docs/errors.md`.
+/// Where this build sends its reports, if the one who built it said so. See `docs/errors.md`.
 pub fn built_in() -> Option<Address> {
     let now = std::env::var("PERFECT_SDR_REPORTS").ok();
     let address = now.or(option_env!("PERFECT_SDR_REPORTS").map(String::from))?;

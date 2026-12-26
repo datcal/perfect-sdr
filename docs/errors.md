@@ -47,22 +47,10 @@ them all.
   sent are kept, in `error-reports.json` beside `desktop.conf`.
 - Without a connection they wait, also after a crash until the next start. After you switch it off nothing more is sent.
 
-### Reports to a server of your own
-
-If you look after several devices yourself, the reports can go to your own server instead. It has to understand Sentry, for example
-[Rustrak](https://rustrak.dev), GlitchTip, Bugsink or Sentry itself.
-
-1. Make a project on your server and copy its address, which is called DSN: `https://key@server/1`.
-2. In Settings, Error log press Paste and switch on Send error reports. The developer gets nothing then.
-3. Press Send a test. The line Reports says whether it has arrived.
-
-The address stays on this device, in `accounts.json`. Sync does not copy it and programs that use MCP cannot read it. `http://`
-works only inside your own network.
-
 ### In your own build
 
 The source code has no address in it. A build sends reports to the one that is in the environment variable `PERFECT_SDR_REPORTS`
-while it is built; the downloads get it from the secrets of the repository. Without one there is only a server of your own.
+while it is built; the downloads get it from the secrets of the repository. Without one it sends none.
 Everybody can read the address in the finished program. It is not in the source code only so that other builds do not send
 their reports here by accident.
 

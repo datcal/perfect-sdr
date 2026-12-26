@@ -619,8 +619,7 @@ const TOOLS: &[Tool] = &[
         "Reads the log of the app, the newest lines last: errors, warnings, lost and found radios, also from before the last \
          start. Look here first if something does not work. Passwords, the callsign, the place and names of computers are \
          left out. reports lists the error reports with all that is in them, those that wait and those that were sent. They \
-         only go to the developer, or to the server in Address for errors, while the switch Send error reports is on; ask \
-         the person before you switch it on. test sends a trial report then; ask for the log again a moment later to see \
+         only go to the developer while the switch Send error reports is on; ask the person before you switch it on. test sends a trial report then; ask for the log again a moment later to see \
          whether it arrived. delete_reports deletes all reports on this device.",
         &[
             (

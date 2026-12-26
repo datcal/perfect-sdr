@@ -45,7 +45,6 @@ All of this is off until you set it up.
     and deleted after 30 days. Sentry sees the network address of your device, as with every connection, but is asked not to
     store it.
   - To stop, switch it off again. Because the reports do not say whose they are, the developer cannot find yours among them.
-  - If you enter the address of a server of your own, or one that somebody gave you, the reports go there and not to the developer.
 - **Sync** copies the logbook, memories and some settings, with your callsign and place among them, to a folder, a server of your
   own, iCloud Drive or Google Drive, whichever you choose. Nothing of it goes to the developer. [What is copied](sync.md). To stop,
   choose "This device" in Settings, Sync, and delete the files where they were kept.
