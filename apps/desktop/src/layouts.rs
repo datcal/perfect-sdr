@@ -22,8 +22,10 @@ const MOST: usize = 12;
 const LONGEST: usize = 24;
 
 /// Panels that can be hidden.
-const PANELS: [&str; 5] = [
+const PANELS: [&str; 7] = [
     "Controls",
+    crate::tablet::beside::LOG,
+    crate::tablet::beside::SEND,
     "Receivers",
     "Band plan",
     "Level scale",

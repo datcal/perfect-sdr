@@ -14,6 +14,7 @@ use crate::qo100;
 use crate::records::{FileWish, PILE};
 use crate::search::Kind;
 use crate::station::*;
+use crate::tablet::beside;
 use crate::theme::*;
 use perfect_sdr_propagation::reports::BANDS;
 
@@ -162,7 +163,13 @@ impl Station {
 
     /// One of the ready-made arrangements: controls, table, radios.
     pub fn ready_made(&mut self, controls: bool, table: bool, layout: Layout) {
-        for (name, on) in [("Controls", controls), ("Receivers", table)] {
+        // Log and transmitter go with the controls: without these there is only signal.
+        for (name, on) in [
+            ("Controls", controls),
+            (beside::LOG, controls),
+            (beside::SEND, controls),
+            ("Receivers", table),
+        ] {
             if self.is_on(name) != on {
                 self.toggle(name);
             }
@@ -680,6 +687,8 @@ impl Station {
                     "Show",
                     vec![
                         ("Controls", "dsp", "Controls", Switch("Controls")),
+                        ("Log", "log", beside::LOG, Switch(beside::LOG)),
+                        ("Transmitter", "tx", beside::SEND, Switch(beside::SEND)),
                         ("Receivers", "rx", "Receivers", Switch("Receivers")),
                         ("Memories", "mem", "Memories", Do(Self::show_memories)),
                     ],

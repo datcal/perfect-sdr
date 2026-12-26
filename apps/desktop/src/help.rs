@@ -221,6 +221,23 @@ const TEXTS: &[(&str, &str)] = &[
         "Controls",
         "Shows or hides the receiver controls on the left.",
     ),
+    (
+        "Log part",
+        "Shows or hides the log beside the waterfall, to write a contact down while you talk.",
+    ),
+    (
+        "Transmit part",
+        "Shows or hides the transmitter beside the waterfall. It makes test recordings, nothing goes on the air.",
+    ),
+    (
+        "Send on",
+        "Where you send: on the frequency you hear, where a repeater listens, or on a frequency you type.",
+    ),
+    (
+        "Repeater shift",
+        "How far from the frequency you hear the repeater listens, in MHz. Empty means what is usual: \u{2212}0.6 on 2 m and \u{2212}7.6 on 70 cm. Some repeaters differ.",
+    ),
+    ("Send frequency", "The frequency you send on, in MHz."),
     ("Receivers", "Shows or hides the table with all receivers."),
     (
         "Show",
@@ -657,7 +674,7 @@ const TEXTS: &[(&str, &str)] = &[
     ),
     (
         "Log contact",
-        "Opens the logbook with time, band and mode filled in.",
+        "Writes a contact down, with time, frequency and mode filled in.",
     ),
     (
         "Search",
@@ -1146,11 +1163,11 @@ const TEXTS: &[(&str, &str)] = &[
     ),
     (
         "Microphone level",
-        "The same as Mic gain on the Transmit screen.",
+        "The same as Mic gain where you transmit.",
     ),
     (
         "Microphone",
-        "The microphone for the tests on the Transmit screen. It is only on while you speak a test.",
+        "The microphone for the tests of the transmitter. It is only on while you speak a test.",
     ),
     (
         "Lower sound while sending",

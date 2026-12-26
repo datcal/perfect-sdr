@@ -25,6 +25,8 @@ const SMALLEST: f32 = 110.0;
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Part {
     Controls,
+    /// The log and the transmitter at the right of the Listen screen.
+    Beside,
     Memories,
     Receivers,
     Passes,
@@ -50,6 +52,7 @@ impl Part {
     fn name(self) -> &'static str {
         match self {
             Part::Controls => "controls",
+            Part::Beside => "beside",
             Part::Memories => "memories",
             Part::Receivers => "receivers",
             Part::Passes => "passes",
@@ -101,6 +104,7 @@ impl Station {
         };
         match part {
             Part::Controls => (240.0, 286.0, (w - 480.0) / 2.0),
+            Part::Beside => (300.0, 336.0, (w - 480.0) / 2.0),
             Part::Memories => (260.0, 340.0, (w - 480.0) / 2.0),
             Part::Receivers => (53.0, 138.0, h - 260.0),
             Part::Passes => (460.0, 634.0, w - 560.0),

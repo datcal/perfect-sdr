@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 
-//! The Transmit screen: what would be sent is made as a transmitter makes it, and goes into a recording, which the app
+//! The transmitter, a part of the Listen screen on a computer and a screen of its own elsewhere: what would be sent is made as a transmitter makes it, and goes into a recording, which the app
 //! then receives like any other signal. So one hears how one would sound. Nothing goes on the air: there is no code that
 //! reaches a transmitter.
 
@@ -21,6 +21,14 @@ pub const TEXT: &str = "Morse text";
 pub const SPEED: &str = "Morse speed";
 pub const LONGEST: &str = "Longest transmission";
 pub const LOWER: &str = "Lower sound while sending";
+
+/// Where one sends compared to the receiver, and what is typed for it, both in MHz.
+pub const WAY: &str = "Send on";
+pub const SHIFT: &str = "Repeater shift";
+pub const SEND_MHZ: &str = "Send frequency";
+pub const SAME: &str = "Same";
+pub const REPEATER: &str = "Repeater";
+pub const OTHER: &str = "Other";
 
 /// Amateur bands in Europe (IARU region 1), in MHz. Some countries allow less.
 const HAM: [(f64, f64); 16] = [
@@ -66,6 +74,21 @@ fn name(path: &Path) -> String {
     name.to_string_lossy().into_owned()
 }
 
+/// How far from its output a repeater listens, in MHz, in Germany and most countries around it.
+pub fn usual_shift(hz: f64) -> Option<f64> {
+    match hz / 1e6 {
+        m if (144.0..=146.0).contains(&m) => Some(-0.6),
+        m if (430.0..=440.0).contains(&m) => Some(-7.6),
+        _ => None,
+    }
+}
+
+/// A number as people type it, also with a comma or a real minus.
+fn number(text: &str) -> Option<f64> {
+    let text = text.trim().replace(',', ".").replace('\u{2212}', "-");
+    text.parse::<f64>().ok().filter(|n| n.is_finite())
+}
+
 pub fn is_ham(hz: f64) -> bool {
     HAM.iter().any(|b| (b.0..=b.1).contains(&(hz / 1e6)))
 }
@@ -98,21 +121,84 @@ impl Station {
         let uplink = self.qo100_downlink().and_then(|_| self.own_uplink());
         match self.receiver() {
             Some(rx) => Place {
-                hz: uplink.unwrap_or(rx.frequency),
+                hz: uplink.unwrap_or_else(|| self.sending_to(rx.frequency)),
                 mode: rx.mode,
                 width: rx.width * 1e3,
             },
-            None => self.tests.alone.unwrap_or(Place {
-                hz: 145.5e6,
-                mode: Mode::Nfm,
-                width: Mode::Nfm.width() * 1e3,
-            }),
+            None => {
+                let alone = self.tests.alone.unwrap_or(Place {
+                    hz: 145.5e6,
+                    mode: Mode::Nfm,
+                    width: Mode::Nfm.width() * 1e3,
+                });
+                Place {
+                    hz: self.sending_to(alone.hz),
+                    ..alone
+                }
+            }
         }
+    }
+
+    /// The frequency of the receiver, or that of the last test without one.
+    pub fn sending_from(&self) -> f64 {
+        match self.receiver() {
+            Some(rx) => rx.frequency,
+            None => self.tests.alone.map_or(145.5e6, |a| a.hz),
+        }
+    }
+
+    /// Whether one can choose where to send: only a computer shows it, and QO-100 has its own rule.
+    pub fn chooses_way(&self) -> bool {
+        desk() && self.receiver().is_some() && self.qo100_downlink().is_none()
+    }
+
+    /// Without a receiver there is nothing to send on the frequency of.
+    pub fn sending_way(&self) -> &'static str {
+        match self.receiver() {
+            _ if !desk() => SAME,
+            None => OTHER,
+            Some(_) => self.option(WAY),
+        }
+    }
+
+    fn sending_to(&self, hz: f64) -> f64 {
+        let to = match self.sending_way() {
+            REPEATER => {
+                let shift = number(self.text(SHIFT)).or(usual_shift(hz));
+                hz + shift.unwrap_or(0.0) * 1e6
+            }
+            OTHER => number(self.text(SEND_MHZ)).map_or(hz, |m| m * 1e6),
+            _ => hz,
+        };
+        // What is being typed is not always a frequency yet.
+        if (1e5..=250e9).contains(&to) { to } else { hz }
+    }
+
+    pub fn send_there(&mut self, way: &'static str) {
+        self.set_option(WAY, way);
+        if way == OTHER {
+            self.edit(SEND_MHZ);
+        }
+    }
+
+    /// What the large button does: Morse code in CW and the voice in all others. Again ends it.
+    pub fn send_or_stop(&mut self) {
+        match self.sending_place().mode == Mode::Cw && !self.is_testing() {
+            true => self.send_morse(),
+            false => self.toggle_speaking(),
+        }
+    }
+
+    /// After so many seconds a test ends.
+    pub fn longest_test(&self) -> f64 {
+        let minutes = self.option(LONGEST).split(' ').next();
+        60.0 * minutes.and_then(|n| n.parse().ok()).unwrap_or(3.0)
     }
 
     /// The mode for a test without a receiver.
     pub fn test_mode(&self) -> Option<Mode> {
-        let alone = self.screen == Screen::Transmit && self.receiver().is_none();
+        let here = self.screen == Screen::Transmit || self.can_send_here();
+        let alone = here && self.receiver().is_none();
         alone.then(|| self.sending_place().mode)
     }
 
@@ -133,12 +219,6 @@ impl Station {
     }
 
     fn start_test(&mut self, message: Message) {
-        let minutes: u64 = self
-            .option(LONGEST)
-            .split(' ')
-            .next()
-            .and_then(|n| n.parse().ok())
-            .unwrap_or(3);
         let place = self.sending_place();
         self.tests.speaks = matches!(message, Message::Voice(_));
         let plan = TestPlan {
@@ -147,7 +227,7 @@ impl Station {
             mode: place.mode.demodulation(),
             width: place.width,
             message,
-            longest: Duration::from_secs(60 * minutes),
+            longest: Duration::from_secs_f64(self.longest_test()),
         };
         match TestTransmission::start(plan, self.microphone_gain()) {
             Ok(test) => self.tests.now = Some((test, place)),
@@ -417,6 +497,15 @@ impl Station {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn knows_where_repeaters_listen() {
+        assert_eq!(usual_shift(145.6e6), Some(-0.6));
+        assert_eq!(usual_shift(438.8e6), Some(-7.6));
+        assert_eq!(usual_shift(14.2e6), None);
+        assert_eq!(number(" \u{2212}0,6 "), Some(-0.6));
+        assert_eq!(number("-"), None);
+    }
 
     #[test]
     fn knows_the_ham_bands() {

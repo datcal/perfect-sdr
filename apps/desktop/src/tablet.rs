@@ -7,6 +7,7 @@
 //! What draws a signal, a map or a card is the same as everywhere else. There is no ribbon. Sizes are those of an iPad;
 //! [`tight`], [`wide`] and [`letters`] make them smaller on a computer. What only a computer has is in `desk.rs`.
 
+pub mod beside;
 mod card_editor;
 mod desk;
 mod desk_screens;
@@ -139,6 +140,8 @@ pub enum Sheet {
     LogModes,
     /// Working together with a transceiver on the cable.
     Transceiver,
+    /// Microphone and limits of the transmitter.
+    Sending,
 }
 
 impl Tablet {
@@ -488,6 +491,10 @@ impl Station {
     /// Everything between the edges, and what lies over it.
     pub fn tablet_screen(&mut self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         self.follow_dialog();
+        // The window was that of a phone before.
+        if desk() && self.screen == Screen::Transmit && self.tablet.page.is_none() {
+            self.show(Screen::Transmit);
+        }
         let page = self.tablet.page;
         let content = match (page, self.screen) {
             (Some(Page::Recordings), _) => self.recordings_screen(cx),
@@ -617,10 +624,13 @@ impl Station {
                 entry("Recordings", "folder", page == Some(Page::Recordings))
                     .on_click(Self::act(cx, Self::show_recordings)),
             )
-            .child(
-                entry("Transmit", "tx", transmit)
-                    .on_click(Self::act(cx, |s| s.show(Screen::Transmit))),
-            )
+            // On a computer it is a part of the Listen screen.
+            .when(!desk(), |d| {
+                d.child(
+                    entry("Transmit", "tx", transmit)
+                        .on_click(Self::act(cx, |s| s.show(Screen::Transmit))),
+                )
+            })
             .child(
                 div()
                     .relative()
@@ -1084,6 +1094,7 @@ impl Station {
             Sheet::Windows => (Stands::BelowRight("view"), 440.0, self.windows_sheet(cx)),
             Sheet::Filter => (Stands::Below("filter"), 330.0, self.filter_sheet(cx)),
             Sheet::LogPlaces => (Stands::Below("log place"), 340.0, self.places_sheet(cx)),
+            Sheet::Sending => (Stands::BelowRight("sending"), 320.0, self.sending_sheet(cx)),
             Sheet::LogModes => (Stands::Below("log modes"), 200.0, self.modes_sheet(cx)),
         };
         Some(self.stand(stands, width, content, cx).into_any_element())

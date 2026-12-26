@@ -11,7 +11,7 @@ missed. It shows where satellites are and when they pass, and follows their Dopp
 bands, shows the shortwave conditions, and keeps a logbook with QSL cards, memories and your settings.
 
 It runs on Linux, macOS and Windows, and on the iPad and the iPhone if you build it yourself. **It cannot send on the air**: the
-Transmit screen makes the signal you would send and records it, so that you can hear how you sound.
+Transmit part of the Listen screen makes the signal you would send and records it, so that you can hear how you sound.
 
 ## Screens
 
@@ -22,11 +22,11 @@ The signals, callsigns and contacts in these pictures are made up; `--samples` s
 One screen for each job in the menu at the left, and up to four radios at once, each with its own spectrum and waterfall. Every
 part can also have a window of its own.
 
-![Listen on the desktop: a radio on the 2 m band and one on the 70 cm band](docs/screens/desktop-receive.png)
+![Listen on the desktop: the receiver, the waterfalls of two radios, and the log with the transmitter below it](docs/screens/desktop-receive.png)
 
 | Satellites | Logbook | SSTV |
 |---|---|---|
-| ![Satellites beside the map with SO-50, where to look and what to listen to](docs/screens/desktop-satellites.png) | ![List of contacts with a QSL card and a map](docs/screens/desktop-logbook.png) | ![A picture that is being received beside the waterfall](docs/screens/desktop-sstv.png) |
+| ![Satellites beside the map with the ISS, where to look and what to listen to](docs/screens/desktop-satellites.png) | ![List of contacts with a QSL card and a map](docs/screens/desktop-logbook.png) | ![A picture that is being received beside the waterfall](docs/screens/desktop-sstv.png) |
 
 ### iPad
 
@@ -233,7 +233,7 @@ plan with the mode that belongs there; a click or typing a frequency such as 104
   the beacon gets stronger, so you can turn the dish without looking at the screen.
 - **Send** shows the send frequency for your own transmitter and whether the
   [band plan](https://amsat-dl.org/en/p4-a-nb-transponder-bandplan-and-operating-guidelines) allows your mode there. Speak a test
-  records your signal, as on the Transmit screen. The app cannot send on the air.
+  records your signal, as in the Transmit part of the Listen screen. The app cannot send on the air.
 - **LEILA** is a guard on the ground that puts a siren on stations that are too strong. The app recognizes the siren
   on the station you hear and says so.
 
@@ -433,6 +433,8 @@ The microphone can only be switched on by hand, in the app.
 | Find out what a signal is | Right mouse button on it, What is this signal? |
 | More | Right mouse button in the spectrum |
 | Next receiver, mute, stop, log a contact | Tab, M, Space, Ctrl+L |
+| Make room for the waterfall | Receiver, Log and Transmit at the upper right of the Listen screen open and close the parts beside it |
+| Record how you would sound | Ctrl+Enter (Cmd+Enter on a Mac) on the Listen screen, also while you type a contact. Again or Escape stops |
 | Explain a control | Settings, Help, Show info buttons |
 | See the version | Settings, About, or `perfect-sdr --version` |
 | Update the app | The button in the menu when there is a new version, or Settings, About |
@@ -469,7 +471,7 @@ each screen. A new screen or tool starts from `receiver()` or `current()`, says 
 with one by itself, as the scan does, and never takes "the first" or "the last" one. What runs in the background names its
 screen with `At::On`, because another one may be open.
 
-The desktop app has one full screen per job: Receive, Scan, Satellites, Propagation, SSTV, Logbook, QSL cards, Transmit. They are in the menu at
+The desktop app has one full screen per job: Receive, Scan, Satellites, Propagation, SSTV, Logbook, QSL cards; the log and the transmitter are also parts of Receive (`tablet/beside.rs`). They are in the menu at
 the left with Recordings, Search and Settings, and the radios keep playing when the screen changes. In `apps/desktop/src`, `station.rs` holds the state and what the controls
 do. `screen.rs` draws the window. `tablet.rs` and the files in `tablet` lay out the screens for the computer and the iPad: both have the
 same menu, `desk.rs` and `desk_screens.rs` hold what only a computer has, and `tight`, `wide` and `letters` in `theme.rs` make sizes smaller for

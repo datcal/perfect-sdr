@@ -192,7 +192,12 @@ impl Module {
     /// The parts of a screen, without the radios.
     pub fn of(screen: Screen) -> &'static [Module] {
         match screen {
-            Screen::Receive => &[Module::Controls, Module::Receivers, Module::Memories],
+            Screen::Receive => &[
+                Module::Controls,
+                Module::Receivers,
+                Module::Memories,
+                Module::Transmit,
+            ],
             Screen::Satellites => &[Module::Map, Module::Frequencies, Module::Passes],
             Screen::Propagation => &[
                 Module::PropagationMap,
@@ -205,7 +210,7 @@ impl Module {
             Screen::Sstv => &[Module::Picture],
             Screen::Logbook => &[Module::Card, Module::ContactMap],
             Screen::Cards => &[],
-            Screen::Transmit => &[Module::Transmit],
+            Screen::Transmit => &[],
         }
     }
 
@@ -259,7 +264,7 @@ impl Module {
             Part::Transmit => Module::Transmit,
             Part::Card => Module::Card,
             Part::Talk => Module::Talk,
-            Part::PassMap => return None,
+            Part::PassMap | Part::Beside => return None,
         })
     }
 }

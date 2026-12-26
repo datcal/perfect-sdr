@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 
-//! The line above the logbook: contacts are typed while talking, one after another, and Enter saves each of them.
+//! The line above the logbook and beside the waterfall: contacts are typed while talking, one after another, and Enter saves each of them.
 //!
 //! The frequency is mostly that of another radio, in the hand or on the table, so it is typed once and stays. How the
 //! line is read is in the crate `perfect_sdr_logbook`.
@@ -27,7 +27,7 @@ const LIKELY: usize = 5;
 #[derive(Default)]
 pub struct Quick {
     /// When the line was begun, because that is when the contact began.
-    since: Option<f64>,
+    pub(super) since: Option<f64>,
     /// What was added last: the ids and the line.
     last: Option<(Vec<String>, String)>,
     /// Ids of the contacts that are corrected with the line.
@@ -125,7 +125,7 @@ impl Station {
     }
 
     /// The same with what the line changes.
-    fn line_place(&self, line: &Line) -> Result<(f64, String), String> {
+    pub(super) fn line_place(&self, line: &Line) -> Result<(f64, String), String> {
         let (hz, mode) = match (line.hz, self.quick_place()) {
             (None, before) => before?,
             (Some(hz), Ok((before, mode))) if usual_mode(before) == usual_mode(hz) => (hz, mode),
@@ -145,17 +145,17 @@ impl Station {
             .filter(move |c| c.call == call && !fixing.contains(&c.id))
     }
 
-    fn known_as(&self, call: &str, what: fn(&Contact) -> &String) -> String {
+    pub(super) fn known_as(&self, call: &str, what: fn(&Contact) -> &String) -> String {
         let known = self.earlier(call).map(what).find(|t| !t.is_empty());
         known.cloned().unwrap_or_default()
     }
 
-    fn quick_line(&self) -> Line {
+    pub(super) fn quick_line(&self) -> Line {
         Line::read(self.text(LINE), |call| self.known_as(call, |c| &c.name))
     }
 
     /// What is typed of a callsign, as long as nothing comes after it.
-    fn begun_call(&self, line: &Line) -> &str {
+    pub(super) fn begun_call(&self, line: &Line) -> &str {
         let rest = [&line.sent, &line.name, &line.grid, &line.comment];
         let word = self.text(LINE).rsplit([' ', ',']).next();
         word.filter(|w| w.len() >= 2 && rest.iter().all(|r| r.is_empty()))
@@ -163,7 +163,7 @@ impl Station {
     }
 
     /// Callsigns in the logbook that have this in them. Those that begin with it come first.
-    fn likely_calls(&self, begun: &str) -> Vec<String> {
+    pub(super) fn likely_calls(&self, begun: &str) -> Vec<String> {
         let begun = begun.to_uppercase();
         if begun.is_empty() {
             return Vec::new();
@@ -188,7 +188,7 @@ impl Station {
         first
     }
 
-    fn complete_call(&mut self, call: &str) {
+    pub(super) fn complete_call(&mut self, call: &str) {
         let line = self.quick_line();
         let begun = self.begun_call(&line).len();
         let text = self.texts.entry(LINE).or_default();
@@ -292,7 +292,7 @@ impl Station {
         self.tablet.quick.last.is_some() && self.text(LINE).trim().is_empty()
     }
 
-    fn quick_clear(&mut self) {
+    pub(super) fn quick_clear(&mut self) {
         self.texts.insert(LINE, String::new());
         self.tablet.quick.since = None;
         self.tablet.quick.fixing.clear();
@@ -313,7 +313,7 @@ impl Station {
     }
 
     /// Does what the line says: adds the contacts in it, or only changes frequency and mode.
-    fn quick_add(&mut self) {
+    pub(super) fn quick_add(&mut self) {
         let line = self.quick_line();
         if !line.wrong.is_empty() {
             return self.say(format!("{} is no callsign", line.wrong));
@@ -532,20 +532,23 @@ impl Station {
             .when(shown, |d| d.bg(rgb(hue().text_strong)))
     }
 
-    fn quick_field(&self, cx: &mut Context<Self>) -> Div {
+    /// The field for the line. Of a line with more letters than fit the end is shown.
+    pub(super) fn quick_box(
+        &self,
+        empty: &'static str,
+        size: f32,
+        fit: usize,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
         let editing = self.editing == Some(LINE);
-        let fixing = !self.tablet.quick.fixing.is_empty();
         let text = self.text(LINE).to_string();
-        let letters = px(letters(27.0));
-        let words = match (text.is_empty(), editing, desk()) {
-            (true, false, true) => dim("Just type a callsign"),
-            (true, false, false) => dim("Touch here and type a callsign"),
-            _ => bold(text).text_color(rgb(hue().text_strong)),
+        let words = match text.is_empty() && !editing {
+            true => dim(empty),
+            false => bold(text).text_color(rgb(hue().text_strong)),
         };
-        let field = row()
+        row()
             .id(LINE)
             .relative()
-            .flex_1()
             .min_w_0()
             .h(px(tight(62.0)))
             .px(px(tight(15.0)))
@@ -563,13 +566,22 @@ impl Station {
                     .size_full()
                     .overflow_hidden()
                     // The end of a long line is where one types.
-                    .when(self.text(LINE).chars().count() > 60, |d| d.justify_end())
+                    .when(self.text(LINE).chars().count() > fit, |d| d.justify_end())
                     .whitespace_nowrap()
-                    .text_size(letters)
+                    .text_size(px(letters(size)))
                     .child(words.flex_none())
                     .child(self.quick_caret(LINE, 28.0)),
             )
-            .on_click(Self::act(cx, |s| s.edit(LINE)));
+            .on_click(Self::act(cx, |s| s.edit(LINE)))
+    }
+
+    fn quick_field(&self, cx: &mut Context<Self>) -> Div {
+        let fixing = !self.tablet.quick.fixing.is_empty();
+        let empty = match desk() {
+            true => "Just type a callsign",
+            false => "Touch here and type a callsign",
+        };
+        let field = self.quick_box(empty, 27.0, 60, cx).flex_1();
         let add = match fixing {
             true => pill("quick add", "Save", true),
             false => pictured("quick add", "plus", "Add", true),
@@ -594,6 +606,24 @@ impl Station {
                         s.quick_add();
                     })),
             )
+    }
+
+    /// What the line says about the first person in it, with what is usual and what is known for what it leaves out.
+    pub(super) fn understood(&self, line: &Line, mode: &str) -> [(&'static str, String); 5] {
+        let or = |typed: &String, usual: String| match typed.is_empty() {
+            true => usual,
+            false => typed.clone(),
+        };
+        let first = line.calls.first();
+        let known = |what| first.map_or(String::new(), |call| self.known_as(call, what));
+        let report = usual_report(mode).to_string();
+        [
+            ("Sent", or(&line.sent, report.clone())),
+            ("Received", or(&line.received, report)),
+            ("Name", or(&line.name, known(|c| &c.name))),
+            ("Grid", or(&line.grid, known(|c| &c.grid))),
+            ("Comment", line.comment.clone()),
+        ]
     }
 
     /// How the line is understood, and what is known of the person.
@@ -624,18 +654,7 @@ impl Station {
         if let Some(first) = line.calls.first() {
             words.push(item("Call", line.calls.join(", ")));
             let mode = place.map_or(String::new(), |p| p.1);
-            let or = |typed: &String, usual: String| match typed.is_empty() {
-                true => usual,
-                false => typed.clone(),
-            };
-            let report = usual_report(&mode).to_string();
-            for (name, value) in [
-                ("Sent", or(&line.sent, report.clone())),
-                ("Received", or(&line.received, report)),
-                ("Name", or(&line.name, self.known_as(first, |c| &c.name))),
-                ("Grid", or(&line.grid, self.known_as(first, |c| &c.grid))),
-                ("Comment", line.comment.clone()),
-            ] {
+            for (name, value) in self.understood(line, &mode) {
                 if !value.is_empty() {
                     words.push(item(name, value));
                 }
@@ -662,7 +681,7 @@ impl Station {
     }
 
     /// When somebody was heard before, clearer if it was today on the same band.
-    fn met_before(&self, call: &str) -> Option<Div> {
+    pub(super) fn met_before(&self, call: &str) -> Option<Div> {
         let last = self.earlier(call).next()?;
         let count = self.earlier(call).count();
         let band = self.quick_place().ok().and_then(|p| band_of(p.0));
