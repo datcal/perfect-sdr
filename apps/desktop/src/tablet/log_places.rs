@@ -125,7 +125,7 @@ impl Station {
     }
 
     /// The frequency as radios show it. A click on it lets one type another, the arrow opens the list.
-    fn place_box(&self, hz: Option<f64>, cx: &mut Context<Self>) -> Div {
+    fn place_box(&self, hz: Option<f64>, cx: &mut Context<Self>) -> Stateful<Div> {
         let editing = self.editing == Some(TYPED);
         let open = self.tablet.sheet == Some(Sheet::LogPlaces);
         let label = match self.quick_by_hand() || hz.is_none() {
@@ -181,12 +181,13 @@ impl Station {
             .when(open, |d| d.text_color(rgb(hue().selected_text)))
             .cursor_pointer()
             .child(DOWN);
-        row().flex_none().child(digits).child(self.sheet_button(
-            "log places",
-            Sheet::LogPlaces,
-            arrow,
-            cx,
-        ))
+        let both = row()
+            .id("log place")
+            .flex_none()
+            .child(digits)
+            .child(self.sheet_button("log places", Sheet::LogPlaces, arrow, cx));
+        // The list stands below the whole box.
+        self.opens("log place", both)
     }
 
     fn mode_box(&self, mode: String, cx: &mut Context<Self>) -> Stateful<Div> {

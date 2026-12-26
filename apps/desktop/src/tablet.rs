@@ -1019,7 +1019,7 @@ impl Station {
             }
             Sheet::Windows => (Stands::BelowRight("view"), 440.0, self.windows_sheet(cx)),
             Sheet::Filter => (Stands::Below("filter"), 330.0, self.filter_sheet(cx)),
-            Sheet::LogPlaces => (Stands::Below("log places"), 340.0, self.places_sheet(cx)),
+            Sheet::LogPlaces => (Stands::Below("log place"), 340.0, self.places_sheet(cx)),
             Sheet::LogModes => (Stands::Below("log modes"), 200.0, self.modes_sheet(cx)),
         };
         Some(self.stand(stands, width, content, cx).into_any_element())
