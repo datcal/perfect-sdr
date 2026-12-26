@@ -3179,7 +3179,7 @@ impl Station {
                 field,
                 "Call" | "Callsign" | "Grid" | "Grid locator" | "Mode"
             ) {
-                *text = text.to_uppercase();
+                *text = perfect_sdr_logbook::capitals(text);
             }
         }
     }

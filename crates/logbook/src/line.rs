@@ -93,6 +93,34 @@ impl Line {
     }
 }
 
+/// In capital letters, also from a Turkish keyboard, whose capital i has a dot that no callsign has.
+pub fn capitals(text: &str) -> String {
+    text.to_uppercase().replace('\u{130}', "I")
+}
+
+/// The same line with the callsigns, and what stands before them, in capital letters. Names stay as they are.
+pub fn capital_calls(text: &str) -> String {
+    let (mut result, mut settings, mut more) = (String::new(), true, true);
+    let mut words = text.split_inclusive(char::is_whitespace);
+    for word in words.by_ref() {
+        let plain = word.trim();
+        settings &= plain.is_empty()
+            || frequency(plain).is_some()
+            || mode(plain).is_some()
+            || time(plain).is_some();
+        if !settings && !plain.is_empty() {
+            if !more && !plain.starts_with(',') {
+                result.push_str(word);
+                break;
+            }
+            more = plain.ends_with(',');
+        }
+        result.push_str(&capitals(word));
+    }
+    result.extend(words);
+    result
+}
+
 /// In MHz with a point or a comma, or in kHz with at least five digits, because four digits are a time.
 fn frequency(word: &str) -> Option<f64> {
     let plain = word.bytes().all(|b| b.is_ascii_digit());
@@ -228,6 +256,24 @@ mod tests {
         assert_eq!(read("14074 ft8").hz, Some(14.074e6));
         assert_eq!(read("905 q1abc").wrong, "905");
         assert_eq!(read("9:05 q1abc").time, "0905");
+    }
+
+    #[test]
+    fn only_callsigns_get_capital_letters() {
+        for (typed, shown) in [
+            ("q1", "Q1"),
+            ("ta1ıi", "TA1II"),
+            ("ta1\u{130}", "TA1I"),
+            ("q1abc 59 Ali good", "Q1ABC 59 Ali good"),
+            (
+                "145.5 fm q1abc, q2xyz  ,q3def ali",
+                "145.5 FM Q1ABC, Q2XYZ  ,Q3DEF ali",
+            ),
+            ("14:32 q1abc ", "14:32 Q1ABC "),
+            ("", ""),
+        ] {
+            assert_eq!(capital_calls(typed), shown);
+        }
     }
 
     #[test]
