@@ -47,10 +47,10 @@ pub use perfect_sdr_dsp::sstv::{Mode as PictureMode, Picture};
 use perfect_sdr_dsp::{AUDIO_RATE, Complex32, Demodulator, OffsetFilter, Spectrum};
 pub use perfect_sdr_dsp::{Agc, Mode, Notch, Processing, Window};
 pub use perfect_sdr_source::file::{Tape, address as file_address};
-pub use perfect_sdr_source::rtl_tcp::full_address;
 pub use perfect_sdr_source::rtl_usb as usb;
-use perfect_sdr_source::{Control, SampleStream};
-pub use perfect_sdr_source::{DIRECT_BELOW, Gain, ReceiverInfo};
+use perfect_sdr_source::{Control, Reach, SampleStream};
+pub use perfect_sdr_source::{DIRECT_BELOW, Gain, Rate, ReceiverInfo};
+pub use perfect_sdr_source::{WEB_PAGE, full_address, spyserver};
 pub use pictures::ReceivedPicture;
 use pictures::{Order, Television};
 pub use play::{Band, band_in, has_two_channels, play, seconds_of};
@@ -62,7 +62,11 @@ use transponder::{Lookout, Reception};
 pub const SAMPLE_RATES: [u32; 3] = [960_000, 1_920_000, 2_400_000];
 
 /// Lowest and highest frequency in Hz of all supported receivers. One of them may reach less, see [`ReceiverInfo`].
-pub const RANGE: (f64, f64) = (0.5e6, 1766e6);
+pub const RANGE: (f64, f64) = (0.1e6, 1800e6);
+
+/// Of a receiver that belongs to somebody else, a higher rate is only used when it was chosen by hand. The network of its
+/// owner has to carry it.
+const MODEST_RATE: u32 = 1_000_000;
 
 /// Keeps the middle of a band in [`RANGE`] and its lower edge above zero, below which there is only a mirror image.
 pub fn possible_center(hz: f64, sample_rate: f64) -> f64 {
@@ -127,6 +131,8 @@ pub struct Settings {
     /// Middle of the received band in Hz.
     pub center: f64,
     pub sample_rate: u32,
+    /// How much of the band around the center is received well, if that is less than the sample rate.
+    pub width: Option<u32>,
     pub mode: Mode,
     pub gain: Gain,
     /// How much too fast the clock of the receiver runs, in millionths, up to [`MAX_CORRECTION`] either way.
@@ -146,6 +152,7 @@ impl Default for Settings {
             frequency: 0.0,
             center: 0.0,
             sample_rate: SAMPLE_RATES[0],
+            width: None,
             mode: Mode::Wfm,
             gain: Gain::Auto,
             correction_ppm: 0.0,
@@ -161,6 +168,17 @@ impl Default for Settings {
 }
 
 impl Settings {
+    /// Width of the received band in Hz.
+    pub fn received(&self) -> f64 {
+        let whole = f64::from(self.sample_rate);
+        self.width.map_or(whole, |w| f64::from(w).min(whole))
+    }
+
+    /// How far from the center this mode can be received.
+    fn reach(&self) -> f64 {
+        (self.received() * 0.46 - self.mode.bandwidth() / 2.0).max(0.0)
+    }
+
     /// What the receiver is told, so that with its own idea of a hertz it ends up at the center.
     fn tuner(&self) -> u64 {
         let hz = (self.center / (1.0 + self.correction_ppm / 1e6)).round();
@@ -176,7 +194,7 @@ impl Settings {
     /// Changes the frequency and moves the band only if the channel would not fit into it.
     fn tune(&mut self, frequency: f64) {
         self.frequency = frequency.round().clamp(RANGE.0, RANGE.1);
-        let rate = self.sample_rate as f64;
+        let rate = self.received();
         if !is_received(self.frequency, self.center, rate, self.mode) {
             // Not in the middle, where the receiver has a spike of its own.
             // On the side that keeps more of the old band.
@@ -189,9 +207,13 @@ impl Settings {
             if !is_received(self.frequency, self.center, rate, self.mode) {
                 self.center = self.frequency - rate * side;
             }
+            // Some receivers send no more than one station.
+            if self.reach() < rate * 0.25 {
+                self.center = self.frequency;
+            }
         }
         // Also when the band has become wider.
-        self.center = possible_center(self.center, rate);
+        self.center = possible_center(self.center, self.sample_rate as f64);
     }
 }
 
@@ -321,8 +343,12 @@ impl Engine {
             session: None,
             reconnect: Arc::new(AtomicBool::new(true)),
             fixed: None,
+            rates: Vec::new(),
+            is_shared: false,
+            reach: None,
             settle_until: Instant::now(),
             delivery: Delivery::new(),
+            has_gap: false,
             fresh_starts: FRESH_STARTS,
             wanted: (0, false),
             pace: Pace::new(),
@@ -615,6 +641,19 @@ impl Drop for Session {
     }
 }
 
+/// After a connection that lasted so long the attempts are counted anew.
+const LONG_ENOUGH: Duration = Duration::from_secs(600);
+
+/// How long to wait before each new attempt. What stands on the own network is back soon. A SpyServer often belongs to
+/// somebody else, who may have limited the time or the places so that others get their turn. Owners complain about
+/// programs that never stop trying, so there it ends after a few minutes.
+fn waits(address: &str) -> Box<dyn Iterator<Item = Duration>> {
+    match spyserver::is_address(address) {
+        true => Box::new([10, 20, 40, 60, 60].into_iter().map(Duration::from_secs)),
+        false => Box::new(std::iter::repeat(Duration::from_secs(2))),
+    }
+}
+
 fn receive(
     address: &str,
     events: &SyncSender<Event>,
@@ -622,7 +661,9 @@ fn receive(
     again: &AtomicBool,
     dropped: &AtomicU64,
 ) {
+    let mut waits = waits(address);
     while !stop.load(Relaxed) {
+        let start = Instant::now();
         let error = match perfect_sdr_source::connect(address) {
             Ok(mut receiver) => {
                 if events
@@ -635,11 +676,15 @@ fn receive(
             }
             Err(e) => e.to_string(),
         };
-        let again = again.load(Relaxed);
+        if start.elapsed() > LONG_ENOUGH {
+            waits = self::waits(address);
+        }
+        let wait = waits.next().filter(|_| again.load(Relaxed));
+        let again = wait.is_some();
         if stop.load(Relaxed) || events.send(Event::Lost(error, again)).is_err() || !again {
             return;
         }
-        for _ in 0..20 {
+        for _ in 0..wait.unwrap_or_default().as_millis() / 100 {
             std::thread::sleep(Duration::from_millis(100));
             if stop.load(Relaxed) {
                 return;
@@ -694,8 +739,15 @@ struct Worker {
     reconnect: Arc<AtomicBool>,
     /// Center and sample rate of a recording, which has no others.
     fixed: Option<(f64, u32)>,
+    /// The sample rates of the receiver, if not all are possible.
+    rates: Vec<Rate>,
+    /// Whether it belongs to somebody else and serves several people.
+    is_shared: bool,
+    reach: Option<Reach>,
     settle_until: Instant,
     delivery: Delivery,
+    /// Whether samples were left out because the band was changed. They do not count as lost.
+    has_gap: bool,
     /// How often a slow connection may still be replaced.
     fresh_starts: u32,
     /// Chosen sample rate, and whether it may be lowered.
@@ -774,9 +826,9 @@ impl Worker {
             Command::Connect(address) => {
                 self.fresh_starts = FRESH_STARTS;
                 self.pace = Pace::new();
+                (self.rates, self.is_shared) = (Vec::new(), false);
                 if self.wanted.0 != 0 {
-                    self.settings.sample_rate = self.wanted.0;
-                    self.settings.tune(self.settings.frequency);
+                    self.use_wanted_rate();
                 }
                 self.open(address);
             }
@@ -791,8 +843,7 @@ impl Worker {
             Command::Frequency(hz) => self.settings.tune(hz),
             Command::Center(hz) => {
                 self.settings.center = possible_center(hz, self.settings.sample_rate as f64);
-                let reach =
-                    self.settings.sample_rate as f64 * 0.46 - self.settings.mode.bandwidth() / 2.0;
+                let reach = self.settings.reach();
                 let center = self.settings.center;
                 self.settings.frequency = self
                     .settings
@@ -803,8 +854,7 @@ impl Worker {
                 if SAMPLE_RATES.contains(&rate) && self.wanted != (rate, adapt) {
                     self.wanted = (rate, adapt);
                     self.pace = Pace::new();
-                    self.settings.sample_rate = rate;
-                    self.settings.tune(self.settings.frequency);
+                    self.use_wanted_rate();
                 }
             }
             Command::Mode(mode) => {
@@ -890,6 +940,7 @@ impl Worker {
             Command::Shutdown => {}
         }
         self.stay_in_the_recording();
+        self.stay_in_reach();
         if self.settings.center != before.center && self.replay.take().is_some() {
             self.show_past();
         }
@@ -925,8 +976,7 @@ impl Worker {
             ..self.settings.clone()
         };
         let offset = settings.frequency - settings.center;
-        let reach = settings.sample_rate as f64 * 0.46 - settings.mode.bandwidth() / 2.0;
-        if offset.abs() > reach {
+        if offset.abs() > settings.reach() {
             if was_there {
                 self.television.give(Order::End);
             }
@@ -984,9 +1034,66 @@ impl Worker {
     fn stay_in_the_recording(&mut self) {
         if let Some((center, rate)) = self.fixed {
             let settings = &mut self.settings;
-            (settings.center, settings.sample_rate) = (center, rate);
-            let reach = (rate as f64 * 0.46 - settings.mode.bandwidth() / 2.0).max(0.0);
+            (settings.center, settings.sample_rate, settings.width) = (center, rate, None);
+            let reach = settings.reach();
             settings.frequency = settings.frequency.clamp(center - reach, center + reach);
+        }
+    }
+
+    /// The highest rate that may be used, which depends on whose receiver it is.
+    fn highest_rate(&self) -> u32 {
+        match self.wanted {
+            (0, _) => self.settings.sample_rate,
+            (rate, true) if self.is_shared => rate.min(MODEST_RATE),
+            (rate, _) => rate,
+        }
+    }
+
+    fn use_wanted_rate(&mut self) {
+        self.use_rate(self.highest_rate());
+    }
+
+    /// Takes this sample rate, or the next lower one that the receiver has.
+    fn use_rate(&mut self, rate: u32) {
+        let known = self.rates.iter().rev().find(|r| r.rate <= rate);
+        let settings = &mut self.settings;
+        (settings.sample_rate, settings.width) = match known.or(self.rates.first()) {
+            Some(known) => (known.rate, Some(known.width)),
+            None => (rate, None),
+        };
+        settings.tune(settings.frequency);
+    }
+
+    /// The owner of a receiver may allow only a part of the band, and others may move it.
+    fn stay_in_reach(&mut self) {
+        if let Some(reach) = self.reach {
+            let settings = &mut self.settings;
+            settings.center = settings.center.clamp(reach.centers.0, reach.centers.1);
+            let half = settings.received() / 2.0;
+            settings.frequency = settings
+                .frequency
+                .clamp(settings.center - half, settings.center + half);
+        }
+    }
+
+    /// Finds out whether something else is possible now than before.
+    fn follow_reach(&mut self) {
+        let control = self.session.as_ref().and_then(|s| s.control.as_ref());
+        let Some(reach) = control.and_then(|c| c.reach()) else {
+            return;
+        };
+        if self.reach == Some(reach) {
+            return;
+        }
+        self.reach = Some(reach);
+        let before = self.settings.clone();
+        self.stay_in_reach();
+        self.apply(&before);
+        self.look_out();
+        let mut status = lock(&self.shared.status);
+        status.settings = self.settings.clone();
+        if let Some(receiver) = &mut status.receiver {
+            (receiver.range, receiver.gain_is_fixed) = (reach.range, reach.gain_is_fixed);
         }
     }
 
@@ -994,6 +1101,7 @@ impl Worker {
         // Close the old connection first: the server accepts only one.
         self.session = None;
         self.fixed = None;
+        self.reach = None;
         *lock(&self.shared.tape) = None;
         self.session = Some(Session::open(address, self.reconnect.clone()));
         self.set_connection(Connection::Connecting);
@@ -1003,7 +1111,8 @@ impl Worker {
     fn check_delivery(&mut self, delivery: f32) {
         if delivery >= SLOW {
             self.fresh_starts = FRESH_STARTS;
-        } else if !self.pace.is_trying()
+        } else if !self.is_shared
+            && !self.pace.is_trying()
             && self.fresh_starts > 0
             && self.reconnect.load(Relaxed)
             && let Some(address) = self.session.as_ref().map(|s| s.address.clone())
@@ -1012,20 +1121,24 @@ impl Worker {
             self.open(address);
             return;
         }
-        let (highest, adapt) = self.wanted;
-        if !adapt {
+        if !self.wanted.1 {
             return;
         }
+        let rates: Vec<u32> = match self.rates.is_empty() {
+            true => SAMPLE_RATES.to_vec(),
+            false => self.rates.iter().map(|r| r.rate).collect(),
+        };
+        let highest = self.highest_rate();
         // A change of the rate leaves a gap, which would spoil a recording or a picture.
         let hold = self.sound_file.is_some()
             || self.signal_folder.is_some()
             || self.shared.pictures.now().is_some();
         let rate = self.settings.sample_rate;
-        if let Some(rate) = self.pace.second(delivery, rate, highest, hold) {
+        if let Some(rate) = self.pace.second(delivery, (rate, &rates), highest, hold) {
             self.fresh_starts = FRESH_STARTS;
             let before = self.settings.clone();
-            self.settings.sample_rate = rate;
-            self.settings.tune(self.settings.frequency);
+            self.use_rate(rate);
+            self.stay_in_reach();
             self.apply(&before);
             self.look_out();
             lock(&self.shared.status).settings = self.settings.clone();
@@ -1055,6 +1168,7 @@ impl Worker {
         if rate_changed || center_changed {
             self.spectrum.reset();
             self.examiner = None;
+            self.has_gap = true;
             self.settle_until = Instant::now() + SETTLE_TIME;
             let file = self.signal_file.take();
             self.finish(Kind::Signal, file);
@@ -1093,6 +1207,15 @@ impl Worker {
                     *lock(&self.shared.tape) = control.tape();
                     lock(&self.shared.status).settings = self.settings.clone();
                 }
+                if self.rates != info.rates {
+                    let before = self.settings.clone();
+                    self.rates = info.rates.clone();
+                    self.is_shared = info.is_shared;
+                    self.use_wanted_rate();
+                    self.apply(&before);
+                    self.look_out();
+                    lock(&self.shared.status).settings = self.settings.clone();
+                }
                 let _ = control.set_sample_rate(self.settings.sample_rate);
                 let _ = control.set_frequency(self.settings.tuner());
                 let _ = control.set_gain(self.settings.gain);
@@ -1108,6 +1231,7 @@ impl Worker {
                 self.set_connection(Connection::Connected);
             }
             Event::Lost(reason, true) => {
+                self.reach = None;
                 if let Some(session) = &mut self.session {
                     session.control = None;
                 }
@@ -1117,7 +1241,10 @@ impl Worker {
                 self.session = None;
                 self.set_connection(Connection::Lost(reason));
             }
-            Event::Samples(mut samples) => self.samples(&mut samples),
+            Event::Samples(mut samples) => {
+                self.samples(&mut samples);
+                self.follow_reach();
+            }
         }
     }
 
@@ -1187,6 +1314,9 @@ impl Worker {
                     levels,
                 });
             });
+        }
+        if std::mem::take(&mut self.has_gap) {
+            self.delivery = Delivery::new();
         }
         let delivery = self
             .delivery
@@ -1344,10 +1474,33 @@ mod tests {
         assert_eq!(s.center, 24_240_000.0);
         // There is nothing below zero.
         s.tune(5.0);
-        assert_eq!((s.frequency, s.center), (500_000.0, 740_000.0));
+        assert_eq!((s.frequency, s.center), (100_000.0, 480_000.0));
         s.sample_rate = 2_400_000;
         s.tune(500_000.0);
         assert_eq!((s.frequency, s.center), (500_000.0, 1_200_000.0));
+    }
+
+    #[test]
+    fn a_narrow_band_has_the_station_in_the_middle() {
+        let mut s = Settings {
+            sample_rate: 480_000,
+            width: Some(300_000),
+            ..Default::default()
+        };
+        s.tune(98_000_000.0);
+        assert_eq!(s.center, 98_000_000.0);
+        s.mode = Mode::Nfm;
+        s.tune(98_100_000.0);
+        assert_eq!(s.center, 98_000_000.0, "it is received already");
+        s.tune(98_200_000.0);
+        assert_eq!(s.center, 98_125_000.0);
+    }
+
+    #[test]
+    fn does_not_bother_the_servers_of_others() {
+        let all: Vec<u64> = waits("sdr://radio.local").map(|w| w.as_secs()).collect();
+        assert_eq!(all, [10, 20, 40, 60, 60]);
+        assert_eq!(waits("radio.local").take(1000).count(), 1000);
     }
 
     #[test]

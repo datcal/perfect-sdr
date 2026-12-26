@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use perfect_sdr_engine::{MAX_CORRECTION, Mode, RANGE, full_address};
+use perfect_sdr_engine::{MAX_CORRECTION, Mode, RANGE, full_address, spyserver};
 
 use crate::scope::Palette;
 
@@ -339,13 +339,19 @@ impl Config {
 }
 
 /// Host and port of a radio on the network, with the usual port if none is named. `None` if this is no such address.
+/// The host of a SpyServer keeps its `sdr://`, which tells it from the others.
 pub fn host_and_port(address: &str) -> Option<(String, String)> {
     let full = full_address(address);
-    let (host, port) = full.rsplit_once(':')?;
+    let (scheme, rest) = match spyserver::without_scheme(&full) {
+        Some(rest) => (spyserver::SCHEME, rest),
+        None => ("", full.as_str()),
+    };
+    let (host, port) = rest.rsplit_once(':')?;
     let host = host.trim_start_matches('[').trim_end_matches(']');
-    let fits =
-        !host.is_empty() && !host.contains(char::is_whitespace) && !crate::usb::is_address(&full);
-    (fits && port.parse::<u16>().is_ok()).then(|| (host.into(), port.into()))
+    let fits = !host.is_empty()
+        && !host.contains(|c: char| c.is_whitespace() || c == '/')
+        && !crate::usb::is_address(&full);
+    (fits && port.parse::<u16>().is_ok()).then(|| (format!("{scheme}{host}"), port.into()))
 }
 
 /// Whether two addresses mean the same radio, also if only one of them names the usual port.

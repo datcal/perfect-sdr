@@ -85,7 +85,7 @@ pub struct Tablet {
     /// The name of the selected memory can be changed.
     memory: bool,
     /// Opens as soon as the page behind it is there.
-    wanted: Option<Sheet>,
+    pub wanted: Option<Sheet>,
     /// The map of the contacts fills the screen.
     pub contact_map: bool,
     /// The value of the receiver that is being changed, on a computer.
@@ -125,6 +125,8 @@ pub enum Sheet {
     WebPages,
     Plan,
     AddRadio,
+    /// The radios that others share.
+    SharedRadios,
     /// The address of a radio that is there already.
     EditRadio,
     /// What can be done with this radio.
@@ -187,7 +189,7 @@ impl Tablet {
 
     /// Whether the sheet to connect a radio is open.
     pub fn adds_radio(&self) -> bool {
-        self.sheet == Some(Sheet::AddRadio)
+        matches!(self.sheet, Some(Sheet::AddRadio | Sheet::SharedRadios))
     }
 
     /// Whether the sheet to change the address of a radio is open.
@@ -548,7 +550,7 @@ impl Station {
             Some(Dialog::Question | Dialog::Reports | Dialog::ReportsOff) | None => return,
         };
         self.dialog = None;
-        let sheet = sheet.or(self.tablet.wanted.take());
+        let sheet = self.tablet.wanted.take().or(sheet);
         (self.tablet.page, self.tablet.sheet) = (Some(page), sheet);
     }
 
@@ -1083,6 +1085,7 @@ impl Station {
             Sheet::WebPages => (Stands::BelowRight("web pages"), 320.0, self.pages_sheet(cx)),
             Sheet::Plan => (Stands::Middle, 560.0, self.plan_sheet(cx)),
             Sheet::AddRadio => (Stands::Middle, 520.0, self.add_radio_sheet(cx)),
+            Sheet::SharedRadios => (Stands::Middle, 640.0, self.shared_radios_sheet(cx)),
             Sheet::EditRadio => (Stands::Middle, 520.0, self.edit_radio_sheet(cx)),
             Sheet::Pane(device) => {
                 let content = self.pane_sheet(device, cx)?;
@@ -1292,6 +1295,7 @@ mod tests {
             (Screen::Propagation, None, Sheet::WebPages),
             (Screen::Receive, Some(Page::Recordings), Sheet::Plan),
             (Screen::Receive, Some(Page::Settings), Sheet::AddRadio),
+            (Screen::Receive, Some(Page::Settings), Sheet::SharedRadios),
         ] {
             app.press(120, |s| {
                 s.show(screen);

@@ -8,7 +8,7 @@ use super::*;
 use crate::dialogs::{Item, items};
 use crate::phone::tools::SETTINGS;
 use crate::phone::{NEW, PORT, shown_address};
-use crate::{config, themes, usb};
+use crate::{config, shared, themes, usb};
 
 /// Up to so many choices stand beside each other. More are in a list.
 const FEW: usize = 5;
@@ -284,6 +284,7 @@ impl Station {
                         .child("Add a radio")
                         .on_click(Self::act(cx, |s| s.tablet.open(Sheet::AddRadio))),
                 )
+                .child(self.shared_button(cx).ml(px(tight(10.0))))
                 .into_any_element(),
         );
         if desk() {
@@ -439,6 +440,8 @@ impl Station {
                     .h(px(tight(44.0)))
                     .on_click(Self::act(cx, Self::connect_typed)),
             );
+        let typed = self.text(NEW);
+        let is_rtl_tcp = !typed.contains("://");
         let problem = attempt.flatten().map(|problem| {
             // Some are questions already.
             let end = if problem.ends_with(['?', '.']) {
@@ -446,21 +449,87 @@ impl Station {
             } else {
                 "."
             };
-            div().text_color(rgb(hue().transmit_text)).child(format!(
-                "{problem}{end} Check that rtl_tcp is running and the address is right."
-            ))
+            let check = match is_rtl_tcp {
+                true => " Check that rtl_tcp is running and the address is right.",
+                false => "",
+            };
+            div()
+                .text_color(rgb(hue().transmit_text))
+                .child(format!("{problem}{end}{check}"))
         });
         let offers = self.radio_offers(cx);
         column()
             .child(head)
             .child(dim(
-                "A network radio is a computer that runs rtl_tcp and is on the same network as this device.",
+                "A network radio is a computer that runs rtl_tcp and is on the same network as this device, or a SpyServer \
+                 anywhere, whose address begins with sdr://.",
             ))
             .child(self.address_fields(cx))
             .children(problem)
+            .child(row().child(self.shared_button(cx)))
             .when(!offers.is_empty(), |d| {
                 d.child(above("Used before")).child(column().children(offers))
             })
+    }
+
+    /// Leads to the radios that others share.
+    fn shared_button(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+        chip("public radios", "", false)
+            .h(px(tight(44.0)))
+            .gap(px(tight(8.0)))
+            .child(icon("radio", wide(20.0), hue().text))
+            .child("Public radios")
+            .on_click(Self::act(cx, |s| {
+                s.give_up();
+                s.editing = None;
+                s.tablet.open(Sheet::SharedRadios);
+                s.load_shared();
+            }))
+    }
+
+    pub(super) fn shared_radios_sheet(&self, cx: &mut Context<Self>) -> Div {
+        let shut = Self::act(cx, |s| {
+            s.give_up();
+            s.tablet.sheet = None;
+            s.editing = None;
+        });
+        let done = match desk() {
+            true => close("done").on_click(shut),
+            false => chip("done", "Done", false).on_click(shut),
+        };
+        let head = row()
+            .flex_none()
+            .gap(px(tight(10.0)))
+            .child(headline("Public radios").flex_1())
+            .child(done);
+        let home = self.location();
+        let found = self.shared_radios(self.text(shared::FIND));
+        let rows = found.into_iter().take(shared::MOST).enumerate();
+        let rows: Vec<_> = rows
+            .map(|(i, radio)| {
+                let address = radio.address.clone();
+                let (label, about) = self.shared_words(radio, home);
+                line()
+                    .min_h(px(tight(58.0)))
+                    .child(two_lines(radio.name.clone(), about))
+                    .child(
+                        chip(("connect shared", i), label, false)
+                            .h(px(tight(44.0)))
+                            .on_click(Self::act(cx, move |s| s.connect_shared(&address))),
+                    )
+            })
+            .collect();
+        column()
+            .child(head)
+            .child(dim(shared::ABOUT))
+            .child(self.named_field(
+                "Look for",
+                shared::FIND,
+                "A frequency in MHz, a word or a grid square",
+                cx,
+            ))
+            .child(above(self.directory_words()))
+            .child(column().children(rows))
     }
 
     // Appearance

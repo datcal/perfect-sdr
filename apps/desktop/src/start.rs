@@ -121,10 +121,10 @@ impl Station {
             false => "",
             // It cannot reach USB sticks.
             true if crate::MOBILE => {
-                "Radios are reached through the network: start rtl_tcp on the computer with the stick and add its address."
+                "Radios are reached through the network: start rtl_tcp on the computer with the stick and add its address. You can also choose a public radio."
             }
             true => {
-                "Plug in an RTL-SDR stick and it appears here, or add the address of a computer that runs rtl_tcp."
+                "Plug in an RTL-SDR stick and it appears here. You can also add the address of a computer that runs rtl_tcp or choose a public radio."
             }
         };
         let more = [
@@ -132,6 +132,7 @@ impl Station {
                 "Add a radio",
                 (|s| s.dialog = Some(Dialog::Radios)) as fn(&mut Self),
             ),
+            ("Public radios", Self::show_shared),
             ("Open a recording", Self::show_recordings),
             (self.sample_label(), Self::play_sample),
         ];

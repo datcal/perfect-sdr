@@ -2,8 +2,6 @@
 
 //! Finds the sample rate that the network carries.
 
-use crate::SAMPLE_RATES;
-
 /// Part of the samples that has to arrive in a good second.
 const GOOD: f32 = 0.93;
 /// Seconds with missing samples, more than good ones, after which a lower sample rate is used.
@@ -40,9 +38,15 @@ impl Pace {
         self.trial.is_some()
     }
 
-    /// Takes the part of the samples that arrived in the last second. Returns the rate to use from now on if it changes,
+    /// Takes the part of the samples that arrived in the last second, the rate now and all possible ones, lowest first. Returns the rate to use from now on if it changes,
     /// but not above `highest`. While `hold` is set it does not go up, which would interrupt the reception.
-    pub fn second(&mut self, delivery: f32, rate: u32, highest: u32, hold: bool) -> Option<u32> {
+    pub fn second(
+        &mut self,
+        delivery: f32,
+        (rate, rates): (u32, &[u32]),
+        highest: u32,
+        hold: bool,
+    ) -> Option<u32> {
         if let Some(seconds) = &mut self.trial {
             *seconds += 1;
             // The samples that were still on their way at the change count for neither rate.
@@ -68,7 +72,7 @@ impl Pace {
             SHORT_SECONDS
         };
         if self.short >= enough {
-            let lower = SAMPLE_RATES.into_iter().rfind(|r| *r < rate)?;
+            let lower = *rates.iter().rfind(|r| **r < rate)?;
             if self.trial.take().is_some() {
                 self.patience = (self.patience * 2).min(MOST_PATIENCE);
             }
@@ -76,9 +80,7 @@ impl Pace {
             return Some(lower);
         }
         if self.good >= self.patience && self.trial.is_none() && !hold {
-            let higher = SAMPLE_RATES
-                .into_iter()
-                .find(|r| *r > rate && *r <= highest)?;
+            let higher = *rates.iter().find(|r| **r > rate && **r <= highest)?;
             (self.short, self.good) = (0, 0);
             self.trial = Some(0);
             return Some(higher);
@@ -90,6 +92,7 @@ impl Pace {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::SAMPLE_RATES;
 
     /// Runs a network that carries this many samples a second. Returns the changes with their time and the last rate.
     fn run(
@@ -101,7 +104,7 @@ mod tests {
         let mut changes = Vec::new();
         for second in 0..seconds {
             let delivery = (carries(second) / *rate as f32).min(1.0);
-            if let Some(new) = pace.second(delivery, *rate, 2_400_000, false) {
+            if let Some(new) = pace.second(delivery, (*rate, &SAMPLE_RATES), 2_400_000, false) {
                 *rate = new;
                 changes.push((second, new));
             }
@@ -151,8 +154,17 @@ mod tests {
     #[test]
     fn keeps_to_the_highest_rate_and_waits_while_held() {
         let mut pace = Pace::new();
-        assert!((0..200).all(|_| pace.second(1.0, 1_920_000, 1_920_000, false).is_none()));
-        assert!((0..200).all(|_| pace.second(1.0, 960_000, 2_400_000, true).is_none()));
-        assert_eq!(pace.second(1.0, 960_000, 2_400_000, false), Some(1_920_000));
+        assert!((0..200).all(|_| {
+            pace.second(1.0, (1_920_000, &SAMPLE_RATES), 1_920_000, false)
+                .is_none()
+        }));
+        assert!((0..200).all(|_| {
+            pace.second(1.0, (960_000, &SAMPLE_RATES), 2_400_000, true)
+                .is_none()
+        }));
+        assert_eq!(
+            pace.second(1.0, (960_000, &SAMPLE_RATES), 2_400_000, false),
+            Some(1_920_000)
+        );
     }
 }

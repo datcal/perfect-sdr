@@ -5,25 +5,33 @@
 //! A receiver has two halves, so that one thread can wait for samples while another one tunes:
 //! [`SampleStream`] and [`Control`]. [`connect`] picks the kind of receiver by its address.
 
+mod address;
 pub mod file;
+mod resample;
 pub mod rtl_tcp;
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 pub mod rtl_usb;
 #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
 #[path = "no_usb.rs"]
 pub mod rtl_usb;
+pub mod spyserver;
 
 use std::io;
 
 use num_complex::Complex32;
 
-/// Connects to `usb`, `usb:SERIAL`, `file:PATH` or the address of an `rtl_tcp` server.
+pub use address::{WEB_PAGE, full_address};
+
+/// Connects to `usb`, `usb:SERIAL`, `file:PATH`, `sdr://HOST:PORT` of a SpyServer or the address of an `rtl_tcp` server.
 pub fn connect(address: &str) -> io::Result<Receiver> {
     if file::is_address(address) {
         return file::connect(address);
     }
     if rtl_usb::is_address(address) {
         return rtl_usb::connect(address);
+    }
+    if spyserver::is_address(address) {
+        return spyserver::connect(address);
     }
     rtl_tcp::connect(address)
 }
@@ -55,6 +63,31 @@ pub struct ReceiverInfo {
     pub range: (f64, f64),
     /// Center and sample rate of a receiver that cannot be tuned, such as a recording.
     pub fixed: Option<(f64, u32)>,
+    /// Whether the tuner is bypassed below [`DIRECT_BELOW`].
+    pub bypass: bool,
+    /// Whether somebody else has set the gain and keeps it.
+    pub gain_is_fixed: bool,
+    /// The sample rates it has, lowest first. Empty if any is possible.
+    pub rates: Vec<Rate>,
+    /// Whether it serves several people at once, usually over the internet and at the expense of its owner.
+    pub is_shared: bool,
+}
+
+/// A sample rate, and how much of the band around the middle really arrives with it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Rate {
+    pub rate: u32,
+    pub width: u32,
+}
+
+/// What a receiver that others use too allows at the moment.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Reach {
+    /// Lowest and highest middle of the band in Hz.
+    pub centers: (f64, f64),
+    /// Lowest and highest frequency in Hz.
+    pub range: (f64, f64),
+    pub gain_is_fixed: bool,
 }
 
 impl ReceiverInfo {
@@ -70,13 +103,16 @@ impl ReceiverInfo {
                 _ => (24e6, 1766e6),
             },
             fixed: None,
+            bypass: tuner == "R820T",
+            gain_is_fixed: false,
+            rates: Vec::new(),
+            is_shared: false,
         }
     }
 
     /// Whether the tuner is bypassed while the middle of the band is there. The gain steps have no effect then.
     pub fn is_direct(&self, center: f64) -> bool {
-        let limit = DIRECT_BELOW as f64;
-        self.range.0 < limit && center < limit
+        self.bypass && center < DIRECT_BELOW as f64
     }
 }
 
@@ -99,6 +135,10 @@ pub trait Control: Send {
     fn set_gain(&mut self, gain: Gain) -> io::Result<()>;
     /// Ends the connection, which also wakes up a waiting [`SampleStream::read`].
     fn close(&mut self);
+    /// What is possible now, if that depends on others.
+    fn reach(&self) -> Option<Reach> {
+        None
+    }
     /// The controls of a recording.
     fn tape(&self) -> Option<file::Tape> {
         None

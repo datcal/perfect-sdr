@@ -17,7 +17,7 @@ use gpui::{
 };
 use perfect_sdr_engine::{
     Agc, AudioOutput, Connection, Ear, Engine, Format, Gain, Mode as Demodulation, Notch,
-    Processing, RANGE, Recorded, Settings, Side, Status, Window as Shape, is_received,
+    Processing, RANGE, Recorded, Settings, Side, Status, WEB_PAGE, Window as Shape, is_received,
     possible_center, usb,
 };
 use perfect_sdr_orbit::Location;
@@ -49,6 +49,7 @@ use crate::schedule::{self, Schedule};
 use crate::scope::{Aim, Mark, Palette, ROW_TIME, Scope};
 use crate::scroll::{Scrolled, Typing};
 use crate::search::Search;
+use crate::shared::{self, Directory};
 use crate::sound::{self, Output};
 use crate::stay::Stay;
 use crate::streets::Streets;
@@ -284,13 +285,32 @@ impl Radio {
         }
     }
 
-    /// Whether it receives shortwave past its tuner, whose gain has no effect then.
+    /// Whether it belongs to somebody else, who lets others use it.
+    pub fn is_shared(&self) -> bool {
+        match &self.source {
+            Source::Live { status, .. } => status.receiver.as_ref().is_some_and(|r| r.is_shared),
+            Source::Sample { .. } => false,
+        }
+    }
+
+    /// Whether somebody else has the gain of a shared radio in their hands, and mostly the band too.
+    pub fn is_led_by_others(&self) -> bool {
+        match &self.source {
+            Source::Live { status, .. } => status
+                .receiver
+                .as_ref()
+                .is_some_and(|r| r.is_shared && r.gain_is_fixed),
+            Source::Sample { .. } => false,
+        }
+    }
+
+    /// Whether its gain cannot be chosen: it receives shortwave past its tuner, or its owner keeps the gain.
     pub fn is_direct(&self) -> bool {
         match &self.source {
             Source::Live { status, .. } => status
                 .receiver
                 .as_ref()
-                .is_some_and(|r| r.is_direct(status.settings.center)),
+                .is_some_and(|r| r.gain_is_fixed || r.is_direct(status.settings.center)),
             Source::Sample { .. } => false,
         }
     }
@@ -307,7 +327,7 @@ impl Radio {
     /// Width of the band that is received at once.
     pub fn rate(&self) -> f64 {
         match &self.source {
-            Source::Live { status, .. } => status.settings.sample_rate as f64,
+            Source::Live { status, .. } => status.settings.received(),
             Source::Sample { .. } => 2.4e6,
         }
     }
@@ -315,7 +335,7 @@ impl Radio {
     /// Keeps the picture of a real radio inside the band it receives, where there is something to see.
     pub fn fit(&mut self) {
         if let Source::Live { status, .. } = &self.source {
-            let (band, rate) = (status.settings.center, status.settings.sample_rate as f64);
+            let (band, rate) = (status.settings.center, status.settings.received());
             let room = ((rate - self.span) / 2.0).max(0.0);
             self.center = self.center.clamp(band - room, band + room);
         }
@@ -326,7 +346,7 @@ impl Radio {
         let Source::Live { engine, status, .. } = &mut self.source else {
             return;
         };
-        let old = (status.settings.center, status.settings.sample_rate);
+        let old = (status.settings.center, status.settings.received());
         let before = std::mem::replace(status, engine.status());
         note_connection(self.label, &before.connection, &status.connection);
         self.worked |= status.connection == Connection::Connected;
@@ -337,16 +357,16 @@ impl Radio {
         if self.searching {
             return;
         }
-        let new = (status.settings.center, status.settings.sample_rate);
+        let new = (status.settings.center, status.settings.received());
         if old == new {
             return;
         }
-        if self.span >= old.1 as f64 || self.span > new.1 as f64 {
-            self.span = new.1 as f64;
+        if self.span >= old.1 || self.span > new.1 {
+            self.span = new.1;
         }
         let frequency = status.settings.frequency;
         // Where the picture was asked to be it stays, as long as the new band has it.
-        let inside = (self.center - new.0).abs() <= (new.1 as f64 - self.span) / 2.0 + 1.0;
+        let inside = (self.center - new.0).abs() <= (new.1 - self.span) / 2.0 + 1.0;
         if !inside && (frequency - self.center).abs() > self.span * 0.48 {
             self.center = frequency;
         }
@@ -409,7 +429,9 @@ impl Radio {
 /// What to do about a connection that failed, for the usual reasons.
 fn advice(reason: &str) -> &str {
     let has = |parts: &[&str]| parts.iter().any(|p| reason.contains(p));
-    if has(&["lookup", "not known", "host not found"]) {
+    if has(&["SpyServer"]) {
+        reason
+    } else if has(&["lookup", "not known", "host not found"]) {
         "There is no computer with this name in the network. Check the address"
     } else if has(&["refused"]) {
         "The computer answers, but rtl_tcp does not run there or uses another port"
@@ -418,6 +440,9 @@ fn advice(reason: &str) -> &str {
          settings of the phone"
     } else if has(&["timed out"]) {
         "Nothing answers at this address. Is the computer on and in the same network?"
+    } else if has(&[WEB_PAGE]) {
+        "This is a web page and opens in a browser. The app needs a radio that sends its signal to programs, such as those \
+         under Public radios"
     } else if has(&["invalid address"]) {
         "This is no address. Write it like 192.168.1.20:1234"
     } else {
@@ -812,6 +837,8 @@ pub struct Station {
     /// Satellites that can be added.
     pub catalog: Catalog,
     pub finder: Finder,
+    /// Radios of others.
+    pub directory: Directory,
     pub streets: Streets,
     pub propagation: Propagation,
     pub transponder: Transponder,
@@ -973,6 +1000,7 @@ impl Station {
                 (quick_log::MODE, String::new()),
                 (catalog::FIND, String::new()),
                 (address::FIND, String::new()),
+                (shared::FIND, String::new()),
                 ("Sent", "59".into()),
                 ("Received", "59".into()),
                 ("Callsign", String::new()),
@@ -1124,6 +1152,7 @@ impl Station {
             sky: Sky::new(),
             catalog: Catalog::default(),
             finder: Finder::default(),
+            directory: Directory::default(),
             streets: Streets::default(),
             propagation: Propagation::new(),
             transponder: Transponder::default(),
@@ -1295,6 +1324,9 @@ impl Station {
                 Source::Sample { .. } => {}
             }
         }
+        for index in 0..self.radios.len() {
+            self.stay_with_owner(self.radios[index].device);
+        }
         self.follow_past();
         self.follow_sound();
         self.follow_player();
@@ -1440,6 +1472,7 @@ impl Station {
         let now = now();
         self.follow_catalog();
         self.follow_finder();
+        self.follow_directory();
         if self.ticks.is_multiple_of(20) || self.ticks == 1 {
             let every = match self.option("Orbit data") {
                 "Daily" => Some(86_400.0),
@@ -1947,6 +1980,7 @@ impl Station {
 
     pub fn close_dialog(&mut self) {
         // It was opened from there.
+        self.directory.open = false;
         self.dialog = (self.dialog == Some(Dialog::Reports)).then_some(Dialog::Settings);
         self.question = None;
         self.end_change();
@@ -2519,10 +2553,17 @@ impl Station {
             _ => 1e5..=6e9,
         };
         if !limits.contains(&frequency.round()) {
-            self.notice = Some((
-                format!("This radio cannot tune to {:.4} MHz", frequency / 1e6),
-                self.ticks,
-            ));
+            let led = self.radio(device).is_some_and(Radio::is_led_by_others);
+            let words = match led {
+                true => format!(
+                    "Only {:.3} to {:.3} MHz can be received here now. The owner of this radio or another listener decides \
+                     about its band",
+                    limits.start() / 1e6,
+                    limits.end() / 1e6
+                ),
+                false => format!("This radio cannot tune to {:.4} MHz", frequency / 1e6),
+            };
+            self.notice = Some((words, self.ticks));
             return;
         }
         let frequency = frequency.round();

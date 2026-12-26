@@ -15,7 +15,7 @@ use gpui::{
     MouseMoveEvent, MouseUpEvent, Pixels, PlatformInput, Point, ScrollDelta, ScrollEvent,
     WeakEntity, Window, point, px,
 };
-use perfect_sdr_engine::{MAX_CORRECTION, Recording, usb};
+use perfect_sdr_engine::{MAX_CORRECTION, Recording, WEB_PAGE, spyserver, usb};
 use perfect_sdr_logbook::{Card, Contact as Entry, new_id};
 use perfect_sdr_orbit::Location;
 use perfect_sdr_propagation::beacons::{self, FREQUENCIES};
@@ -120,7 +120,8 @@ const TOOLS: &[Tool] = &[
             (
                 "radio",
                 "string",
-                "Its id from state, 'usb' for the first stick, usb:SERIAL, or host:port of an rtl_tcp server. \
+                "Its id from state, 'usb' for the first stick, usb:SERIAL, host:port of an rtl_tcp server or sdr://host:port \
+                 of a SpyServer, such as those in public_radios. \
                  Default: the radio of the selected receiver",
             ),
             (
@@ -132,7 +133,7 @@ const TOOLS: &[Tool] = &[
             (
                 "address",
                 "string",
-                "For change_address: the new address as host or host:port. The radio keeps its settings",
+                "For change_address: the new address as host, host:port or sdr://host:port. The radio keeps its settings",
             ),
             (
                 "gain",
@@ -343,6 +344,23 @@ const TOOLS: &[Tool] = &[
             ),
             ("record", "string", "Sound (default), Spectrum or Both"),
             ("repeat", "string", "Once (default), Daily or Weekly"),
+        ],
+    ),
+    tool(
+        "public_radios",
+        true,
+        "Radios that people everywhere share through SpyServer, with address, range, place and free places; the near ones \
+         with a free place come first. The list comes from airspy.com. If loading is true, ask again in a second. Connect \
+         one with radio. Some do not answer. Their owners block programs that try many in a row, so only connect to one \
+         that the user wants to hear.",
+        &[
+            (
+                "find",
+                "string",
+                "Only those that fit all these words. A number is a frequency in MHz, others are looked for in the name, \
+                 the antenna, the receiver, the grid square and the address",
+            ),
+            ("count", "integer", "How many at most, default 20"),
         ],
     ),
     tool(
@@ -1233,6 +1251,12 @@ impl Station {
                 return Ok(state);
             }
             "measure" => return self.measure_command(given),
+            "public_radios" => {
+                self.load_shared();
+                let wanted = given.text("find")?.unwrap_or_default();
+                let count = given.whole("count")?.unwrap_or(20).max(1);
+                return Ok(self.shared_json(&wanted, count));
+            }
             "signals" => return self.signals(given),
             "recordings" => {
                 let (action, file) = (given.text("action")?, given.text("file")?);
@@ -1810,6 +1834,10 @@ impl Station {
                     return Err(format!("Radio {device} has no address yet"));
                 }
                 self.connect(device);
+            } else if wanted.starts_with("http") && wanted.contains("://") {
+                return Err(WEB_PAGE.into());
+            } else if spyserver::is_address(&wanted) {
+                self.connect_shared(&wanted);
             } else if wanted == "usb" || usb::is_address(&wanted) || wanted.contains(':') {
                 self.look_for_sticks();
                 let address = if wanted == "usb" {
@@ -1821,7 +1849,7 @@ impl Station {
                 self.connect_address(&address);
             } else {
                 return Err(format!(
-                    "\"{wanted}\" is no id from state, no usb address and no host:port"
+                    "\"{wanted}\" is no id from state, no usb address, no host:port and no sdr://host:port"
                 ));
             }
             // Connecting the first real radio removes the sample radios, so there may even be fewer than before.
@@ -1880,6 +1908,11 @@ impl Station {
             given.number("center_hz")?,
             given.number("span_hz")?,
         );
+        if gain.is_some() && self.radio(device).is_some_and(Radio::is_led_by_others) {
+            return Err(
+                "The gain of this radio is in the hands of its owner or of another listener".into(),
+            );
+        }
         if let Some(radio) = self.radio_mut(device) {
             radio.gain = gain.unwrap_or(radio.gain);
             if let Some(span) = span {
