@@ -35,8 +35,9 @@ const ELSEWHERE: [&str; 5] = [
     "Theme",
 ];
 
-/// Filters of the logbook, which would hide contacts after a start.
-const PASSING: [&str; 6] = [
+/// Filters of the logbook, which would hide contacts after a start, and what was looked for.
+const PASSING: [&str; 7] = [
+    crate::address::FIND,
     catalog::FIND,
     "Search",
     "Band",

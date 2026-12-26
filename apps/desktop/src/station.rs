@@ -22,6 +22,7 @@ use perfect_sdr_engine::{
 };
 use perfect_sdr_orbit::Location;
 
+use crate::address::{self, Finder};
 use crate::borders::{Border, Pull};
 use crate::catalog::{self, Catalog};
 use crate::choice::{At, Choice, next_number};
@@ -801,6 +802,7 @@ pub struct Station {
     pub sky: Sky,
     /// Satellites that can be added.
     pub catalog: Catalog,
+    pub finder: Finder,
     pub propagation: Propagation,
     pub transponder: Transponder,
     pub scan: Scan,
@@ -954,6 +956,7 @@ impl Station {
                 ("Comment", String::new()),
                 ("Search", String::new()),
                 (catalog::FIND, String::new()),
+                (address::FIND, String::new()),
                 ("Sent", "59".into()),
                 ("Received", "59".into()),
                 ("Callsign", String::new()),
@@ -1086,6 +1089,7 @@ impl Station {
             history: Vec::new(),
             sky: Sky::new(),
             catalog: Catalog::default(),
+            finder: Finder::default(),
             propagation: Propagation::new(),
             transponder: Transponder::default(),
             scan: Scan::new(),
@@ -1408,6 +1412,7 @@ impl Station {
     fn follow_satellites(&mut self) {
         let now = now();
         self.follow_catalog();
+        self.follow_finder();
         if self.ticks.is_multiple_of(20) || self.ticks == 1 {
             let every = match self.option("Orbit data") {
                 "Daily" => Some(86_400.0),
@@ -3123,6 +3128,7 @@ impl Station {
                     match field {
                         _ if FORM.contains(&field) => self.save_contact(),
                         "Memory name" => self.rename_memory(),
+                        address::FIND => self.find_address(),
                         crate::phone::NEW | crate::phone::PORT => self.connect_typed(),
                         layouts::NAME => self.save_typed_layout(),
                         _ if schedule::FIELDS.contains(&field) => self.add_typed_plan(),

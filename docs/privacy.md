@@ -16,7 +16,7 @@ on your device. You can delete them at any time. On an iPhone or iPad they are r
 ## What the app loads from the internet
 
 These services see the network address of your device, as with every connection, and the name and version of the app. The app
-tells them neither your callsign nor your place.
+tells them neither your callsign nor your place, except for the address you type into the address search.
 
 | Service | What for | When |
 |---|---|---|
@@ -25,6 +25,10 @@ tells them neither your callsign nor your place.
 | [GitHub](https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement) | New versions. Not on iPhone and iPad | After the start and every six hours; can be switched off in Settings, About |
 
 Links in the app open in your browser. There the rules of the page you visit apply.
+
+The address search in Settings, Callsign and place, sends the address you type to
+[Photon](https://photon.komoot.io), a service of komoot in Germany, when you press Find. The app neither keeps it nor writes it
+into the error log. You can click on the map or type the grid locator instead, which stays on your device.
 
 ## What you can switch on
 
