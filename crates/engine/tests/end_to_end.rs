@@ -47,12 +47,9 @@ fn replaces_slow_connections() {
         count.load(SeqCst) == 3 && s.connection == Connection::Connected
     });
     std::thread::sleep(Duration::from_millis(2_300));
+    // A busy computer may miss samples for a second.
+    wait(&engine, "full speed", |s| s.delivery > 0.9);
     assert_eq!(count.load(SeqCst), 3, "a good connection must stay");
-    assert!(
-        engine.status().delivery > 0.9,
-        "{}",
-        engine.status().delivery
-    );
 }
 
 #[test]

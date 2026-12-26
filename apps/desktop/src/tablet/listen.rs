@@ -36,8 +36,8 @@ impl Station {
         let panes = column()
             .flex_1()
             .min_h_0()
-            .px(px(12.0))
-            .pb(px(10.0))
+            .px(px(tight(12.0)))
+            .pb(px(tight(10.0)))
             .child(self.panes(cx))
             .into_any_element();
         let deck = self.deck(cx).map(IntoElement::into_any_element);
@@ -48,7 +48,7 @@ impl Station {
         // They say less if there are many.
         let upright = self.is_upright();
         let narrow = upright || self.receivers.len() > 3;
-        let small = self.window.0 < 900.0;
+        let small = self.window.0 < wide(900.0);
         let chips: Vec<_> = self
             .receivers
             .iter()
@@ -75,7 +75,7 @@ impl Station {
                         !upright || on && (!small || self.receivers.len() < 3),
                         |d| d.child(text),
                     )
-                    .children(sound.map(|picture| icon(picture, 17.0, color)));
+                    .children(sound.map(|picture| icon(picture, wide(17.0), color)));
                 match on {
                     true => self.sheet_button("the receiver", Sheet::Radios, chip, cx),
                     false => chip.on_click(Self::act(cx, move |s| {
@@ -98,13 +98,13 @@ impl Station {
         let sheet = |key: &'static str, picture, sheet: Sheet, cx: &mut Context<Self>| {
             self.sheet_button(key, sheet, round(key, picture, open == Some(sheet)), cx)
         };
-        self.head(None)
+        self.head(None, cx)
             .child(
                 row()
                     .id("receivers")
                     .flex_1()
                     .min_w_0()
-                    .gap(px(8.0))
+                    .gap(px(tight(8.0)))
                     .overflow_x_scroll()
                     .children(chips)
                     .child(add)
@@ -112,7 +112,7 @@ impl Station {
             )
             .child(
                 pill("back", "", false)
-                    .child(icon("back", 18.0, hue().text))
+                    .child(icon("back", wide(18.0), hue().text))
                     .when(!small, |d| d.child("10 s"))
                     .on_click(Self::act(cx, |s| {
                         if s.has_receiver() {
@@ -123,7 +123,7 @@ impl Station {
             .when(!live, |d| {
                 d.child(
                     pill("ahead", "10 s", false)
-                        .child(icon("fwd", 18.0, hue().text))
+                        .child(icon("fwd", wide(18.0), hue().text))
                         .on_click(Self::act(cx, Self::jump_ahead)),
                 )
             })
@@ -154,17 +154,17 @@ impl Station {
         };
         let action = |id: &'static str, label: &'static str| {
             pill(id, label, false)
-                .h(px(34.0))
-                .px(px(12.0))
-                .rounded(px(9.0))
+                .h(px(tight(34.0)))
+                .px(px(tight(12.0)))
+                .rounded(px(tight(9.0)))
                 .text_size(px(normal() - 1.0))
         };
         row()
             .flex_none()
-            .h(px(44.0))
-            .pl(px(14.0))
-            .pr(px(6.0))
-            .gap(px(9.0))
+            .h(px(tight(44.0)))
+            .pl(px(tight(14.0)))
+            .pr(px(tight(6.0)))
+            .gap(px(tight(9.0)))
             .bg(rgb(hue().panel))
             .whitespace_nowrap()
             .overflow_hidden()
@@ -174,7 +174,7 @@ impl Station {
                     .flex_1()
                     .min_w_0()
                     .h_full()
-                    .gap(px(9.0))
+                    .gap(px(tight(9.0)))
                     .cursor_pointer()
                     .child(square(radio.color(), 11.0).rounded(px(2.0)))
                     .child(
@@ -201,19 +201,19 @@ impl Station {
             .children(self.info("Spectrum window", cx))
             .child(
                 action("wider", "\u{2212}")
-                    .w(px(38.0))
+                    .w(px(wide(38.0)))
                     .on_click(Self::act(cx, move |s| s.zoom(device, 1))),
             )
             .child(
                 row()
                     .justify_center()
-                    .min_w(px(58.0))
+                    .min_w(px(wide(58.0)))
                     .text_size(px(small()))
                     .child(khz(radio.span)),
             )
             .child(
                 action("narrower", "+")
-                    .w(px(38.0))
+                    .w(px(wide(38.0)))
                     .on_click(Self::act(cx, move |s| s.zoom(device, -1))),
             )
             .child(
@@ -225,7 +225,7 @@ impl Station {
             .when(listen, |d| {
                 d.child(
                     action("size", "")
-                        .w(px(38.0))
+                        .w(px(wide(38.0)))
                         .px(px(0.0))
                         .gap(px(0.0))
                         .when(maximized, |d| d.bg(rgb(hue().selected)))
@@ -280,7 +280,7 @@ impl Station {
         let meter = match theme().meter {
             Meter::Bar => self
                 .meter(part, rx.peak, radio.color(), 12.0)
-                .rounded(px(3.0)),
+                .rounded(px(tight(3.0))),
             _ => self.signal_meter(part, rx.peak, radio.color()),
         };
         let unit = if radio.is_sample() { "dBm" } else { "dB" };
@@ -293,11 +293,11 @@ impl Station {
             None if radio.running => ["Not received now".into(), String::new(), String::new()],
             None => ["Stopped".into(), String::new(), String::new()],
         };
-        column().gap(px(8.0)).child(meter).child(
+        column().gap(px(tight(8.0))).child(meter).child(
             row()
                 .justify_between()
                 .text_size(px(small()))
-                .line_height(px(17.0))
+                .line_height(px(wide(17.0)))
                 .text_color(rgb(hue().text_dim))
                 .child(left)
                 .child(middle)
@@ -324,7 +324,7 @@ impl Station {
         let open = self.tablet.sheet;
         let step = |id: &'static str, label: &'static str, way: f64, cx: &mut Context<Self>| {
             pill(id, label, false)
-                .w(px(58.0))
+                .w(px(wide(58.0)))
                 .on_click(Self::act(cx, move |s| s.nudge(way)))
         };
         let steps = pill("step", format!("{} kHz", self.step / 1e3), false)
@@ -332,7 +332,7 @@ impl Station {
             .on_click(Self::act(cx, |s| s.open_keys(s.selected())));
         let dials = column()
             .flex_none()
-            .gap(px(8.0))
+            .gap(px(tight(8.0)))
             .when(upright, |d| d.w_full())
             .when(!upright, |d| d.w(px(DIALS)))
             .child(
@@ -346,7 +346,7 @@ impl Station {
             .child(self.level_bar())
             .child(
                 row()
-                    .gap(px(7.0))
+                    .gap(px(tight(7.0)))
                     .child(step("down", "\u{2212}", -1.0, cx))
                     .child(steps)
                     .child(step("up", "+", 1.0, cx))
@@ -369,7 +369,7 @@ impl Station {
         let ear = rx.output;
         let index = self.selected();
         let sound = row()
-            .gap(px(12.0))
+            .gap(px(tight(12.0)))
             .child(
                 round("mute", if rx.muted { "mute" } else { "sound" }, rx.muted)
                     .on_click(Self::act(cx, Self::toggle_mute)),
@@ -396,20 +396,20 @@ impl Station {
             div()
                 .flex()
                 .flex_none()
-                .mx(px(12.0))
-                .mb(px(12.0))
-                .p(px(14.0))
+                .mx(px(tight(12.0)))
+                .mb(px(tight(12.0)))
+                .p(px(tight(14.0)))
                 .gap(px(if upright { 12.0 } else { 18.0 }))
                 .when(upright, |d| d.flex_col())
-                .rounded(px(16.0))
+                .rounded(px(tight(16.0)))
                 .bg(rgb(hue().panel))
                 .child(dials)
                 .child(
                     column()
                         .flex_1()
                         .min_w_0()
-                        .gap(px(6.0))
-                        .child(columns(4, tiles).gap(px(8.0)))
+                        .gap(px(tight(6.0)))
+                        .child(columns(4, tiles).gap(px(tight(8.0))))
                         .child(sound),
                 ),
         )
@@ -425,10 +425,16 @@ impl Station {
 fn record_button(on: bool) -> Stateful<Div> {
     let red = if on { 0xffffff } else { hue().transmit_text };
     pill("record", "", false)
-        .gap(px(6.0))
+        .gap(px(tight(6.0)))
         .when(on, |d| d.bg(rgb(hue().transmit)))
         .text_color(rgb(red))
-        .child(div().flex_none().size(px(11.0)).rounded_full().bg(rgb(red)))
+        .child(
+            div()
+                .flex_none()
+                .size(px(tight(11.0)))
+                .rounded_full()
+                .bg(rgb(red)),
+        )
         .child("REC")
 }
 
@@ -448,19 +454,19 @@ pub(super) fn tile(name: &'static str, value: String, on: bool) -> Stateful<Div>
         .id(name)
         .relative()
         .justify_center()
-        .min_h(px(58.0))
-        .px(px(13.0))
-        .py(px(7.0))
+        .min_h(px(tight(58.0)))
+        .px(px(tight(13.0)))
+        .py(px(tight(7.0)))
         .gap(px(2.0))
-        .rounded(px(12.0))
+        .rounded(px(tight(12.0)))
         .overflow_hidden()
         .whitespace_nowrap()
         .cursor_pointer()
         .bg(rgb(back))
         .child(
             div()
-                .text_size(px(12.5))
-                .line_height(px(16.0))
+                .text_size(px(letters(12.5)))
+                .line_height(px(wide(16.0)))
                 .text_color(label)
                 .child(name),
         )
@@ -469,7 +475,7 @@ pub(super) fn tile(name: &'static str, value: String, on: bool) -> Stateful<Div>
                 .max_w(relative(1.0))
                 .truncate()
                 .text_size(px(normal() + 2.0))
-                .line_height(px(22.0))
+                .line_height(px(wide(22.0)))
                 .when(!off, |d| d.font_weight(BOLD))
                 .text_color(rgb(text))
                 .child(value),

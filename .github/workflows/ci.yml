@@ -47,7 +47,7 @@ jobs:
           # When in doubt, for example after a force push, it counts as code. A new version always does.
           code=true
           if [ -z "$VERSION" ] && [ -n "$BEFORE" ] && files=$(gh api "repos/$GITHUB_REPOSITORY/compare/$BEFORE...$AFTER" --jq '.files[].filename') &&
-            [ -n "$files" ] && ! grep -qvE '\.md$|^docs/|^LICENSE|^packaging/|^renovate\.json$|^\.github/(rulesets/|ISSUE_TEMPLATE/|workflows/(commits|release|release-pr)\.yml$)' <<< "$files"; then
+            [ -n "$files" ] && ! grep -qvE '\.md$|^docs/|^LICENSE|^packaging/|^renovate\.json$|^\.github/(rulesets/|ISSUE_TEMPLATE/|workflows/(android|commits|ios|release|release-pr)\.yml$)' <<< "$files"; then
             code=false
           fi
           echo "code=$code" | tee -a "$GITHUB_OUTPUT"

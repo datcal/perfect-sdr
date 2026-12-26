@@ -11,12 +11,11 @@ use gpui::{
 
 use crate::borders::{Border, Part};
 use crate::choice::At;
-use crate::files;
 use crate::phone::is_phone;
 use crate::sample;
 use crate::scope::Look;
 use crate::station::*;
-use crate::tablet::{is_tablet, rounded_off};
+use crate::tablet::{fits_ipad, is_tablet, rounded_off};
 use crate::theme::*;
 use crate::themes::Frame;
 use crate::windows::{Module, screen_key};
@@ -49,6 +48,7 @@ impl Station {
         self.tablet.on = tablet;
         set_phone(phone);
         set_tablet(tablet);
+        set_desk(!fits_ipad());
         // The mark at the bottom of an iPad would cover the messages in the status bar, that of a phone the screens.
         // The buttons of Android need all their room.
         let mark = match cfg!(target_os = "android") {
@@ -80,20 +80,7 @@ impl Station {
         let typing = keyboard > mark && !covered;
         let content: Vec<AnyElement> = match phone {
             true => vec![self.phone_screen(insets, typing, cx)],
-            false if tablet => self.tablet_screen(cx),
-            false => vec![
-                self.top_bar(size.width, cx).into_any_element(),
-                self.ribbon_tabs(cx).into_any_element(),
-                self.ribbon(cx).into_any_element(),
-                row()
-                    .items_stretch()
-                    .flex_1()
-                    .min_h_0()
-                    .py(px(3.0))
-                    .children(self.content(cx))
-                    .into_any_element(),
-                self.status_bar().into_any_element(),
-            ],
+            false => self.tablet_screen(cx),
         };
         let search = self.search_window(menus, window, cx);
         div()
@@ -166,59 +153,6 @@ impl Station {
 }
 
 impl Station {
-    /// The parts of the present screen, from left to right.
-    fn content(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let mut parts = Vec::new();
-        let edge =
-            |part, cx: &mut Context<Self>| self.border(Border::Part(part), cx).into_any_element();
-        match self.screen {
-            Screen::Receive => {
-                let here = |s: &Self, name, module| s.is_on(name) && !s.is_out(module);
-                if here(self, "Controls", Module::Controls) {
-                    parts.push(self.controls(cx).into_any_element());
-                    parts.push(edge(Part::Controls, cx));
-                }
-                let mut middle = column().flex_1().min_w_0().child(self.panes(cx));
-                if here(self, "Receivers", Module::Receivers) {
-                    middle = middle
-                        .child(edge(Part::Receivers, cx))
-                        .child(self.table(cx));
-                }
-                parts.push(middle.into_any_element());
-                if here(self, "Memories", Module::Memories) {
-                    parts.push(edge(Part::Memories, cx));
-                    parts.push(self.memory_list(cx).into_any_element());
-                }
-            }
-            Screen::Satellites if self.shows_qo100() => return self.qo100_screen(cx),
-            Screen::Satellites => {
-                parts.push(self.satellites(cx).into_any_element());
-                if !self.is_out(Module::Passes) {
-                    parts.push(edge(Part::Passes, cx));
-                    parts.push(self.selected_pass(cx).into_any_element());
-                }
-            }
-            Screen::Propagation => parts.push(self.propagation_screen(cx).into_any_element()),
-            Screen::Scan => parts.push(self.scan_screen(cx).into_any_element()),
-            Screen::Sstv => {
-                parts.push(self.panes(cx).into_any_element());
-                if !self.is_out(Module::Picture) {
-                    parts.push(edge(Part::Picture, cx));
-                    parts.push(self.sstv(cx).into_any_element());
-                }
-            }
-            Screen::Logbook => parts.push(self.logbook(cx).into_any_element()),
-            Screen::Transmit => {
-                parts.push(self.panes(cx).into_any_element());
-                if !self.is_out(Module::Transmit) {
-                    parts.push(edge(Part::Transmit, cx));
-                    parts.push(self.transmit(cx).into_any_element());
-                }
-            }
-        }
-        parts
-    }
-
     /// The small "i" beside a control, if they are switched on.
     pub fn info(&self, key: &'static str, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
         self.config.help.then(|| {
@@ -287,7 +221,11 @@ impl Station {
             .relative()
             .flex_1()
             .min_w_0()
-            .h(px(if tablet() { 44.0 } else { either(39.0, 18.0) }))
+            .h(px(if tablet() {
+                sized(44.0, 26.0)
+            } else {
+                either(39.0, 18.0)
+            }))
             .cursor(CursorStyle::ResizeLeftRight)
             .child(
                 canvas(
@@ -302,15 +240,18 @@ impl Station {
                         };
                         let whole = f32::from(bounds.size.height);
                         if tablet() {
-                            let line = (whole - 5.0) / 2.0;
-                            let left = x + (w - px(24.0)) * value;
+                            let (thick, thumb) = (sized(5.0, 4.0), sized(24.0, 14.0));
+                            let line = (whole - thick) / 2.0;
+                            let left = x + (w - px(thumb)) * value;
                             let round = |width, color| {
-                                fill(bar(x, line, width, 5.0), rgb(color)).corner_radii(px(2.5))
+                                let bar = bar(x, line, width, thick);
+                                fill(bar, rgb(color)).corner_radii(px(thick / 2.0))
                             };
                             window.paint_quad(round(w, hue().button_lit));
-                            window.paint_quad(round(left - x + px(12.0), hue().thumb));
-                            let thumb = bar(left, (whole - 24.0) / 2.0, px(24.0), 24.0);
-                            window.paint_quad(fill(thumb, rgb(0xffffff)).corner_radii(px(12.0)));
+                            window.paint_quad(round(left - x + px(thumb / 2.0), hue().thumb));
+                            let knob = bar(left, (whole - thumb) / 2.0, px(thumb), thumb);
+                            let knob = fill(knob, rgb(0xffffff)).corner_radii(px(thumb / 2.0));
+                            window.paint_quad(knob);
                             return;
                         }
                         let line = (whole - 3.0) / 2.0;
@@ -387,81 +328,6 @@ impl Station {
                     .w(px(2.0))
                     .left(relative(peak.clamp(0.0, 0.995)))
                     .bg(rgb(hue().text_strong)),
-            )
-    }
-
-    fn top_bar(&self, width: Pixels, cx: &mut Context<Self>) -> Stateful<Div> {
-        // A small window.
-        let narrow = width < px(1200.0);
-        let (sync, problem) = self.sync_short();
-        row()
-            .id("top bar")
-            .items_stretch()
-            .flex_none()
-            .h(px(38.0))
-            .pl(px(12.0))
-            .pr(px(6.0))
-            .gap(px(18.0))
-            .child(
-                row()
-                    .id("about")
-                    .gap(px(7.0))
-                    .cursor_pointer()
-                    .child(bold("Perfect SDR"))
-                    .when(!narrow, |d| d.child(dim(crate::VERSION)))
-                    .on_click(Self::act(cx, |s| s.open_settings("About"))),
-            )
-            .child(row().items_stretch().children(Screen::ALL.map(|screen| {
-                let on = screen == self.screen;
-                div()
-                    .id(screen.label())
-                    .flex()
-                    .items_center()
-                    .px(px(if narrow { 10.0 } else { 16.0 }))
-                    .text_size(px(14.0))
-                    .cursor_pointer()
-                    .text_color(rgb(if on {
-                        hue().text_strong
-                    } else {
-                        hue().text_soft
-                    }))
-                    .when(on, |d| d.bg(rgb(hue().panel)).font_weight(BOLD))
-                    .child(screen.label())
-                    .on_click(Self::act(cx, move |s| s.show(screen)))
-            })))
-            .child(
-                div()
-                    .relative()
-                    .flex_1()
-                    .min_w_0()
-                    .overflow_hidden()
-                    .children(stripes()),
-            )
-            .children(self.updates.button().map(|label| {
-                let open = |s: &mut Self| match s.updates.step() {
-                    Some("Update" | "Restart") => s.update_step(),
-                    _ => s.open_settings("About"),
-                };
-                row().child(button("update", label, true).on_click(Self::act(cx, open)))
-            }))
-            .child(
-                row()
-                    .child(button("sync", sync, problem).on_click(Self::act(cx, Self::press_sync))),
-            )
-            .child(row().child(format!("{} UTC", clock())))
-            .child(row().child(
-                flat("search", format!("Search  {}", crate::search::KEYS)).on_click(cx.listener(
-                    |this, _: &ClickEvent, _, cx| {
-                        this.open_search(cx);
-                        cx.notify();
-                    },
-                )),
-            ))
-            .child(
-                row().child(
-                    flat("settings", "Settings")
-                        .on_click(Self::act(cx, |s| s.open_settings("Station"))),
-                ),
             )
     }
 
@@ -612,6 +478,7 @@ impl Station {
             });
 
         let head = match tablet() {
+            true if desk() => self.desk_pane_head(radio, cx),
             true => self.pane_head(radio, cx),
             false => head,
         };
@@ -721,7 +588,7 @@ impl Station {
             .when(tablet(), |d| {
                 let several = self.radios.len() > 1 && receive;
                 let outline = (current && several).then(|| radio.color());
-                d.relative().child(rounded_off(12.0, outline))
+                d.relative().child(rounded_off(tight(12.0), outline))
             })
     }
 
@@ -751,7 +618,7 @@ impl Station {
             aim: None,
             names,
             unit: if radio.is_sample() { "dBm" } else { "dB" },
-            band_plan: self.is_on("Band plan") && !small,
+            band_plan: self.has_band_plan() && !small,
             level_scale: self.is_on("Level scale") && !small,
             range: match self.option("Level range") {
                 "60 dB" => 60.0,
@@ -1124,48 +991,5 @@ impl Station {
                 d.child(dim(text).p(px(8.0)))
             })
             .children(rows), cx)
-    }
-
-    fn status_bar(&self) -> Div {
-        let state = if self.is_testing() {
-            "Recording a test, nothing is sent"
-        } else if self.any_running() {
-            "Receiving"
-        } else {
-            "Stopped"
-        };
-        let radios = self.radios.iter().map(|r| {
-            let recorded = self.recorded(r.device);
-            row()
-                .gap(px(6.0))
-                .child(square(r.color(), 8.0))
-                .child(r.info())
-                .children(recorded.map(|t| div().text_color(rgb(hue().text)).child(t)))
-        });
-        row()
-            .flex_none()
-            .h(px(24.0))
-            .gap(px(24.0))
-            .px(px(12.0))
-            .bg(rgb(hue().panel))
-            .text_size(px(small()))
-            .text_color(rgb(hue().text_dim))
-            .whitespace_nowrap()
-            .child(div().text_color(rgb(hue().text)).child(state))
-            .children(radios)
-            .children(self.transceiver_line())
-            .children(self.playing_line())
-            .children(self.audio_error.clone())
-            .children(
-                self.notice
-                    .as_ref()
-                    .map(|n| div().text_color(rgb(hue().text)).child(files::short(&n.0))),
-            )
-            .child(div().flex_1())
-            .child(format!(
-                "{} of 4 radios, {} of 8 receivers",
-                self.radios.len(),
-                self.receivers.len()
-            ))
     }
 }

@@ -3,8 +3,8 @@
 //! Maps that fill the screen: one finger moves them, two make them larger, and a tap chooses what is there.
 
 use gpui::{
-    ClickEvent, Context, Pixels, Point, ScrollEvent, ScrollSource, Stateful, TouchPhase, canvas,
-    div, prelude::*, px, rgb,
+    ClickEvent, Context, MouseButton, MouseDownEvent, Pixels, Point, ScrollEvent, ScrollSource,
+    Stateful, TouchPhase, canvas, div, prelude::*, px, rgb,
 };
 
 use super::Page;
@@ -29,6 +29,8 @@ pub struct Globe {
     scale: Option<f32>,
     /// The middle by itself, and how many degrees the shorter side shows.
     usual: ((f32, f32), f32),
+    /// Pixels for a degree at most.
+    pub largest: f32,
     /// How many pixels at the bottom are covered. The map can be moved up by so many more.
     pub covered: f32,
 }
@@ -39,9 +41,15 @@ impl Default for Globe {
             center: None,
             scale: None,
             usual: ((180.0, 90.0), 70.0),
+            largest: LARGEST,
             covered: 0.0,
         }
     }
+}
+
+/// Whether the mouse was moved between pressing and letting go.
+fn far(way: Point<Pixels>) -> bool {
+    f32::from(way.x).hypot(f32::from(way.y)) > 4.0
 }
 
 impl Globe {
@@ -51,7 +59,7 @@ impl Globe {
         // Not smaller than the whole world.
         let least = w / 360.0;
         let scale = self.scale.unwrap_or(w.min(h) / degrees);
-        let scale = scale.clamp(least, LARGEST.max(least));
+        let scale = scale.clamp(least, self.largest.max(least));
         let (x, y) = self.center.unwrap_or(usual);
         let half = h / scale / 2.0;
         let bottom = BOTTOM + self.covered / scale;
@@ -92,7 +100,8 @@ impl Globe {
 impl Station {
     /// Whether the open page is a map.
     fn has_globe(&self) -> bool {
-        self.tablet.has_globe(self.screen)
+        self.sets_place()
+            || self.tablet.has_globe(self.screen)
             || self.phone.on
                 && matches!(
                     self.phone.page,
@@ -101,6 +110,9 @@ impl Station {
     }
 
     fn globe(&mut self) -> &mut Globe {
+        if self.sets_place() {
+            return self.tablet.place_globe();
+        }
         if self.tablet.on {
             return self.tablet.globe(self.screen);
         }
@@ -138,6 +150,14 @@ impl Station {
         true
     }
 
+    /// The mouse took the map away from here to there.
+    pub fn drag_globe(&mut self, by: Point<Pixels>) {
+        let Some((area, _)) = self.on_globe(Point::default()) else {
+            return;
+        };
+        self.globe().pan(area, (f32::from(by.x), f32::from(by.y)));
+    }
+
     fn move_globe(&mut self, event: &ScrollEvent) {
         let Some((area, at)) = self.on_globe(event.position) else {
             return;
@@ -160,6 +180,36 @@ impl Station {
     pub fn center_globe(&mut self) {
         let globe = self.globe();
         (globe.center, globe.scale) = (None, None);
+    }
+
+    /// The place on the map that was clicked, or nothing if the map was only moved.
+    pub fn clicked_place(&mut self, event: &ClickEvent) -> Option<(f32, f32)> {
+        if matches!(event, ClickEvent::Mouse(e) if far(e.down.position - e.up.position)) {
+            return None;
+        }
+        let (area, at) = self.on_globe(event.position())?;
+        // The map stays where it is, although its middle may be the place that changes now.
+        self.globe().pan(area, (0.0, 0.0));
+        let ((x, y), scale) = self.globe().view(area);
+        Some(((x + at.0 / scale).rem_euclid(360.0), y + at.1 / scale))
+    }
+
+    /// Makes the map so many times as large around its middle.
+    pub fn zoom_globe(&mut self, factor: f32) {
+        if let Some((area, _)) = self.on_globe(Point::default()) {
+            self.globe().zoom(area, (0.0, 0.0), factor);
+        }
+    }
+
+    /// Moves the map to a place, with so many pixels for a degree.
+    pub fn show_on_globe(&mut self, place: (f32, f32), scale: f32) {
+        let globe = self.globe();
+        (globe.center, globe.scale) = (Some(place), Some(scale));
+    }
+
+    /// Whether somebody moved the map.
+    pub fn is_globe_moved(&mut self) -> bool {
+        self.globe().center.is_some()
     }
 
     /// The map itself. `usual` is its middle and how many degrees it shows until somebody moves it. A tap on one of the
@@ -193,11 +243,27 @@ impl Station {
                 .size_full(),
             )
             .child(globe(move |area| view.view(area), paint))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, event: &MouseDownEvent, _, _| {
+                    if desk() {
+                        this.hold_globe(event.position);
+                    }
+                }),
+            )
             .on_scroll(cx.listener(|this, event: &ScrollEvent, _, cx| {
                 this.move_globe(event);
+                if this.sets_place() {
+                    // The page around the map must not move as well.
+                    cx.stop_propagation();
+                }
                 cx.notify();
             }))
             .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
+                // The map was moved with the mouse, and nothing on it was chosen.
+                if matches!(event, ClickEvent::Mouse(e) if far(e.down.position - e.up.position)) {
+                    return;
+                }
                 let Some((area, at)) = this.on_globe(event.position()) else {
                     return;
                 };

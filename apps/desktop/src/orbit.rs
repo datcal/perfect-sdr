@@ -3,7 +3,9 @@
 //! The satellites the app knows, where they are and when they pass. The mathematics is in `perfect_sdr_orbit`, the
 //! orbital elements come from [`crate::orbit_data`].
 
+use std::cell::RefCell;
 use std::f64::consts::TAU;
+use std::ops::Index;
 
 use perfect_sdr_orbit::{Location, Orbit, Position, View, passes};
 
@@ -21,9 +23,11 @@ pub struct Channel {
     /// In MHz, the middle for a transponder.
     pub down: f64,
     /// Width of a transponder in kHz, 0 for a single signal.
-    width: f64,
+    pub width: f64,
     pub up: &'static str,
     pub mode: &'static str,
+    /// A transponder that does not turn the band around.
+    pub straight: bool,
 }
 
 pub struct Satellite {
@@ -33,6 +37,13 @@ pub struct Satellite {
     /// The switch for the list it belongs to.
     pub list: &'static str,
     pub channels: &'static [Channel],
+    /// A person has added it, see [`crate::catalog`].
+    pub added: bool,
+}
+
+/// The list that an added satellite belongs to.
+pub fn group(weather: bool) -> &'static str {
+    if weather { WEATHER } else { AMATEUR }
 }
 
 impl Channel {
@@ -45,7 +56,69 @@ impl Channel {
     }
 }
 
+/// What a signal is good for. Each has a page of its own.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Purpose {
+    Picture,
+    /// One sends on one frequency and is heard on another one.
+    Repeater,
+    Transponder,
+    Weather,
+    Beacon,
+    Voice,
+    Data,
+}
+
+impl Purpose {
+    pub fn label(self) -> &'static str {
+        match self {
+            Purpose::Picture => "Pictures",
+            Purpose::Repeater => "Repeater",
+            Purpose::Transponder => "Transponder",
+            Purpose::Weather => "Weather picture",
+            Purpose::Beacon => "Beacon",
+            Purpose::Voice => "Voice",
+            Purpose::Data => "Data",
+        }
+    }
+
+    /// Whether one can talk through it.
+    pub fn talks(self) -> bool {
+        matches!(self, Purpose::Repeater | Purpose::Transponder)
+    }
+}
+
+impl Channel {
+    pub fn sends(&self) -> bool {
+        self.up.parse::<f64>().is_ok()
+    }
+
+    pub fn purpose(&self) -> Purpose {
+        let name = self.name.to_uppercase();
+        match self.mode {
+            _ if self.width > 0.0 => Purpose::Transponder,
+            _ if self.mode == "SSTV" || name.contains("SSTV") => Purpose::Picture,
+            "LRPT" | "APT" | "HRPT" | "AHRPT" => Purpose::Weather,
+            "CW" => Purpose::Beacon,
+            _ if ["APRS", "TLM", "TELEMETRY", "BEACON"]
+                .iter()
+                .any(|d| name.contains(d)) =>
+            {
+                Purpose::Data
+            }
+            "NFM" | "USB" if self.sends() => Purpose::Repeater,
+            "NFM" | "USB" | "AM" => Purpose::Voice,
+            _ => Purpose::Data,
+        }
+    }
+}
+
 impl Satellite {
+    /// Whether one can send to it.
+    pub fn sends(&self) -> bool {
+        self.channels.iter().any(Channel::sends)
+    }
+
     pub fn weather(&self) -> bool {
         self.list == WEATHER
     }
@@ -67,7 +140,7 @@ impl Satellite {
         } else {
             0.0
         };
-        Some(if self.name == QO100 {
+        Some(if channel.straight {
             up + beside
         } else {
             up - beside
@@ -79,7 +152,6 @@ const AMATEUR: &str = "List of amateur satellites";
 const WEATHER: &str = "List of weather satellites";
 const STATIONS: &str = "List of space stations";
 pub const CUBESATS: &str = "List of CubeSats";
-/// Its transponder is the only one here that does not turn the band around.
 const QO100: &str = "QO-100";
 
 const fn channel(
@@ -95,11 +167,44 @@ const fn channel(
         width,
         up,
         mode,
+        straight: false,
+    }
+}
+
+thread_local! {
+    static KNOWN: RefCell<Vec<&'static Satellite>> = RefCell::new(BUILT_IN.iter().collect());
+}
+
+/// The satellites that came with the app, and behind them those that were added. None is ever taken out while the app
+/// runs, so a position stays right. Only the thread of the window uses them.
+pub struct Satellites;
+
+pub static SATELLITES: Satellites = Satellites;
+
+impl Satellites {
+    pub fn len(&self) -> usize {
+        KNOWN.with_borrow(Vec::len)
+    }
+
+    pub fn iter(&self) -> std::vec::IntoIter<&'static Satellite> {
+        KNOWN.with_borrow(Vec::clone).into_iter()
+    }
+
+    pub fn learn(&self, satellite: Satellite) {
+        KNOWN.with_borrow_mut(|k| k.push(Box::leak(Box::new(satellite))));
+    }
+}
+
+impl Index<usize> for Satellites {
+    type Output = Satellite;
+
+    fn index(&self, index: usize) -> &Satellite {
+        KNOWN.with_borrow(|k| k[index])
     }
 }
 
 /// Frequencies of the transponders: AMSAT, https://www.amsat.org/live-linear-satellites-2/, February 2026.
-pub const SATELLITES: [Satellite; 11] = [
+pub static BUILT_IN: [Satellite; 11] = [
     Satellite {
         name: "ISS",
         number: 25544,
@@ -110,21 +215,27 @@ pub const SATELLITES: [Satellite; 11] = [
             channel("Repeater", 437.8, 0.0, "145.990", "NFM"),
             channel("SSTV", 145.8, 0.0, "None", "NFM"),
         ],
+        added: false,
     },
     Satellite {
         name: QO100,
         number: 43700,
         list: AMATEUR,
         channels: &[
-            channel("Transponder", 10489.75, 500.0, "2400.250", "USB"),
+            Channel {
+                straight: true,
+                ..channel("Transponder", 10489.75, 500.0, "2400.250", "USB")
+            },
             channel("Beacon", 10489.5, 0.0, "None", "CW"),
         ],
+        added: false,
     },
     Satellite {
         name: "SO-50",
         number: 27607,
         list: AMATEUR,
         channels: &[channel("Repeater", 436.795, 0.0, "145.850", "NFM")],
+        added: false,
     },
     Satellite {
         name: "RS-44",
@@ -134,6 +245,7 @@ pub const SATELLITES: [Satellite; 11] = [
             channel("Transponder", 435.64, 60.0, "145.965", "USB"),
             channel("Beacon", 435.605, 0.0, "None", "CW"),
         ],
+        added: false,
     },
     Satellite {
         name: "AO-7",
@@ -143,6 +255,7 @@ pub const SATELLITES: [Satellite; 11] = [
             channel("Transponder", 145.95, 50.0, "432.150", "USB"),
             channel("Beacon", 145.9775, 0.0, "None", "CW"),
         ],
+        added: false,
     },
     Satellite {
         name: "FO-29",
@@ -152,12 +265,14 @@ pub const SATELLITES: [Satellite; 11] = [
             channel("Transponder", 435.85, 100.0, "145.950", "USB"),
             channel("Beacon", 435.795, 0.0, "None", "CW"),
         ],
+        added: false,
     },
     Satellite {
         name: "Meteor-M2 4",
         number: 59051,
         list: WEATHER,
         channels: &[channel("Weather picture", 137.9, 0.0, "None", "LRPT")],
+        added: false,
     },
     Satellite {
         name: "AO-73",
@@ -167,12 +282,14 @@ pub const SATELLITES: [Satellite; 11] = [
             channel("Transponder", 145.96, 20.0, "435.140", "USB"),
             channel("Telemetry", 145.935, 0.0, "None", "BPSK"),
         ],
+        added: false,
     },
     Satellite {
         name: "AO-91",
         number: 43017,
         list: CUBESATS,
         channels: &[channel("Repeater", 145.96, 0.0, "435.250", "NFM")],
+        added: false,
     },
     Satellite {
         name: "JO-97",
@@ -182,6 +299,7 @@ pub const SATELLITES: [Satellite; 11] = [
             channel("Transponder", 145.865, 20.0, "435.110", "USB"),
             channel("Telemetry", 145.84, 0.0, "None", "BPSK"),
         ],
+        added: false,
     },
     Satellite {
         name: "SONATE-2",
@@ -192,6 +310,7 @@ pub const SATELLITES: [Satellite; 11] = [
             channel("APRS", 145.825, 0.0, "145.825", "NFM"),
             channel("Beacon", 145.84, 0.0, "None", "CW"),
         ],
+        added: false,
     },
 ];
 
@@ -260,6 +379,27 @@ impl Sky {
         }
     }
 
+    /// Makes room for satellites that were added.
+    pub fn grow(&mut self) {
+        let new = SATELLITES.iter().skip(self.orbits.len());
+        let before = self.orbits.len();
+        self.orbits.extend(new.map(|s| orbit_data::kept(s.number)));
+        if self.orbits.len() > before {
+            self.calculated = 0.0;
+        }
+    }
+
+    /// Takes an orbit from elsewhere, loaded at that time, unless there is a newer one.
+    pub fn give(&mut self, satellite: usize, orbit: Orbit, time: f64) {
+        if self.orbits[satellite]
+            .as_ref()
+            .is_none_or(|o| o.0.epoch < orbit.epoch)
+        {
+            self.orbits[satellite] = Some((orbit, time));
+            self.calculated = 0.0;
+        }
+    }
+
     /// Follows the location and the time. `every` is the age in seconds at which the orbits of the `wanted` satellites
     /// are loaded again. Returns what went wrong with it.
     pub fn follow(
@@ -275,7 +415,7 @@ impl Sky {
             if matches!(&news, Some(Err(e)) if e == orbit_data::REFUSED) {
                 self.refused = now;
             }
-            for (kept, satellite) in self.orbits.iter_mut().zip(&SATELLITES) {
+            for (kept, satellite) in self.orbits.iter_mut().zip(SATELLITES.iter()) {
                 *kept = orbit_data::kept(satellite.number);
             }
         }

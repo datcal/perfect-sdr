@@ -63,6 +63,25 @@ impl Location {
         })
     }
 
+    /// The grid locator of six characters that this place is in, such as JO40ab.
+    pub fn grid(&self) -> String {
+        // In squares of the last pair, of which a degree has 12 to the east and 24 to the north.
+        let east = (self.longitude + 180.0).rem_euclid(360.0) * 12.0;
+        let north = (self.latitude + 90.0).clamp(0.0, 180.0) * 24.0;
+        let (east, north) = ((east as u32).min(4319), (north as u32).min(4319));
+        let letter = |first: u8, n: u32| char::from(first + n as u8);
+        [
+            letter(b'A', east / 240),
+            letter(b'A', north / 240),
+            letter(b'0', east / 24 % 10),
+            letter(b'0', north / 24 % 10),
+            letter(b'a', east % 24),
+            letter(b'a', north % 24),
+        ]
+        .iter()
+        .collect()
+    }
+
     /// Position turning with the earth.
     fn position(&self) -> [f64; 3] {
         let (sin, cos) = self.latitude.to_radians().sin_cos();
@@ -207,6 +226,20 @@ fn sidereal(time: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn finds_the_grid_locator_of_a_place() {
+        for grid in ["JO40ab", "AA00aa", "RR99xx", "KN41mb", "FF46xk"] {
+            assert_eq!(Location::from_grid(grid).unwrap().grid(), grid);
+        }
+        let edge = |latitude, longitude| Location {
+            latitude,
+            longitude,
+            height: 0.0,
+        };
+        assert_eq!(edge(90.0, 180.0).grid(), "AR09ax");
+        assert_eq!(edge(-90.0, -180.0).grid(), "AA00aa");
+    }
 
     #[test]
     fn reads_grid_locators() {

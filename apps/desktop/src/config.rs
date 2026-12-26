@@ -343,15 +343,29 @@ pub fn is_same(a: &str, b: &str) -> bool {
     a == b || full_address(a) == full_address(b)
 }
 
+/// The home folder of the person. Tests have one of their own, so that they never touch real settings and contacts.
+pub fn home() -> Option<PathBuf> {
+    #[cfg(test)]
+    return Some(crate::test::home());
+    #[cfg(not(test))]
+    std::env::home_dir()
+}
+
+/// A folder that the system names in a variable, or else its usual place in the home folder.
+pub fn named(variable: &str, usual: &Path) -> PathBuf {
+    let named = std::env::var_os(variable).filter(|_| !cfg!(test));
+    named.map_or_else(|| usual.into(), PathBuf::from)
+}
+
 /// Where everything the app keeps is.
 pub fn folder() -> Option<PathBuf> {
-    let home = std::env::home_dir()?;
+    let home = home()?;
     let folder = if cfg!(target_vendor = "apple") {
         home.join("Library/Application Support")
     } else if cfg!(windows) {
-        std::env::var_os("APPDATA").map_or_else(|| home.join("AppData/Roaming"), PathBuf::from)
+        named("APPDATA", &home.join("AppData/Roaming"))
     } else {
-        std::env::var_os("XDG_CONFIG_HOME").map_or_else(|| home.join(".config"), PathBuf::from)
+        named("XDG_CONFIG_HOME", &home.join(".config"))
     };
     Some(folder.join("perfect-sdr"))
 }

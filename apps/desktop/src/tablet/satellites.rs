@@ -11,12 +11,12 @@ use crate::passes;
 use crate::qo100;
 use crate::satellites::{grid, home};
 
-fn minute(time: f64) -> String {
+pub(super) fn minute(time: f64) -> String {
     clock_at(time)[..5].to_string()
 }
 
 /// How long it takes, for people: "22 min", "1 h 30".
-fn wait(seconds: f64) -> String {
+pub(super) fn wait(seconds: f64) -> String {
     match (seconds.max(0.0) / 60.0).ceil() as u64 {
         m if m >= 60 => format!("{} h {:02}", m / 60, m % 60),
         m => format!("{m} min"),
@@ -36,30 +36,48 @@ fn middle(home: Option<(f32, f32)>, satellite: Option<(f32, f32)>) -> (f32, f32)
 
 impl Station {
     /// The color of what belongs to the radio of this screen.
-    fn mark_color(&self) -> u32 {
+    pub(super) fn mark_color(&self) -> u32 {
         self.current().map_or(hue().text_strong, Radio::color)
     }
 
     /// The pass that the list, the map and the numbers are about.
-    fn pass_in_view(&self) -> Option<Pass> {
+    pub fn pass_in_view(&self) -> Option<Pass> {
         let chosen = self.sky.pass(self.pass);
         let chosen = chosen.filter(|p| p.satellite == self.tracked && p.set > now());
         let next = match self.sky.outlook(self.tracked, now()) {
             Outlook::Pass(pass) => Some(pass),
             _ => None,
         };
-        chosen.or(next).copied()
+        // Rather one that the list shows than one that is left out for being too low.
+        let shown = self.passes_shown().into_iter();
+        let listed = shown
+            .filter(|p| p.satellite == self.tracked && p.set > now())
+            .find(|_| desk());
+        chosen.or(listed).or(next).copied()
     }
 
-    pub(super) fn satellite_screen(&mut self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    /// Goes from QO-100 back to the satellites that come by.
+    pub(super) fn to_the_passes(&mut self) {
+        let to = self.tablet.before.take();
+        let other = (0..SATELLITES.len()).find(|i| !qo100::is_it(*i));
+        if let Some(i) = to.or(other) {
+            self.track(i)
+        }
+    }
+
+    /// The slider goes along with the time, until somebody moves it.
+    pub(super) fn follow_moment(&mut self) {
         if !self.tablet.ahead {
-            // The slider goes along with the time.
             let part = self.pass_in_view().map_or(0.0, |p| {
                 ((now() - p.rise) / (p.set - p.rise)).clamp(0.0, 1.0) * 100.0
             });
             self.set_value(Slider::PassTime, part as f32);
             self.tablet.ahead = false;
         }
+    }
+
+    pub(super) fn satellite_screen(&mut self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        self.follow_moment();
         let hours = format!(
             "{}, above {} {DOWN}",
             self.option("Hours ahead"),
@@ -68,7 +86,7 @@ impl Station {
         let doppler = self.is_on("Doppler");
         let open = self.tablet.sheet;
         let head = self
-            .head(Some("Satellites"))
+            .head(Some("Satellites"), cx)
             .child(self.radio_button(cx))
             .child(div().flex_1())
             .child(self.sheet_button(
@@ -106,7 +124,7 @@ impl Station {
             .flex_1()
             .min_w_0()
             .min_h_0()
-            .gap(px(10.0))
+            .gap(px(tight(10.0)))
             .child(map.min_h_0())
             .children(signal)
             .children(bar);
@@ -114,23 +132,27 @@ impl Station {
             .flex()
             .flex_1()
             .min_h_0()
-            .px(px(12.0))
-            .pb(px(12.0))
-            .gap(px(10.0));
+            .px(px(tight(12.0)))
+            .pb(px(tight(12.0)))
+            .gap(px(tight(10.0)));
         let body = match upright {
             true => body
                 .flex_col()
                 .child(main)
                 .child(list.w_full().h(relative(0.36))),
             false => body
-                .child(list.w(px(if self.window.0 < 1250.0 { 310.0 } else { 350.0 })))
+                .child(list.w(px(if self.window.0 < wide(1250.0) {
+                    310.0
+                } else {
+                    350.0
+                })))
                 .child(main),
         };
         vec![head.into_any_element(), body.into_any_element()]
     }
 
     /// The tracked satellite, and below it the others that come by.
-    fn pass_list(&self, cx: &mut Context<Self>) -> Div {
+    pub(super) fn pass_list(&self, cx: &mut Context<Self>) -> Div {
         let now = now();
         let index = self.tracked;
         let listening = self.tablet.listening;
@@ -147,24 +169,24 @@ impl Station {
         let top = card()
             .id("tracked")
             .flex_none()
-            .p(px(14.0))
+            .p(px(tight(14.0)))
             .when(!listening, |d| {
                 d.border_2()
                     .border_color(rgb(self.mark_color()))
-                    .p(px(12.0))
+                    .p(px(tight(12.0)))
             })
             .cursor_pointer()
             .child(
                 row()
-                    .gap(px(10.0))
+                    .gap(px(tight(10.0)))
                     .child(
                         column()
                             .flex_1()
                             .min_w_0()
                             .child(
                                 bold(SATELLITES[index].name)
-                                    .text_size(px(19.0))
-                                    .line_height(px(25.0))
+                                    .text_size(px(letters(19.0)))
+                                    .line_height(px(wide(25.0)))
                                     .text_color(rgb(hue().text_strong)),
                             )
                             .child(
@@ -184,8 +206,9 @@ impl Station {
         let current = self.pass_in_view().map(|p| p.number);
         let rows: Vec<_> = shown
             .iter()
-            .filter(|p| Some(p.number) != current)
+            .filter(|p| desk() || Some(p.number) != current)
             .map(|p| {
+                let chosen = Some(p.number) == current;
                 let (number, satellite) = (p.number, p.satellite);
                 let left = match p.rise - now {
                     s if s <= 0.0 => "Now".to_string(),
@@ -201,6 +224,8 @@ impl Station {
                 line()
                     .id(("pass", number))
                     .cursor_pointer()
+                    .when(desk(), |d| d.px(px(9.0)))
+                    .when(chosen, |d| d.bg(rgb(hue().button)).rounded(px(7.0)))
                     .child(two_lines(p.satellite().name, about))
                     .child(dim(left).flex_none())
                     .child(
@@ -229,7 +254,7 @@ impl Station {
                     .id(("always", i))
                     .cursor_pointer()
                     .child(two_lines(SATELLITES[i].name, minus(about)))
-                    .child(dim(MORE).pr(px(6.0)))
+                    .child(dim(MORE).pr(px(tight(6.0))))
                     .on_click(Self::act(cx, move |s| match qo100::is_it(i) {
                         true => {
                             // Where it goes back to.
@@ -243,32 +268,34 @@ impl Station {
         let every = self.switch_row("Record every pass", passes::EVERY, cx);
         let list = column()
             .id("passes list")
-            .pr(px(8.0))
+            .pr(px(tight(8.0)))
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
             .children(rows)
             .children(none)
-            .when(!always.is_empty(), |d| {
-                d.child(above("Always there").pt(px(9.0))).children(always)
+            .when(!always.is_empty() && !desk(), |d| {
+                d.child(above("Always there").pt(px(tight(9.0))))
+                    .children(always)
             });
         column()
             .flex_none()
             .min_h_0()
-            .gap(px(10.0))
-            .child(top)
+            .gap(px(tight(10.0)))
+            // On a computer it is a line like the others, and the numbers are below the map.
+            .when(!desk(), |d| d.child(top))
             .child(
                 card()
                     .flex_1()
                     .min_h_0()
-                    .pt(px(8.0))
-                    .pb(px(4.0))
+                    .pt(px(tight(8.0)))
+                    .pb(px(tight(4.0)))
                     .gap(px(0.0))
                     .child(
                         row()
                             .flex_none()
                             .justify_between()
-                            .pb(px(4.0))
+                            .pb(px(tight(4.0)))
                             .child(above(format!("Next {} hours, UTC", self.hours())))
                             .child(
                                 self.label("Record", "Record pass", cx)
@@ -277,11 +304,11 @@ impl Station {
                             ),
                     )
                     .child(self.scrolls("passes list", list, cx))
-                    .child(every.border_b_0()),
+                    .when(!desk(), |d| d.child(every.border_b_0())),
             )
     }
 
-    fn pass_help(&self, cx: &mut Context<Self>) -> Div {
+    pub(super) fn pass_help(&self, cx: &mut Context<Self>) -> Div {
         let missing = self
             .satellites_wanted()
             .iter()
@@ -306,8 +333,8 @@ impl Station {
         };
         column()
             .items_start()
-            .gap(px(10.0))
-            .py(px(8.0))
+            .gap(px(tight(10.0)))
+            .py(px(tight(8.0)))
             .child(dim(text).whitespace_normal())
             .children(action)
     }
@@ -323,14 +350,14 @@ impl Station {
             .id("record")
             .flex_none()
             .justify_center()
-            .size(px(44.0))
-            .my(px(-4.0))
+            .size(px(tight(44.0)))
+            .my(px(tight(-4.0)))
             .cursor_pointer()
-            .child(icon("rec", 22.0, color))
+            .child(icon("rec", wide(22.0), color))
     }
 
     /// The button that tunes to a frequency of the tracked satellite and shows its signal.
-    fn listen_chip(
+    pub(super) fn listen_chip(
         &self,
         channel: &'static orbit::Channel,
         label: &'static str,
@@ -338,9 +365,9 @@ impl Station {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         chip("listen", label, on)
-            .h(px(44.0))
-            .px(px(15.0))
-            .rounded(px(12.0))
+            .h(px(tight(44.0)))
+            .px(px(tight(15.0)))
+            .rounded(px(tight(12.0)))
             .on_click(cx.listener(move |s, _: &gpui::ClickEvent, _, cx| {
                 // The card around it would close it again.
                 cx.stop_propagation();
@@ -353,23 +380,38 @@ impl Station {
             }))
     }
 
-    fn listen_to_channel(&mut self, channel: &orbit::Channel) {
+    pub fn listen_to_channel(&mut self, channel: &orbit::Channel) {
+        let mut all = SATELLITES[self.tracked].channels.iter();
+        self.tablet.signal = all.position(|c| std::ptr::eq(c, channel)).unwrap_or(0);
+        if desk() && qo100::is_it(self.tracked) {
+            // It knows how to come back, and where the transponder is in the band of the radio.
+            self.open_qo100();
+            self.tablet.listening = true;
+            return;
+        }
         let hz = (channel.down * 1e6 - self.converter()).round();
-        self.jump_with(hz, channel.receive_mode());
+        match desk() {
+            true => self.tune_to_signal(hz, channel.receive_mode()),
+            false => self.jump_with(hz, channel.receive_mode()),
+        }
         self.tablet.listening = true;
     }
 
-    fn wide_map(&mut self, thumb: bool, cx: &mut Context<Self>) -> Div {
-        let index = self.tracked;
-        let time = now();
-        // Another moment of the pass, if the slider was moved.
+    /// The pass that is shown, and now or another moment of it, if the slider was moved.
+    pub(super) fn moment(&self) -> (Option<Pass>, f64) {
         let pass = self.pass_in_view();
         let moment = match pass {
             Some(p) if self.tablet.ahead => {
                 p.rise + (p.set - p.rise) * f64::from(self.value(Slider::PassTime)) / 100.0
             }
-            _ => time,
+            _ => now(),
         };
+        (pass, moment)
+    }
+
+    pub(super) fn wide_map(&mut self, thumb: bool, cx: &mut Context<Self>) -> Div {
+        let index = self.tracked;
+        let (pass, moment) = self.moment();
         let color = self.mark_color();
         let at = self.sky.at(index, moment);
         let spot = |i: usize| {
@@ -382,6 +424,7 @@ impl Station {
             .filter(|_| self.is_on("Footprint"))
             .map(|p| orbit::footprint(&p));
         let dark = self.is_on("Night").then(|| orbit::night(moment));
+        let shade = if desk() { 0x00000050 } else { 0x0000006b };
         let names = self.is_on("Names");
         let wanted = self.satellites_wanted().into_iter();
         let others: Vec<_> = wanted
@@ -394,6 +437,8 @@ impl Station {
         let (x, y) = middle(mine, dot);
         // The card with the numbers covers the lower part.
         let usual = match thumb {
+            // The whole world, where everybody finds their own place.
+            _ if desk() => ((180.0, 84.0), 360.0),
             true => ((x, y - 4.0), 52.0),
             false => ((x - 2.0, y + 16.0), 125.0),
         };
@@ -406,7 +451,7 @@ impl Station {
             b.land(theme().land, None);
             grid(b, 1.0);
             if let Some(dark) = &dark {
-                b.shape(dark, None, rgba(0x0000006b));
+                b.shape(dark, None, rgba(shade));
             }
             if let Some(foot) = &foot {
                 b.shapes(foot, None, None, clear(color, 0x33));
@@ -442,13 +487,19 @@ impl Station {
             s.track(i);
             s.tablet.ahead = false;
         };
-        self.tablet.globe(Screen::Satellites).covered = if thumb { 0.0 } else { 236.0 };
+        self.tablet.globe(Screen::Satellites).covered = match thumb || desk() {
+            true => 0.0,
+            false => 236.0,
+        };
         let map = self.globe_view(usual, marks, choose, paint, cx);
         let pane = column()
             .relative()
             .overflow_hidden()
             .child(map)
-            .child(rounded_off(14.0, None));
+            .child(rounded_off(tight(14.0), None));
+        if !thumb && desk() {
+            return pane;
+        }
         if !thumb {
             return pane.child(self.satellite_card(pass, moment, cx));
         }
@@ -465,10 +516,10 @@ impl Station {
             d.child(
                 div()
                     .absolute()
-                    .left(px(12.0))
-                    .bottom(px(12.0))
-                    .size(px(168.0))
-                    .rounded(px(14.0))
+                    .left(px(tight(12.0)))
+                    .bottom(px(tight(12.0)))
+                    .size(px(tight(168.0)))
+                    .rounded(px(tight(14.0)))
                     .bg(clear(hue().panel, 0xd9))
                     .child(self.sky_plot(pass, moment)),
             )
@@ -476,11 +527,11 @@ impl Station {
         .child(
             column()
                 .absolute()
-                .right(px(12.0))
-                .top(px(12.0))
-                .px(px(14.0))
-                .py(px(10.0))
-                .rounded(px(12.0))
+                .right(px(tight(12.0)))
+                .top(px(tight(12.0)))
+                .px(px(tight(14.0)))
+                .py(px(tight(10.0)))
+                .rounded(px(tight(12.0)))
                 .bg(clear(hue().panel, 0xe6))
                 .child(bold(title).text_color(rgb(hue().text_strong)))
                 .child(dim(about).text_size(px(small()))),
@@ -488,7 +539,7 @@ impl Station {
     }
 
     /// The satellite and how long it can still be heard.
-    fn time_left(&self, pass: Option<Pass>, moment: f64) -> String {
+    pub(super) fn time_left(&self, pass: Option<Pass>, moment: f64) -> String {
         let name = SATELLITES[self.tracked].name;
         match pass {
             Some(_) if self.tablet.ahead => format!("{name}, {} UTC", minute(moment)),
@@ -499,7 +550,7 @@ impl Station {
     }
 
     /// The sky from below: the edge is the horizon.
-    fn sky_plot(&self, pass: Option<Pass>, moment: f64) -> impl IntoElement + use<> {
+    pub(super) fn sky_plot(&self, pass: Option<Pass>, moment: f64) -> impl IntoElement + use<> {
         let index = self.tracked;
         let place = |time: f64| {
             let view = self.sky.view(index, time)?;
@@ -596,28 +647,28 @@ impl Station {
             )
         });
         let ahead = self.tablet.ahead;
-        let narrow = self.window.0 < 1250.0;
+        let narrow = self.window.0 < wide(1250.0);
         let numbers = column()
             .flex_none()
             .justify_center()
-            .gap(px(4.0))
-            .w(px(238.0))
+            .gap(px(tight(4.0)))
+            .w(px(wide(238.0)))
             .child(
                 row()
-                    .gap(px(8.0))
+                    .gap(px(tight(8.0)))
                     .child(
                         bold(self.time_left(pass, moment))
                             .flex_1()
                             .min_w_0()
                             .truncate()
-                            .text_size(px(20.0))
-                            .line_height(px(26.0))
+                            .text_size(px(letters(20.0)))
+                            .line_height(px(wide(26.0)))
                             .text_color(rgb(hue().text_strong)),
                     )
                     .when(ahead, |d| {
                         d.child(
                             chip("now", "Now", true)
-                                .h(px(30.0))
+                                .h(px(tight(30.0)))
                                 .on_click(Self::act(cx, |s| s.tablet.ahead = false)),
                         )
                     })
@@ -633,7 +684,11 @@ impl Station {
                     .child(value)
             }))
             .when(pass.is_some(), |d| {
-                d.child(row().h(px(36.0)).child(self.slider(Slider::PassTime, cx)))
+                d.child(
+                    row()
+                        .h(px(tight(36.0)))
+                        .child(self.slider(Slider::PassTime, cx)),
+                )
             });
         let channels: Vec<_> = satellite
             .channels
@@ -648,7 +703,7 @@ impl Station {
                 }
                 line()
                     .id(("channel", i))
-                    .gap(px(8.0))
+                    .gap(px(tight(8.0)))
                     .child(two_lines(format!("{:.4} MHz", c.down), words))
                     .child(self.listen_chip(c, "Listen", false, cx))
             })
@@ -658,8 +713,8 @@ impl Station {
             .id("channels")
             .flex_1()
             .min_w_0()
-            .max_h(px(212.0))
-            .pr(px(14.0))
+            .max_h(px(sized(212.0, 190.0)))
+            .pr(px(tight(14.0)))
             .overflow_y_scroll()
             .children(sending.map(|hz| {
                 line().child(two_lines(
@@ -669,13 +724,13 @@ impl Station {
             }))
             .children(channels);
         let size = if narrow {
-            (160.0, 176.0)
+            (wide(160.0), wide(176.0))
         } else {
-            (186.0, 196.0)
+            (wide(186.0), wide(196.0))
         };
         let first = row()
             .flex_none()
-            .gap(px(18.0))
+            .gap(px(tight(18.0)))
             .when(self.is_on("Sky plot"), |d| {
                 d.child(
                     row()
@@ -690,15 +745,15 @@ impl Station {
             .id("satellite")
             .occlude()
             .absolute()
-            .left(px(12.0))
-            .right(px(12.0))
-            .bottom(px(12.0))
+            .left(px(tight(12.0)))
+            .right(px(tight(12.0)))
+            .bottom(px(tight(12.0)))
             .flex()
-            .gap(px(18.0))
+            .gap(px(tight(18.0)))
             .items_center()
             .min_h(px(size.1 + 28.0))
-            .p(px(14.0))
-            .rounded(px(14.0))
+            .p(px(tight(14.0)))
+            .rounded(px(tight(14.0)))
             .bg(clear(hue().panel, 0xf0));
         div().absolute().top_0().left_0().size_full().child(
             part.child(first)
@@ -706,14 +761,12 @@ impl Station {
         )
     }
 
-    /// Below the signal of a satellite: frequency, what else it sends, volume.
-    fn channel_bar(&self, cx: &mut Context<Self>) -> Div {
-        let satellite = &SATELLITES[self.tracked];
+    /// How far the Doppler shift moves the receiver now.
+    pub(super) fn doppler_words(&self) -> String {
         let tuned = self.listened_mhz();
-        let current = satellite.channel_at(tuned);
         let received = self.receiver().map_or(tuned, |r| r.received() / 1e6);
         let shift = received - self.receiver().map_or(received, |r| r.frequency / 1e6);
-        let about = match shift.abs() > 1e-6 {
+        match shift.abs() > 1e-6 {
             true => format!(
                 "{tuned:.4} {} {:.1} kHz Doppler",
                 if shift > 0.0 { "plus" } else { "minus" },
@@ -721,7 +774,14 @@ impl Station {
             ),
             false if self.is_on("Doppler") => "No Doppler now".into(),
             false => "Doppler is off".into(),
-        };
+        }
+    }
+
+    /// Below the signal of a satellite: frequency, what else it sends, volume.
+    fn channel_bar(&self, cx: &mut Context<Self>) -> Div {
+        let satellite = &SATELLITES[self.tracked];
+        let current = satellite.channel_at(self.listened_mhz());
+        let about = self.doppler_words();
         let choices = satellite
             .channels
             .iter()
@@ -731,7 +791,7 @@ impl Station {
             s.listen_to_channel(&SATELLITES[s.tracked].channels[i])
         });
         let volume = self.receiver().map_or(0.0, |r| r.volume);
-        let narrow = self.window.0 < 1250.0;
+        let narrow = self.window.0 < wide(1250.0);
         let digits = column()
             .flex_none()
             .child(self.large_digits(if narrow { 215.0 } else { 250.0 }, cx))
@@ -748,7 +808,7 @@ impl Station {
             return bar
                 .child(
                     row()
-                        .gap(px(14.0))
+                        .gap(px(tight(14.0)))
                         .child(digits)
                         .child(sound.flex_1().min_w_0())
                         .child(self.audio_button(cx)),
@@ -757,12 +817,12 @@ impl Station {
         }
         bar.child(
             row()
-                .gap(px(16.0))
+                .gap(px(tight(16.0)))
                 .child(digits)
                 .child(
                     row()
                         .id("choices")
-                        .max_w(px(330.0))
+                        .max_w(px(wide(330.0)))
                         .overflow_x_scroll()
                         .child(segments),
                 )
@@ -785,7 +845,7 @@ impl Station {
         };
         let name = |name: &'static str, cx: &mut Context<Self>| {
             self.label(name, name, cx)
-                .pt(px(4.0))
+                .pt(px(tight(4.0)))
                 .text_size(px(small()))
                 .text_color(rgb(hue().text_dim))
         };
@@ -793,6 +853,28 @@ impl Station {
             .child(two_lines("Orbit data", self.orbit_note(self.tracked)))
             .child(chip("update", "Update", false).on_click(Self::act(cx, Self::update_orbits)))
             .border_b_0();
+        let location = line()
+            .id("my location")
+            .cursor_pointer()
+            .child(self.label("My location", "My location", cx).flex_1())
+            .child(dim(format!("{} {MORE}", self.text("Grid locator"))).flex_none())
+            .border_b_0()
+            .on_click(Self::act(cx, |s| {
+                s.tablet.sheet = None;
+                s.open_settings("Station")
+            }));
+        let remind = self.option_row("Remind me before a pass", passes::REMIND, cx);
+        // On a computer the rest has menus of its own.
+        let rest = match desk() {
+            true => column().child(remind).child(location),
+            false => column()
+                .child(self.switch_row("CubeSats too", orbit::CUBESATS, cx))
+                .child(remind)
+                .child(self.option_row("Record as", passes::RECORD_AS, cx))
+                .child(self.switch_row("Radio follows when I receive", "Follow receive", cx))
+                .child(self.switch_row("Radio follows when I send", "Follow send", cx))
+                .child(update),
+        };
         column()
             .child(self.sheet_head("Passes in the list", cx))
             .child(name("Hours ahead", cx))
@@ -805,27 +887,25 @@ impl Station {
                 &["All", "Amateur", "Weather"],
                 cx,
             ))
-            .child(
-                column()
-                    .child(self.switch_row("CubeSats too", orbit::CUBESATS, cx))
-                    .child(self.option_row("Remind me before a pass", passes::REMIND, cx))
-                    .child(self.option_row("Record as", passes::RECORD_AS, cx))
-                    .child(self.switch_row("Radio follows when I receive", "Follow receive", cx))
-                    .child(self.switch_row("Radio follows when I send", "Follow send", cx))
-                    .child(update),
-            )
+            .child(rest)
     }
 
     pub(super) fn on_map_sheet(&self, cx: &mut Context<Self>) -> Div {
         let switches =
             ["Footprint", "Sky plot", "Names", "Night"].map(|name| self.switch_row(name, name, cx));
+        let (label, on) = match desk() {
+            true => ("Show it above a signal too", self.tablet.both),
+            false => ("Signal below the map", self.tablet.listening),
+        };
         let signal = line()
             .id("line signal")
             .border_b_0()
-            .child(self.label("Signal below the map", "Signal", cx).flex_1())
+            .child(self.label(label, "Signal", cx).flex_1())
             .child(
-                checkbox("signal", self.tablet.listening)
-                    .on_click(Self::act(cx, |s| s.tablet.listening = !s.tablet.listening)),
+                checkbox("signal", on).on_click(Self::act(cx, move |s| match desk() {
+                    true => s.tablet.both = !on,
+                    false => s.tablet.listening = !on,
+                })),
             );
         column()
             .child(headline("On the map"))
@@ -851,28 +931,23 @@ impl Station {
                 None => s.show_transponder(),
             }
         });
-        let back = pill("satellites", "\u{2039} Satellites", false).on_click(Self::act(cx, |s| {
-            let to = s.tablet.before.take();
-            let other = (0..SATELLITES.len()).find(|i| !qo100::is_it(*i));
-            if let Some(i) = to.or(other) {
-                s.track(i)
-            }
-        }));
-        let narrow = self.window.0 < 1250.0;
+        let back = pill("satellites", "\u{2039} Satellites", false)
+            .on_click(Self::act(cx, Self::to_the_passes));
+        let narrow = self.window.0 < wide(1250.0);
         let head = self
-            .head(None)
+            .head(None, cx)
             .child(back)
             .child(
                 bold("QO-100")
-                    .mx(px(8.0))
-                    .text_size(px(26.0))
-                    .line_height(px(32.0))
+                    .mx(px(tight(8.0)))
+                    .text_size(px(letters(26.0)))
+                    .line_height(px(wide(32.0)))
                     .text_color(rgb(hue().text_strong)),
             )
             .child(self.radio_button(cx))
             .children(self.way_back().map(|before| {
                 pill("back", qo100::back_words(&before), true)
-                    .on_click(Self::act(cx, Self::leave_qo100))
+                    .on_click(Self::act(cx, Self::to_the_passes))
             }))
             .child(div().flex_1())
             .when(!narrow, |d| d.child(segments));
@@ -892,34 +967,55 @@ impl Station {
                     None => s.show_transponder(),
                 },
             );
-            div().flex_none().px(px(12.0)).pb(px(10.0)).child(parts)
+            div()
+                .flex_none()
+                .px(px(tight(12.0)))
+                .pb(px(tight(10.0)))
+                .child(parts)
         });
+        let body = self.qo100_body(cx);
+        let mut parts = vec![head.into_any_element()];
+        parts.extend(second.map(IntoElement::into_any_element));
+        parts.push(body.into_any_element());
+        parts
+    }
+
+    /// The transponder, the beacon, the dish and what one needs to talk.
+    pub(super) fn qo100_body(&mut self, cx: &mut Context<Self>) -> Div {
         let upright = self.is_upright();
         let details = row()
             .items_stretch()
-            .gap(px(10.0))
+            .gap(px(tight(10.0)))
             .min_h_0()
             // Upright, all lines of the beacon need this much.
             .map(|d| match upright {
-                true => d.flex_none().h(px(290.0)),
-                false => d.flex_1().min_h(px(290.0)),
+                _ if desk() => d
+                    .flex_none()
+                    .h(px((self.window.1 * 0.3).clamp(268.0, 330.0))),
+                true => d.flex_none().h(px(tight(290.0))),
+                false => d.flex_1().min_h(px(tight(290.0))),
             })
             .child(
                 self.close_up(cx)
                     .relative()
                     .flex_grow(1.3)
                     .flex_basis(px(0.0))
-                    .rounded(px(14.0))
+                    .rounded(px(tight(14.0)))
                     .overflow_hidden()
-                    .child(rounded_off(14.0, None)),
+                    .child(rounded_off(tight(14.0), None)),
             )
-            .child(self.beacon_card(cx).flex_1().min_w_0())
-            .child(self.dish_card(cx).flex_1().min_w_0());
+            .children(
+                match desk() {
+                    true => [self.dish_desk(cx), self.beacon_desk(cx)],
+                    false => [self.beacon_card(cx), self.dish_card(cx)],
+                }
+                .map(|c| c.flex_1().min_w_0()),
+            );
         let signal = column()
             .flex_1()
             .min_w_0()
             .min_h_0()
-            .gap(px(10.0))
+            .gap(px(tight(10.0)))
             .child(
                 div()
                     .flex()
@@ -930,13 +1026,13 @@ impl Station {
             )
             .when(self.is_on("Details"), |d| d.child(details));
         let talk = self.talk_card(cx);
-        let body = div()
+        div()
             .flex()
             .flex_1()
             .min_h_0()
-            .px(px(12.0))
-            .pb(px(12.0))
-            .gap(px(10.0))
+            .px(px(tight(12.0)))
+            .pb(px(tight(12.0)))
+            .gap(px(tight(10.0)))
             .when(upright, |d| d.flex_col())
             .child(signal)
             .child(match upright {
@@ -945,15 +1041,11 @@ impl Station {
                     let left = self.window.1 - 722.0;
                     talk.w_full().max_h(px(left.clamp(300.0, 570.0)))
                 }
-                false => talk.w(px(340.0)),
-            });
-        let mut parts = vec![head.into_any_element()];
-        parts.extend(second.map(IntoElement::into_any_element));
-        parts.push(body.into_any_element());
-        parts
+                false => talk.w(px(sized(wide(340.0), 340.0))),
+            })
     }
 
-    fn fact(
+    pub(super) fn fact(
         &self,
         name: &'static str,
         key: &'static str,
@@ -961,7 +1053,7 @@ impl Station {
         cx: &mut Context<Self>,
     ) -> Div {
         line()
-            .min_h(px(40.0))
+            .min_h(px(tight(40.0)))
             .py(px(2.0))
             .whitespace_nowrap()
             .child(
@@ -1007,7 +1099,7 @@ impl Station {
             .child(converter)
             .child(
                 line()
-                    .min_h(px(44.0))
+                    .min_h(px(tight(44.0)))
                     .py(px(0.0))
                     .border_b_0()
                     .child(
@@ -1031,7 +1123,7 @@ impl Station {
             .id("dish")
             .overflow_y_scroll()
             .gap(px(0.0))
-            .child(row().flex_none().h(px(44.0)).child(title));
+            .child(row().flex_none().h(px(tight(44.0))).child(title));
         let Some(place) = self.sky.home() else {
             return part
                 .child(dim(
@@ -1039,7 +1131,7 @@ impl Station {
                 ))
                 .child(
                     chip("My location", "My location", false)
-                        .mt(px(10.0))
+                        .mt(px(tight(10.0)))
                         .on_click(Self::act(cx, |s| s.open_settings("Station"))),
                 );
         };
@@ -1055,11 +1147,11 @@ impl Station {
                 false => line().child("Below your horizon"),
             })
             .child(self.fact("Turn the LNB", "Dish", turn, cx))
-            .child(div().flex_1().min_h(px(8.0)))
+            .child(div().flex_1().min_h(px(tight(8.0))))
             .child(
                 chip(qo100::AIM, "", self.is_on(qo100::AIM))
-                    .h(px(44.0))
-                    .gap(px(8.0))
+                    .h(px(tight(44.0)))
+                    .gap(px(tight(8.0)))
                     .child(icon(
                         "sound",
                         20.0,
@@ -1091,7 +1183,7 @@ impl Station {
             );
             return part.child(words).child(
                 chip("go", "Tune it to QO-100", true)
-                    .h(px(44.0))
+                    .h(px(tight(44.0)))
                     .on_click(Self::act(cx, Self::open_qo100)),
             );
         }
@@ -1103,9 +1195,9 @@ impl Station {
             (qo100::Kind::Digital, "Digital"),
         ];
         let send = line()
-            .min_h(px(44.0))
+            .min_h(px(tight(44.0)))
             .py(px(0.0))
-            .gap(px(8.0))
+            .gap(px(tight(8.0)))
             .whitespace_nowrap()
             .child(
                 self.label("You send on", "Send frequency", cx)
@@ -1128,30 +1220,7 @@ impl Station {
             _ => None,
         };
         let speaking = self.is_speaking();
-        let logging = match self.changing.is_some() {
-            true => vec![
-                chip("logbook", "Finish the change in the logbook first", false)
-                    .h(px(44.0))
-                    .on_click(Self::act(cx, |s| s.show(Screen::Logbook)))
-                    .into_any_element(),
-            ],
-            false => vec![
-                self.named_field("Callsign", "Call", "", cx)
-                    .into_any_element(),
-                columns(
-                    2,
-                    [
-                        self.named_field("Sent", "Sent", "", cx),
-                        self.named_field("Received", "Received", "", cx),
-                    ],
-                )
-                .into_any_element(),
-                chip("log", "Log contact", false)
-                    .h(px(44.0))
-                    .on_click(Self::act(cx, Self::log_contact))
-                    .into_any_element(),
-            ],
-        };
+        let logging = self.contact_lines(cx);
         let part = part
             .child(self.large_digits(308.0, cx))
             .child(send)
@@ -1167,7 +1236,7 @@ impl Station {
             .child(self.against_card(cx))
             .child(
                 self.label("Send, nothing goes on the air", "QO-100 send", cx)
-                    .pt(px(4.0))
+                    .pt(px(tight(4.0)))
                     .text_size(px(small()))
                     .text_color(rgb(hue().text_dim)),
             )
@@ -1181,13 +1250,41 @@ impl Station {
             .child(self.speak_button(if speaking { 84.0 } else { 72.0 }, cx))
             .child(
                 chip("hear", "Listen to the last test", false)
-                    .h(px(44.0))
+                    .h(px(tight(44.0)))
                     .on_click(Self::act(cx, Self::hear_test)),
             )
             .child(div().flex_1())
             .child(above("Log this contact"))
             .children(logging);
         self.scrolls("talk", part, cx)
+    }
+
+    /// The fields to log a contact with what is heard now.
+    pub(super) fn contact_lines(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        match self.changing.is_some() {
+            true => vec![
+                chip("logbook", "Finish the change in the logbook first", false)
+                    .h(px(tight(44.0)))
+                    .on_click(Self::act(cx, |s| s.show(Screen::Logbook)))
+                    .into_any_element(),
+            ],
+            false => vec![
+                self.named_field("Callsign", "Call", "", cx)
+                    .into_any_element(),
+                columns(
+                    2,
+                    [
+                        self.named_field("Sent", "Sent", "", cx),
+                        self.named_field("Received", "Received", "", cx),
+                    ],
+                )
+                .into_any_element(),
+                chip("log", "Log contact", false)
+                    .h(px(tight(44.0)))
+                    .on_click(Self::act(cx, Self::log_contact))
+                    .into_any_element(),
+            ],
+        }
     }
 
     /// The station here against the beacon, which nobody may outdo.
@@ -1202,7 +1299,7 @@ impl Station {
         let color = if loud { hue().transmit } else { hue().slider };
         column()
             .flex_none()
-            .gap(px(8.0))
+            .gap(px(tight(8.0)))
             .child(
                 row()
                     .justify_between()
@@ -1216,23 +1313,23 @@ impl Station {
             .child(
                 div()
                     .relative()
-                    .h(px(12.0))
-                    .rounded(px(3.0))
+                    .h(px(tight(12.0)))
+                    .rounded(px(tight(3.0)))
                     .bg(rgb(hue().well))
                     .children(over.map(|o| {
                         div()
                             .h_full()
                             .w(relative(place(o)))
-                            .rounded(px(3.0))
+                            .rounded(px(tight(3.0)))
                             .bg(rgb(color))
                     }))
                     .child(
                         div()
                             .absolute()
                             .left(relative(place(0.0)))
-                            .top(px(-4.0))
+                            .top(px(tight(-4.0)))
                             .w(px(2.0))
-                            .h(px(20.0))
+                            .h(px(tight(20.0)))
                             .bg(rgb(hue().text_strong)),
                     ),
             )
@@ -1282,7 +1379,7 @@ impl Station {
             .child(
                 bold(label)
                     .text_size(px(if height > 100.0 { 23.0 } else { 18.0 }))
-                    .line_height(px(28.0)),
+                    .line_height(px(wide(28.0))),
             )
             .when(on, |d| d.child(div().text_size(px(small())).child(hint)))
             .on_click(Self::act(cx, Self::toggle_speaking))

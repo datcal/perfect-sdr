@@ -157,7 +157,7 @@ fn read(path: &Path) -> Result<image::RgbImage, String> {
 impl Station {
     /// The radio whose picture the screen shows.
     fn picture_device(&self) -> Option<usize> {
-        let rx = self.receivers.get(self.selected_on(Screen::Sstv));
+        let rx = self.receivers.get(self.selected_on(self.picture_screen()));
         rx.map(|r| r.device)
     }
 
@@ -206,7 +206,9 @@ impl Station {
                 None => {}
             }
         }
-        let shown = self.screen == Screen::Sstv || self.is_out(crate::windows::Module::Picture);
+        let shown = self.screen == Screen::Sstv
+            || self.picture_screen() != Screen::Sstv
+            || self.is_out(crate::windows::Module::Picture);
         if shown && (self.pictures.changed || self.ticks.is_multiple_of(80)) {
             self.pictures.look(cx);
         }

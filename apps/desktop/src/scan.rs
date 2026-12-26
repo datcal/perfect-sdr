@@ -20,7 +20,6 @@ use perfect_sdr_engine::scan::{Hit, Order, Plan, Rules, Scanner, Stop};
 use perfect_sdr_engine::{Connection, SpectrumFrame};
 use serde_json::{Value, json};
 
-use crate::borders::{Border, Part};
 use crate::panels::GROUPS;
 use crate::ribbon::{Action::*, Entry};
 use crate::sample;
@@ -855,42 +854,6 @@ impl Station {
         ]
     }
 
-    pub fn scan_screen(&self, cx: &mut Context<Self>) -> Div {
-        let (panorama, list) = (!self.is_out(Module::Panorama), !self.is_out(Module::Found));
-        let above = match (self.scans_memories(), panorama) {
-            // There is no band to show, but the radio on each of the frequencies.
-            (true, _) => self.panes(cx),
-            (_, true) => self.panorama(cx),
-            _ => self.away(vec![Module::Panorama], cx),
-        };
-        row()
-            .items_stretch()
-            .flex_1()
-            .min_w_0()
-            .min_h_0()
-            .when(!self.is_out(Module::ScanControls), |d| {
-                d.child(
-                    self.scan_controls(cx)
-                        .w(px(self.extent(Part::ScanControls))),
-                )
-                .child(self.border(Border::Part(Part::ScanControls), cx))
-            })
-            .child(
-                column()
-                    .flex_1()
-                    .min_w_0()
-                    .min_h_0()
-                    .child(above.min_h_0())
-                    .when(list, |d| {
-                        d.child(self.border(Border::Part(Part::Found), cx)).child(
-                            self.found_table(cx)
-                                .flex_none()
-                                .h(px(self.extent(Part::Found))),
-                        )
-                    }),
-            )
-    }
-
     /// Buttons for an option, with its name above them.
     fn scan_choice(&self, name: &'static str, cx: &mut Context<Self>) -> Div {
         let chosen = self.option(name);
@@ -974,8 +937,8 @@ impl Station {
         let color = radio.map_or(hue().text_soft, |r| r.color());
         let head = row()
             .flex_none()
-            .h(px(if tablet() { 48.0 } else { 26.0 }))
-            .pl(px(if tablet() { 14.0 } else { 8.0 }))
+            .h(px(if tablet() { tight(48.0) } else { 26.0 }))
+            .pl(px(if tablet() { tight(14.0) } else { 8.0 }))
             .pr(px(2.0))
             .gap(px(8.0))
             .bg(rgb(hue().header))
@@ -1027,7 +990,7 @@ impl Station {
                     .gap(px(10.0))
                     .px(px(12.0))
                     .child(dim(text))
-                    .when(run.is_none(), |d| {
+                    .when(run.is_none() && !desk(), |d| {
                         d.child(
                             button("start", "Start", false)
                                 .on_click(Self::act(cx, Self::toggle_scan)),

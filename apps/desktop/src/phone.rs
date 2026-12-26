@@ -157,7 +157,7 @@ enum Sheet {
 /// Whether a window of this size is that of a phone.
 pub fn is_phone(size: Size<Pixels>) -> bool {
     // Two apps beside each other on an iPad leave as little room as a phone has.
-    let shared = crate::tablet::fits_ipad() && size.width < px(crate::tablet::NARROWEST);
+    let shared = size.width < px(crate::tablet::narrowest());
     size.width.min(size.height) < px(WIDEST) || shared
 }
 
@@ -328,6 +328,11 @@ impl Station {
     fn open_sheet(&mut self, sheet: Sheet) {
         self.phone.sheet = Some(sheet);
         self.scroll_up("sheet content");
+    }
+
+    /// The list of saved frequencies.
+    pub fn show_memories(&mut self) {
+        self.open_part("Memories");
     }
 
     /// Switches that show a part of the window on a larger screen open it here. Returns whether it was one.
@@ -770,6 +775,7 @@ impl Station {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test::{Device, Running};
     use gpui::size;
 
     #[test]
@@ -803,5 +809,70 @@ mod tests {
             ),
             Tab::Satellites
         );
+    }
+
+    #[gpui::test]
+    fn every_page_and_sheet_can_be_pressed(cx: &mut gpui::TestAppContext) {
+        use Page::*;
+        let sky = [
+            Satellite,
+            SatelliteMap,
+            Passes,
+            SkyOptions,
+            Dish,
+            Beacon,
+            Talk,
+        ];
+        let log = [Edit, Contact, ContactMap, LogOptions];
+        let scan = [ScanBand, ScanHeard, ScanRun, ScanOptions];
+        let air = [
+            AirBand,
+            AirMap,
+            AirOptions,
+            AirBeacons,
+            AirBroadcast,
+            AirSpace,
+            AirWeb,
+        ];
+        let rest = [
+            Memories, Tools, Signal, Recordings, Plan, Functions, Settings,
+        ];
+        let pages = [
+            (Screen::Satellites, &sky[..]),
+            (Screen::Logbook, &log),
+            (Screen::Scan, &scan),
+            (Screen::Sstv, &[PictureTune, PictureMode]),
+            (Screen::Propagation, &air),
+            (Screen::Receive, &rest),
+        ];
+        let mut app = Running::start(cx, Device::Iphone);
+        app.fill();
+        for (screen, pages) in pages {
+            for page in pages {
+                app.press(80, |s| {
+                    s.show(screen);
+                    s.dialog = None;
+                    s.phone.contact = s.contacts.first().map(|c| c.id.clone());
+                    (s.phone.page, s.phone.sheet) = (*page, None);
+                });
+            }
+        }
+        for sheet in [
+            Sheet::Radios,
+            Sheet::Saved,
+            Sheet::Mode,
+            Sheet::Filter,
+            Sheet::Squelch,
+            Sheet::Gain,
+            Sheet::Step,
+            Sheet::View,
+            Sheet::Rewind,
+        ] {
+            app.press(80, |s| {
+                s.show(Screen::Receive);
+                s.dialog = None;
+                (s.phone.page, s.phone.sheet) = (Home, Some(sheet));
+            });
+        }
     }
 }

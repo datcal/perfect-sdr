@@ -227,7 +227,7 @@ fn google_client() -> Option<Client> {
 
 /// The folder of iCloud Drive on this computer.
 fn icloud() -> Option<PathBuf> {
-    let home = std::env::home_dir()?;
+    let home = crate::config::home()?;
     Some(home.join(if cfg!(windows) {
         "iCloudDrive"
     } else {
@@ -457,7 +457,7 @@ impl Station {
             FOLDER => match self.text("Sync folder").trim() {
                 "" => return Err("Choose a folder that your devices share."),
                 folder => {
-                    let folder = match (folder.strip_prefix("~/"), std::env::home_dir()) {
+                    let folder = match (folder.strip_prefix("~/"), crate::config::home()) {
                         (Some(rest), Some(home)) => home.join(rest),
                         _ => PathBuf::from(folder),
                     };

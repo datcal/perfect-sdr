@@ -4,7 +4,6 @@
 
 /// Title and explanation of every info button.
 const TEXTS: &[(&str, &str)] = &[
-    ("Home tab", "The tools you need most on this screen."),
     (
         "Propagation tab",
         "Whether shortwave is worth listening to right now, or whether the radio is to blame for the silence.",
@@ -32,10 +31,6 @@ const TEXTS: &[(&str, &str)] = &[
         "Eighteen stations around the world that take turns on five frequencies, ten seconds each. They send their callsign and four dashes with 100, 10, 1 and 0.1 watts: the more dashes you hear, the better.",
     ),
     ("Data", "Where the values come from."),
-    (
-        "Transceiver tab",
-        "Reads and sets the frequency and the mode of the radio beside your computer, such as an Icom, Kenwood or Yaesu. It cannot make it transmit.",
-    ),
     (
         "Transceiver",
         "What the radio is tuned to, its mode and its signal meter.",
@@ -107,10 +102,6 @@ const TEXTS: &[(&str, &str)] = &[
         "Your contacts, your QSL cards and where they are kept.",
     ),
     (
-        "Windows tab",
-        "Gives parts of the app a window of their own, for example a waterfall on a second monitor. F11 fills the screen.",
-    ),
-    (
         "In its own window",
         "Press a part to take it out of this window, and again to put it back. Closing its window puts it back too.",
     ),
@@ -118,10 +109,6 @@ const TEXTS: &[(&str, &str)] = &[
     (
         "This window, F11",
         "Lets the window fill the whole screen. F11 or Escape goes back.",
-    ),
-    (
-        "View tab",
-        "What is shown on screen and how the spectrum looks.",
     ),
     (
         "Stop all",
@@ -348,6 +335,18 @@ const TEXTS: &[(&str, &str)] = &[
         "Type the callsign and press Enter. Date, time, frequency and mode are filled in for you. Through a satellite, the frequency is the one you heard.",
     ),
     (
+        "Quick entry",
+        "Type a callsign and press Enter, the contact is saved with the time you began to type. After the callsign you can write the report you sent, the one you received, the name and the grid. Anything after the name is the comment. Put commas between several callsigns. Tab completes a callsign you know, the up arrow brings the last contact back to correct it.",
+    ),
+    (
+        "Quick MHz",
+        "The frequency of the radio you talk with. It stays until you change it. While it is empty, the frequency of the selected receiver is used.",
+    ),
+    (
+        "Quick mode",
+        "The mode of the radio you talk with. While it is empty, the usual one for the frequency is used.",
+    ),
+    (
         "Contact list",
         "Your contacts, newest first, as they are saved on this computer. The last column shows the state of the QSL card.",
     ),
@@ -437,6 +436,11 @@ const TEXTS: &[(&str, &str)] = &[
         "How much sound is kept in reserve. Low is heard 0.1 seconds later, Normal 0.3 and Safe 0.6. A longer reserve bridges a slow network or computer.",
     ),
     (
+        "All columns",
+        "Also lists frequency, reports, grid and distance of each contact. Without it they are beside the list once a \
+         contact is chosen.",
+    ),
+    (
         "Peak hold",
         "Draws a gray line at the strongest recent level, so short signals are not missed.",
     ),
@@ -521,7 +525,7 @@ const TEXTS: &[(&str, &str)] = &[
     ),
     ("Shortcuts", "Keys that work anywhere in the main window."),
     (
-        "Receive tab",
+        "Listen tab",
         "Daily listening: all connected radios, their receivers and controls.",
     ),
     ("SSTV tab", "Receives slow scan TV pictures and keeps them."),
@@ -651,36 +655,6 @@ const TEXTS: &[(&str, &str)] = &[
         "Show info buttons",
         "Puts a small i next to every menu and setting. Press it to read what it does. Turn this off once you know your way around.",
     ),
-    (
-        "Layout tab",
-        "How the radios share the screen, and ready-made arrangements.",
-    ),
-    ("Receivers tab", "Add, close, mute and select receivers."),
-    (
-        "Recording tab",
-        "Record sound or raw signal, and play it back.",
-    ),
-    (
-        "Bands tab",
-        "Jump to a ham band or a well-known service with one click.",
-    ),
-    ("Memories tab", "Your saved frequencies as buttons."),
-    (
-        "Passes tab",
-        "Which passes are listed, and when you are reminded.",
-    ),
-    (
-        "Data files tab",
-        "Where the satellites and their orbits come from.",
-    ),
-    (
-        "QSL cards tab",
-        "Find contacts that still need a card and print them.",
-    ),
-    (
-        "Import and sync tab",
-        "Move contacts between programs and devices.",
-    ),
     ("Radio", "Connects, starts and sets up your radios."),
     (
         "Bandwidth",
@@ -775,12 +749,12 @@ const TEXTS: &[(&str, &str)] = &[
     ("Ready-made", "Arrangements that suit a certain job."),
     (
         "Standard",
-        "Controls on the left and the receiver table below.",
+        "The receiver on the left, the spectrum beside it.",
     ),
     ("Spectrum only", "Hides everything except the spectrum."),
     (
-        "With memories",
-        "Shows your saved frequencies on the right.",
+        "With the table",
+        "The table of all receivers below the spectrum too.",
     ),
     (
         "Compare",
@@ -985,6 +959,10 @@ const TEXTS: &[(&str, &str)] = &[
         "Your callsign and location, as printed on cards.",
     ),
     ("Now", "Starts a recording right away."),
+    (
+        "Add satellite",
+        "Opens the list of all satellites that send something. The star makes one a favorite, and favorites are in front, on the map and in the passes.",
+    ),
     ("Satellite lists", "Which groups of satellites are loaded."),
     ("Options", "How often orbits are updated, and more."),
     ("Amateur", "Satellites for radio amateurs."),

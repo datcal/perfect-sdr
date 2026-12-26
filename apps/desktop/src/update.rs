@@ -98,7 +98,7 @@ fn locate(
     own_build: bool,
 ) -> Result<Installed, &'static str> {
     if cfg!(target_os = "android") {
-        return Err("New versions come from the computer that has built this one.");
+        return Err("New versions are on the page of the releases on GitHub.");
     }
     if cfg!(target_os = "ios") {
         return Err(

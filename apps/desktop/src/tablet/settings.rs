@@ -15,10 +15,13 @@ const FEW: usize = 5;
 
 impl Station {
     pub(super) fn settings_screen(&mut self, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let narrow = self.is_upright() || self.window.0 < 1250.0;
+        if desk() {
+            return self.desk_settings(cx);
+        }
+        let narrow = self.is_upright() || self.window.0 < wide(1250.0);
         let mut lines: Vec<AnyElement> = Vec::new();
         for (group, pages) in SETTINGS {
-            lines.push(above(group).pt(px(9.0)).into_any_element());
+            lines.push(above(group).pt(px(tight(9.0))).into_any_element());
             for (name, page) in pages {
                 let (name, page) = (*name, *page);
                 let on = self.page == page;
@@ -32,11 +35,11 @@ impl Station {
                 lines.push(
                     line()
                         .id(name)
-                        .px(px(10.0))
-                        .min_h(px(42.0))
-                        .py(px(3.0))
+                        .px(px(tight(10.0)))
+                        .min_h(px(tight(42.0)))
+                        .py(px(tight(3.0)))
                         .cursor_pointer()
-                        .when(on, |d| d.bg(rgb(hue().button)).rounded(px(10.0)))
+                        .when(on, |d| d.bg(rgb(hue().button)).rounded(px(tight(10.0))))
                         .child(div().flex_1().min_w_0().truncate().child(
                             if page == "Radios" && !narrow {
                                 "Radios and correction"
@@ -55,7 +58,7 @@ impl Station {
         }
         let list = column()
             .id("settings pages")
-            .pr(px(14.0))
+            .pr(px(tight(14.0)))
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
@@ -85,14 +88,14 @@ impl Station {
         let note = self.setting_note();
         let page = column()
             .id("settings page")
-            .pr(px(14.0))
+            .pr(px(tight(14.0)))
             .flex_1()
             .min_h_0()
-            .gap(px(4.0))
+            .gap(px(tight(4.0)))
             .overflow_y_scroll()
             .children(content)
             .when(!note.is_empty(), |d| {
-                d.child(dim(note).pt(px(10.0)).pb(px(6.0)))
+                d.child(dim(note).pt(px(tight(10.0))).pb(px(tight(6.0))))
             });
         let page = self.scrolls(self.page, page, cx);
         let width = match narrow {
@@ -103,9 +106,9 @@ impl Station {
             .flex()
             .flex_1()
             .min_h_0()
-            .px(px(12.0))
-            .py(px(12.0))
-            .gap(px(10.0))
+            .px(px(tight(12.0)))
+            .py(px(tight(12.0)))
+            .gap(px(tight(10.0)))
             .child(
                 card()
                     .flex_none()
@@ -120,8 +123,8 @@ impl Station {
                     .flex_1()
                     .min_w_0()
                     .min_h_0()
-                    .px(px(26.0))
-                    .py(px(20.0))
+                    .px(px(tight(26.0)))
+                    .py(px(tight(20.0)))
                     .child(title(name.into(), 22.0))
                     .child(page),
             );
@@ -134,12 +137,12 @@ impl Station {
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
         let rows = items.into_iter().map(|(name, item)| match item {
-            Item::Heading => above(name).pt(px(12.0)).into_any_element(),
+            Item::Heading => above(name).pt(px(tight(12.0))).into_any_element(),
             Item::Check => self.switch_row(name, name, cx).into_any_element(),
             Item::Text(empty) => div()
                 .flex_none()
-                .py(px(6.0))
-                .max_w(px(460.0))
+                .py(px(tight(6.0)))
+                .max_w(px(wide(460.0)))
                 .child(self.named_field(name, name, empty, cx))
                 .into_any_element(),
             Item::Options => self.option_setting(name, cx),
@@ -151,7 +154,7 @@ impl Station {
                 .child(two_lines_with(self.label(name, name, cx), words(self)))
                 .children(deed(self).map(|(label, run)| {
                     chip(label, label, false)
-                        .h(px(44.0))
+                        .h(px(tight(44.0)))
                         .on_click(Self::act(cx, run))
                 }))
                 .into_any_element(),
@@ -172,8 +175,8 @@ impl Station {
     fn wide_setting(&self, name: &'static str, control: Div, cx: &mut Context<Self>) -> AnyElement {
         column()
             .flex_none()
-            .py(px(8.0))
-            .gap(px(8.0))
+            .py(px(tight(8.0)))
+            .gap(px(tight(8.0)))
             .border_b_1()
             .border_color(rgb(hue().line))
             .child(self.label(name, name, cx))
@@ -195,8 +198,8 @@ impl Station {
         }
         column()
             .flex_none()
-            .py(px(6.0))
-            .gap(px(6.0))
+            .py(px(tight(6.0)))
+            .gap(px(tight(6.0)))
             .child(
                 self.label(name, name, cx)
                     .text_size(px(small()))
@@ -209,12 +212,12 @@ impl Station {
     // Radios
 
     /// Without recordings that are played, and radios that do not answer.
-    fn connected_radios(&self) -> usize {
+    pub(super) fn connected_radios(&self) -> usize {
         let works = |r: &&Radio| r.device != PLAYED && r.problem().is_none();
         self.radios.iter().filter(works).count()
     }
 
-    fn radio_settings(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    pub(super) fn radio_settings(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let mut rows: Vec<AnyElement> = Vec::new();
         for radio in &self.radios {
             if radio.device == PLAYED {
@@ -237,36 +240,47 @@ impl Station {
             };
             rows.push(
                 line()
-                    .min_h(px(58.0))
-                    .child(square(radio.color(), 13.0).rounded(px(3.0)))
+                    .min_h(px(tight(58.0)))
+                    .child(square(radio.color(), 13.0).rounded(px(tight(3.0))))
                     .child(two_lines(radio.name(), about))
                     .child(
                         chip(("disconnect", device), "Disconnect", false)
-                            .h(px(44.0))
+                            .h(px(tight(44.0)))
                             .on_click(Self::act(cx, move |s| s.disconnect(device))),
                     )
                     .into_any_element(),
             );
         }
         if rows.is_empty() {
-            rows.push(dim("No radio is connected.").py(px(8.0)).into_any_element());
+            rows.push(
+                dim("No radio is connected.")
+                    .py(px(tight(8.0)))
+                    .into_any_element(),
+            );
         }
         rows.extend(self.radio_offers(cx));
         rows.push(
             row()
                 .flex_none()
-                .py(px(10.0))
+                .py(px(tight(10.0)))
                 .child(
                     chip("add a radio", "", false)
-                        .h(px(44.0))
-                        .gap(px(8.0))
-                        .child(icon("plus", 20.0, hue().text))
+                        .h(px(tight(44.0)))
+                        .gap(px(tight(8.0)))
+                        .child(icon("plus", wide(20.0), hue().text))
                         .child("Add a radio")
                         .on_click(Self::act(cx, |s| s.tablet.open(Sheet::AddRadio))),
                 )
                 .into_any_element(),
         );
-        rows.push(above("When the app starts").pt(px(9.0)).into_any_element());
+        if desk() {
+            return rows;
+        }
+        rows.push(
+            above("When the app starts")
+                .pt(px(tight(9.0)))
+                .into_any_element(),
+        );
         rows.extend(self.setting_rows(items("Radios", ""), cx));
         rows
     }
@@ -275,8 +289,8 @@ impl Station {
     fn radio_offers(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let offer = |name: String, about: String| {
             line()
-                .min_h(px(58.0))
-                .child(square(hue().mark, 13.0).rounded(px(3.0)))
+                .min_h(px(tight(58.0)))
+                .child(square(hue().mark, 13.0).rounded(px(tight(3.0))))
                 .child(two_lines(name, about))
         };
         let before = self.addresses_before().into_iter().enumerate();
@@ -295,7 +309,7 @@ impl Station {
                     )
                     .child(
                         chip(("used", i), "Connect", false)
-                            .h(px(44.0))
+                            .h(px(tight(44.0)))
                             .on_click(Self::act(cx, move |s| s.connect_again(&address))),
                     )
                     .into_any_element()
@@ -310,7 +324,7 @@ impl Station {
                 offer(name, "To look around without a radio".into())
                     .child(
                         chip(("connect", device), "Connect", false)
-                            .h(px(44.0))
+                            .h(px(tight(44.0)))
                             .on_click(Self::act(cx, move |s| {
                                 s.connect(device);
                                 s.tablet.sheet = None;
@@ -325,7 +339,7 @@ impl Station {
                 offer("Sample signals".into(), about)
                     .child(
                         chip("samples", "Connect", false)
-                            .h(px(44.0))
+                            .h(px(tight(44.0)))
                             .on_click(Self::act(cx, |s| {
                                 s.samples = true;
                                 s.connect_samples();
@@ -346,11 +360,11 @@ impl Station {
         };
         let head = row()
             .flex_none()
-            .gap(px(8.0))
+            .gap(px(tight(8.0)))
             .child(headline("Add a radio").flex_1())
             .child(
                 chip("cancel", "Cancel", false)
-                    .h(px(44.0))
+                    .h(px(tight(44.0)))
                     .on_click(Self::act(cx, |s| {
                         s.give_up();
                         s.tablet.sheet = None;
@@ -359,7 +373,7 @@ impl Station {
             )
             .child(
                 chip("connect", label, true)
-                    .h(px(44.0))
+                    .h(px(tight(44.0)))
                     .on_click(Self::act(cx, Self::connect_typed)),
             );
         let problem = attempt.flatten().map(|problem| {
@@ -375,18 +389,18 @@ impl Station {
         });
         let fields = row()
             .items_stretch()
-            .gap(px(10.0))
+            .gap(px(tight(10.0)))
             .child(
                 self.named_field("Address", NEW, "Such as 192.168.1.20", cx)
                     .flex_grow(3.0)
-                    .flex_basis(px(10.0)),
+                    .flex_basis(px(wide(10.0))),
             )
             .child(self.named_field("Port", PORT, "1234", cx).flex_1());
         let offers = self.radio_offers(cx);
         column()
             .child(head)
             .child(dim(
-                "A network radio is a computer that runs rtl_tcp and is on the same network as this iPad.",
+                "A network radio is a computer that runs rtl_tcp and is on the same network as this device.",
             ))
             .child(fields)
             .children(problem)
@@ -397,30 +411,30 @@ impl Station {
 
     // Appearance
 
-    fn look_settings(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    pub(super) fn look_settings(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let chosen = self.option("Theme");
         let cards = themes::names().into_iter().map(|name| {
             let look = themes::sample(name);
             let on = name == chosen;
             let bar = |part: f32, color: u32| {
                 div()
-                    .h(px(4.0))
+                    .h(px(tight(4.0)))
                     .w(gpui::relative(part))
-                    .mb(px(6.0))
+                    .mb(px(tight(6.0)))
                     .bg(rgb(color))
             };
             column()
                 .id(name)
-                .h(px(104.0))
-                .p(px(10.0))
+                .h(px(tight(104.0)))
+                .p(px(tight(10.0)))
                 .justify_end()
-                .rounded(px(12.0))
+                .rounded(px(tight(12.0)))
                 .border_2()
                 .border_color(rgb(if on { hue().selected } else { hue().line }))
                 .bg(rgb(look.color.panel))
                 .cursor_pointer()
                 .child(bar(0.7, look.color.slider))
-                .child(bar(0.45, look.radios[0]).mb(px(12.0)))
+                .child(bar(0.45, look.radios[0]).mb(px(tight(12.0))))
                 .child(
                     bold(name)
                         .truncate()
@@ -429,7 +443,7 @@ impl Station {
                 )
                 .on_click(Self::act(cx, move |s| s.set_option("Theme", name)))
         });
-        let across = if self.window.0 < 900.0 { 3 } else { 4 };
+        let across = if self.window.0 < wide(900.0) { 3 } else { 4 };
         let cards = columns(across, cards.collect::<Vec<_>>());
         let pairs = [
             (
@@ -461,7 +475,7 @@ impl Station {
             row()
                 .flex_none()
                 .items_stretch()
-                .gap(px(40.0))
+                .gap(px(tight(40.0)))
                 .child(left.flex_1().min_w_0())
                 .child(right.flex_1().min_w_0())
         });
@@ -479,18 +493,18 @@ impl Station {
                 )
                 .into_any_element(),
             cards.into_any_element(),
-            above("Signal").pt(px(12.0)).into_any_element(),
+            above("Signal").pt(px(tight(12.0))).into_any_element(),
             self.option_chips("Signal display", cx).into_any_element(),
-            above("Waterfall").pt(px(8.0)).into_any_element(),
+            above("Waterfall").pt(px(tight(8.0))).into_any_element(),
             self.option_chips("Colors", cx).into_any_element(),
             column()
                 .flex_none()
-                .pt(px(6.0))
+                .pt(px(tight(6.0)))
                 .children(pairs)
                 .into_any_element(),
             self.switch_row("3D waterfall", "3D view", cx)
                 .into_any_element(),
-            above("My layouts").pt(px(10.0)).into_any_element(),
+            above("My layouts").pt(px(tight(10.0))).into_any_element(),
             self.layout_list(cx).px(px(0.0)).into_any_element(),
         ]
     }
@@ -503,6 +517,10 @@ fn two_lines_with(name: Div, about: String) -> Div {
         .min_w_0()
         .child(name)
         .when(!about.is_empty(), |d| {
-            d.child(dim(about).text_size(px(small())).line_height(px(18.0)))
+            d.child(
+                dim(about)
+                    .text_size(px(small()))
+                    .line_height(px(wide(18.0))),
+            )
         })
 }

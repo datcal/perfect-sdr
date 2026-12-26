@@ -1,0 +1,107 @@
+name: Android
+
+# Builds the app for Android phones and tablets. release.yml calls this for each version and attaches the APK to its
+# downloads. Started by hand, it only builds it and keeps it for a few days, to try it.
+#
+# Without the variable ANDROID_KEY_FINGERPRINT the app is built but not signed, and a release has no APK. What to set up is in
+# apps/android/README.md.
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: Tag of the version, such as v1.2.3
+        type: string
+        required: true
+  workflow_dispatch:
+  push:
+    branches: [claude/project-thread-l8koaw]
+
+permissions: {}
+
+env:
+  VERSION: ${{ inputs.tag || 'trial' }}
+
+jobs:
+  build:
+    name: Build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    env:
+      CARGO_INCREMENTAL: 0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.tag || github.sha }}
+          persist-credentials: false
+      - name: Install Rust and the parts of the Android SDK
+        run: |
+          rustup toolchain install stable --profile minimal --target aarch64-linux-android
+          rustup default stable
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
+            "platforms;android-36" "build-tools;36.0.0" "ndk;29.0.14206865" > /dev/null
+      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
+        with:
+          tool: cargo-about@0.9.3
+      # This job runs the code of all libraries, so it does not know the key.
+      - name: Build the app
+        env:
+          PERFECT_SDR_RELEASE: ${{ inputs.tag }}
+          PERFECT_SDR_GOOGLE_ID: ${{ secrets.PERFECT_SDR_GOOGLE_ID }}
+          PERFECT_SDR_GOOGLE_SECRET: ${{ secrets.PERFECT_SDR_GOOGLE_SECRET }}
+          PERFECT_SDR_REPORTS: ${{ secrets.PERFECT_SDR_REPORTS }}
+        run: |
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/29.0.14206865"
+          apk=$(apps/android/build.sh release | tail -n 1)
+          "$ANDROID_HOME/build-tools/36.0.0/zipalign" -c -P 16 4 "$apk"
+          "$ANDROID_HOME/build-tools/36.0.0/aapt2" dump badging "$apk" | head -n 3
+          mv "$apk" "$RUNNER_TEMP/perfect-sdr-$VERSION-android-unsigned.apk"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-unsigned
+          path: ${{ runner.temp }}/*-unsigned.apk
+          if-no-files-found: error
+          retention-days: 7
+
+  sign:
+    name: Sign
+    needs: build
+    if: vars.ANDROID_KEY_FINGERPRINT && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # The key is only here, and only for main.
+    environment: android
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.tag || github.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: android-unsigned
+          path: unsigned
+      - name: Sign with the key that installed apps know
+        env:
+          KEYS: ${{ secrets.ANDROID_KEYS }}
+          ANDROID_KEYS_PASSWORD: ${{ secrets.ANDROID_KEYS_PASSWORD }}
+          FINGERPRINT: ${{ vars.ANDROID_KEY_FINGERPRINT }}
+        run: |
+          mkdir dist
+          export ANDROID_KEYS="$RUNNER_TEMP/release.keystore"
+          base64 -d <<< "$KEYS" > "$ANDROID_KEYS"
+          apk="dist/perfect-sdr-$VERSION-android.apk"
+          apps/android/build.sh sign "unsigned/perfect-sdr-$VERSION-android-unsigned.apk" "$apk"
+          rm "$ANDROID_KEYS"
+          # An app that was signed with another key could never be updated.
+          wanted=$(tr -d ':[:space:]' <<< "$FINGERPRINT" | tr '[:upper:]' '[:lower:]')
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs "$apk" | tee signed.txt
+          grep -qF "SHA-256 digest: $wanted" signed.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 7

@@ -524,10 +524,12 @@ impl Station {
                 squares.insert(c.grid.get(..4)?).then_some((*i, place))
             })
             .collect();
+        // Beside the list the map only follows it, also to a contact whose place is not known.
+        let beside = self.tablet.on && !self.tablet.contact_map;
         let chosen = shown.contains(&self.contact).then_some(self.contact);
         let chosen = chosen
             .filter(|i| grid(&self.contacts[*i].grid).is_some())
-            .or(marks.first().map(|m| m.0));
+            .or(marks.first().map(|m| m.0).filter(|_| !beside));
         let selected = chosen.map(|i| self.contacts[i].clone());
         let to = selected.as_ref().and_then(|c| grid(&c.grid));
         let station = self.sky.home().map(spot);

@@ -300,16 +300,6 @@ impl Station {
         }
     }
 
-    /// For the status bar, while it is switched on.
-    pub fn transceiver_line(&self) -> Option<String> {
-        let status = &self.transceiver.status;
-        let name = status.name.as_deref().unwrap_or(SWITCH);
-        self.is_on(SWITCH).then(|| match status.frequency {
-            Some(hz) => format!("{name}: {} MHz", mhz(hz)),
-            None => format!("{SWITCH}: {}", self.transceiver_words()),
-        })
-    }
-
     /// The tab Transceiver.
     pub fn transceiver_ribbon(&self, cx: &mut Context<Self>) -> Vec<Stateful<Div>> {
         let entry = |name, picture, action| -> Entry { (name, picture, name, action) };

@@ -2,9 +2,12 @@
 
 //! Perfect SDR, the app for computers, iPad, iPhone and Android. Android can only load a library, so everything is here.
 
+mod address;
 mod anonymous;
+mod atlas;
 mod borders;
 mod card;
+mod catalog;
 mod choice;
 mod commands;
 mod config;
@@ -54,6 +57,8 @@ mod stay;
 mod sync;
 mod tablet;
 mod talk;
+#[cfg(test)]
+mod test;
 mod theme;
 mod themes;
 mod touch;

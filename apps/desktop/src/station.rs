@@ -22,7 +22,9 @@ use perfect_sdr_engine::{
 };
 use perfect_sdr_orbit::Location;
 
+use crate::address::{self, Finder};
 use crate::borders::{Border, Pull};
+use crate::catalog::{self, Catalog};
 use crate::choice::{At, Choice, next_number};
 use crate::config::{self, Config, Heard};
 use crate::correct;
@@ -49,7 +51,7 @@ use crate::search::Search;
 use crate::sound::{self, Output};
 use crate::stay::Stay;
 use crate::sync::{self, Sync};
-use crate::tablet::Tablet;
+use crate::tablet::{Tablet, fits_ipad, quick_log};
 use crate::themes::{self, Signal, theme};
 use crate::transceiver::{self, Transceiver};
 use crate::transmit;
@@ -497,6 +499,11 @@ impl Receiver {
     }
 }
 
+/// The sticks that are plugged in. Tests leave the real ones alone.
+pub fn sticks() -> Vec<usb::Stick> {
+    if cfg!(test) { Vec::new() } else { usb::list() }
+}
+
 /// Edges of a channel with this width in kHz relative to its frequency, in Hz.
 pub fn edges_of(mode: Mode, width: f64) -> (f64, f64) {
     let width = width * 1e3;
@@ -660,6 +667,14 @@ pub const ON: [&str; 28] = [
     update::BY_ITSELF,
 ];
 
+/// Of these, what a computer leaves away until somebody wants to see it. An iPad shows them.
+const EXTRAS: [&str; 4] = ["Receivers", "Band plan", "Level scale", "Navigator"];
+
+fn on_at_start() -> impl Iterator<Item = &'static str> {
+    let left_away = |name: &&str| fits_ipad() || !EXTRAS.contains(name);
+    ON.into_iter().filter(left_away)
+}
+
 /// What can be recorded: the sound and the raw signal.
 pub const RECORDINGS: [&str; 2] = ["Record audio", "Record spectrum"];
 
@@ -785,6 +800,9 @@ pub struct Station {
     pub history: Vec<(f64, Mode, f64)>,
 
     pub sky: Sky,
+    /// Satellites that can be added.
+    pub catalog: Catalog,
+    pub finder: Finder,
     pub propagation: Propagation,
     pub transponder: Transponder,
     pub scan: Scan,
@@ -877,6 +895,8 @@ enum Drag {
     Scroll(&'static str, Pixels, Pixels),
     /// A box to measure in, see `measure.rs`.
     Box,
+    /// The map of the screen, held here.
+    Globe(Point<Pixels>),
 }
 
 /// The text that was copied, in this app or in another one.
@@ -935,6 +955,11 @@ impl Station {
                 ("Satellite", String::new()),
                 ("Comment", String::new()),
                 ("Search", String::new()),
+                (quick_log::LINE, String::new()),
+                (quick_log::MHZ, String::new()),
+                (quick_log::MODE, String::new()),
+                (catalog::FIND, String::new()),
+                (address::FIND, String::new()),
                 ("Sent", "59".into()),
                 ("Received", "59".into()),
                 ("Callsign", String::new()),
@@ -989,10 +1014,10 @@ impl Station {
             popup: None,
             search: Search::default(),
             hint: None,
-            on: ON.into(),
+            on: on_at_start().collect(),
             unfolded: HashSet::from(["Mode", "Filter", "Noise reduction"]),
             notice: None,
-            sticks: usb::list(),
+            sticks: sticks(),
             open_themes: false,
             open_log: false,
             open_report: None,
@@ -1066,6 +1091,8 @@ impl Station {
             defaults: Defaults::default(),
             history: Vec::new(),
             sky: Sky::new(),
+            catalog: Catalog::default(),
+            finder: Finder::default(),
             propagation: Propagation::new(),
             transponder: Transponder::default(),
             scan: Scan::new(),
@@ -1387,13 +1414,21 @@ impl Station {
     /// Keeps orbits, passes and the shift of the receivers up to date.
     fn follow_satellites(&mut self) {
         let now = now();
+        self.follow_catalog();
+        self.follow_finder();
         if self.ticks.is_multiple_of(20) || self.ticks == 1 {
             let every = match self.option("Orbit data") {
                 "Daily" => Some(86_400.0),
                 "Weekly" => Some(7.0 * 86_400.0),
                 _ => None,
             };
-            let (home, wanted) = (self.location(), self.satellites_wanted());
+            let (home, mut wanted) = (self.location(), self.satellites_wanted());
+            if !wanted.contains(&self.tracked) {
+                wanted.push(self.tracked);
+            }
+            if self.tablet.on && crate::theme::desk() && self.screen == Screen::Satellites {
+                self.load_catalog();
+            }
             match self.sky.follow(now, home, &wanted, every) {
                 Some(Ok(())) => self.notice = Some(("The orbit data is new".into(), self.ticks)),
                 Some(Err(e)) => {
@@ -1440,10 +1475,10 @@ impl Station {
         })
     }
 
-    /// Satellites whose list is switched on.
+    /// Satellites that are in the list.
     pub fn satellites_wanted(&self) -> Vec<usize> {
         (0..SATELLITES.len())
-            .filter(|i| self.is_on(SATELLITES[*i].list))
+            .filter(|i| self.has_satellite(*i))
             .collect()
     }
 
@@ -1462,8 +1497,9 @@ impl Station {
     /// Tunes to what the followed satellite sends, unless a receiver is there already.
     pub fn tune_to_satellite(&mut self) {
         let satellite = &SATELLITES[self.tracked];
-        if satellite.channel_at(self.listened_mhz()).is_none() {
-            let channel = &satellite.channels[0];
+        if satellite.channel_at(self.listened_mhz()).is_none()
+            && let Some(channel) = satellite.channels.first()
+        {
             let hz = (channel.down * 1e6 - self.converter()).round();
             self.jump_with(hz, channel.receive_mode());
         }
@@ -1727,7 +1763,8 @@ impl Station {
     /// Starts or stops the server that lets other programs on this computer control the app.
     fn serve(&mut self, on: bool) {
         self.server = None;
-        if on {
+        // Several tests at once would want the same port, which the real app may have too.
+        if on && !cfg!(test) {
             match mcp::Server::start(self.port, self.requests.clone()) {
                 Ok(server) => self.server = Some(server),
                 Err(e) => self.complain("mcp", format!("MCP on port {}: {e}", self.port)),
@@ -2021,7 +2058,7 @@ impl Station {
 
     /// Looks which sticks are plugged in.
     pub fn look_for_sticks(&mut self) {
-        self.sticks = usb::list();
+        self.sticks = sticks();
     }
 
     /// Connects a stick on USB or a server, in the place it had before if there was one.
@@ -2354,10 +2391,13 @@ impl Station {
     }
 
     pub fn start_contact(&mut self) {
+        // What is heard through the satellite is not on the frequency of the radio in the hand.
+        if let Some(satellite) = self.heard_through() {
+            self.quick_through(satellite);
+        }
         self.show_with_receiver(Screen::Logbook);
         if self.tablet.on {
-            self.write_contact();
-            self.tablet.writing = true;
+            self.edit(quick_log::LINE);
         } else {
             self.edit("Call");
         }
@@ -3000,6 +3040,10 @@ impl Station {
                     (floor + moved * 0.55).round().clamp(0.0, 100.0),
                 );
             }
+            Drag::Globe(from) => {
+                self.drag_globe(position - from);
+                self.dragging = Some(Drag::Globe(position));
+            }
             Drag::Navigator(device, beside) => self.move_center(device, position, beside),
             Drag::Time(device, from, time) => self.drag_time(device, time, position.y - from),
             Drag::Border(pull) => self.move_border(pull, position),
@@ -3028,6 +3072,10 @@ impl Station {
                 self.sync();
             }
         }
+    }
+
+    pub fn hold_globe(&mut self, position: Point<Pixels>) {
+        self.dragging = Some(Drag::Globe(position));
     }
 
     pub fn released(&mut self) {
@@ -3072,6 +3120,10 @@ impl Station {
     fn edit_key(&mut self, field: &'static str, event: &KeyDownEvent, cx: &mut Context<Self>) {
         let key = &event.keystroke;
         self.unsaved = true;
+        if quick_log::FIELDS.contains(&field) {
+            let paste = key.modifiers.secondary(cx) && key.key == "v";
+            return self.quick_key(field, key, paste.then(|| copied(cx)).flatten(), cx);
+        }
         let there = self.form_fields();
         let text = self.texts.entry(field).or_default();
         let mut typed = None;
@@ -3086,6 +3138,7 @@ impl Station {
                     match field {
                         _ if FORM.contains(&field) => self.save_contact(),
                         "Memory name" => self.rename_memory(),
+                        address::FIND => self.find_address(),
                         crate::phone::NEW | crate::phone::PORT => self.connect_typed(),
                         layouts::NAME => self.save_typed_layout(),
                         _ if schedule::FIELDS.contains(&field) => self.add_typed_plan(),
@@ -3126,7 +3179,7 @@ impl Station {
                 field,
                 "Call" | "Callsign" | "Grid" | "Grid locator" | "Mode"
             ) {
-                *text = text.to_uppercase();
+                *text = perfect_sdr_logbook::capitals(text);
             }
         }
     }
@@ -3155,6 +3208,7 @@ impl Station {
                 && self.menu.take().is_none()
                 && self.popup.take().is_none()
                 && !self.tablet.close()
+                && !self.leave_signal()
                 && !(self.dialog.is_none() && self.clear_box())
             {
                 self.close_dialog();
@@ -3163,6 +3217,10 @@ impl Station {
         }
         if self.dialog.is_some() {
             return;
+        }
+        if self.quick_begins(key) {
+            self.edit(quick_log::LINE);
+            return self.edit_key(quick_log::LINE, event, cx);
         }
         // Digits are only typed where they can be seen.
         let typing = self.is_out(Module::Controls)
@@ -3262,15 +3320,6 @@ pub fn date_at(time: f64) -> String {
         "{:04}-{month:02}-{day:02}",
         era * 400 + year + i64::from(month <= 2)
     )
-}
-
-/// Name of the ham band, or the frequency in MHz.
-pub fn band(hz: f64) -> String {
-    match hz / 1e6 {
-        144.0..=146.0 => "2 m".into(),
-        430.0..=440.0 => "70 cm".into(),
-        mhz => format!("{mhz:.0} MHz"),
-    }
 }
 
 /// What decides which receiver has the sound.

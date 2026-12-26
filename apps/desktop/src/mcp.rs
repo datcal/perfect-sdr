@@ -263,7 +263,7 @@ fn write_wav(folder: &Path, sound: &[[f32; 2]], recording: &Recording) -> std::i
     Ok(path)
 }
 
-fn wav(sound: &[[f32; 2]], rate: u32) -> Vec<u8> {
+pub fn wav(sound: &[[f32; 2]], rate: u32) -> Vec<u8> {
     let length = sound.len() as u32 * 4;
     let mut bytes = Vec::with_capacity(44 + length as usize);
     bytes.extend(b"RIFF");

@@ -1,0 +1,123 @@
+name: iPhone and iPad
+
+# Brings a published version to TestFlight, and prepares its page in the App Store. Nothing is submitted for review here: a
+# person does that in App Store Connect. release.yml starts this after it has published the downloads, so that they never
+# wait for Apple. By hand, with the tag of a version, it does the same. Without a tag it only tries whether the app can be built.
+#
+# Without the variable APPLE_TEAM_ID the app is built, but not sent to Apple. What to set up is in apps/ios/README.md.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Tag of a published version, such as v1.2.3. Empty only tries the build.
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: ios-${{ inputs.tag || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build
+    # A standard runner, as in ci.yml. Those that end in "large" cost money.
+    runs-on: xcode-27
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.archive.outputs.version }}
+      build: ${{ steps.archive.outputs.build }}
+    env:
+      CARGO_INCREMENTAL: 0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || github.sha }}
+          persist-credentials: false
+      - name: Install Rust and XcodeGen
+        run: |
+          rustup toolchain install stable --profile minimal --target aarch64-apple-ios
+          rustup default stable
+          brew install --quiet xcodegen
+      # No cache: there is one run per version, and it would push those of the other systems out of the 10 GB that GitHub keeps.
+      # This job runs the code of all libraries, so it knows nothing that opens the Apple account.
+      - name: Build the app
+        id: archive
+        env:
+          PERFECT_SDR_RELEASE: ${{ inputs.tag }}
+          PERFECT_SDR_GOOGLE_ID: ${{ secrets.PERFECT_SDR_GOOGLE_ID }}
+          PERFECT_SDR_GOOGLE_SECRET: ${{ secrets.PERFECT_SDR_GOOGLE_SECRET }}
+          PERFECT_SDR_REPORTS: ${{ secrets.PERFECT_SDR_REPORTS }}
+        run: |
+          archive=$(apps/ios/build.sh archive | tail -n 1)
+          app="$archive/Products/Applications/perfect-sdr.app"
+          test -x "$app/perfect-sdr" && test -f "$app/Assets.car" && test -f "$app/PrivacyInfo.xcprivacy"
+          for key in CFBundleShortVersionString:version CFBundleVersion:build; do
+            echo "${key#*:}=$(plutil -extract "${key%:*}" raw "$app/Info.plist")" | tee -a "$GITHUB_OUTPUT"
+          done
+          # Packed, because an artifact does not keep which files are programs.
+          tar -czf "$RUNNER_TEMP/archive.tar.gz" -C "$(dirname "$archive")" "$(basename "$archive")"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ios-archive
+          path: ${{ runner.temp }}/archive.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+
+  upload:
+    name: Sign and upload to TestFlight
+    needs: build
+    if: inputs.tag && vars.APPLE_TEAM_ID
+    runs-on: xcode-27
+    timeout-minutes: 45
+    environment: app-store
+    permissions:
+      contents: read
+    steps:
+      # The scripts of main, not those of the tag. No library is compiled here, only Apple's own programs run.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ios-archive
+          path: ${{ runner.temp }}
+      - name: Sign and upload
+        env:
+          KEY: ${{ secrets.ASC_KEY }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER: ${{ secrets.ASC_ISSUER }}
+          TEAM: ${{ vars.APPLE_TEAM_ID }}
+        run: |
+          export ASC_KEY="$RUNNER_TEMP/key.p8"
+          trap 'rm -f "$ASC_KEY"' EXIT
+          (umask 077 && printf '%s\n' "$KEY" > "$ASC_KEY")
+          tar -xzf "$RUNNER_TEMP/archive.tar.gz" -C "$RUNNER_TEMP"
+          apps/ios/build.sh upload "$TEAM" "$RUNNER_TEMP/PerfectSDR.xcarchive"
+
+  prepare:
+    name: Prepare the App Store page
+    needs: [build, upload]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    environment: app-store
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Wait for the build and send the texts
+        env:
+          KEY: ${{ secrets.ASC_KEY }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER: ${{ secrets.ASC_ISSUER }}
+          VERSION: ${{ needs.build.outputs.version }}
+          BUILD: ${{ needs.build.outputs.build }}
+        run: |
+          export ASC_KEY="$RUNNER_TEMP/key.p8"
+          trap 'rm -f "$ASC_KEY"' EXIT
+          (umask 077 && printf '%s\n' "$KEY" > "$ASC_KEY")
+          python3 apps/ios/store/app_store.py prepare "$VERSION" "$BUILD"

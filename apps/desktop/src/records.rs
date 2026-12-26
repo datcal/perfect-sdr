@@ -426,10 +426,13 @@ impl Station {
             return;
         }
         let changed = self.changing.clone();
-        let by_hand = !self.has_receiver_here();
-        let through = self.shows_qo100() && self.qo100_downlink().is_some();
-        if changed.is_none() && through && self.text("Satellite").is_empty() {
-            self.texts.insert("Satellite", "QO-100".into());
+        let by_hand = self.types_frequency();
+        let through = self.heard_through();
+        if changed.is_none()
+            && let Some(through) = through
+            && self.text("Satellite").is_empty()
+        {
+            self.texts.insert("Satellite", through.into());
         }
         let entry = match &changed {
             Some(id) => self.entry(id).ok_or("This contact was deleted".to_string()),
@@ -480,9 +483,22 @@ impl Station {
         self.receiver().is_some()
     }
 
+    /// The satellite whose signal is on the screen, if one talks through it.
+    pub fn heard_through(&self) -> Option<&'static str> {
+        match self.shows_qo100() {
+            true => self.qo100_downlink().map(|_| "QO-100"),
+            false => self.talks_through(),
+        }
+    }
+
+    /// Whether the frequency of a new contact is typed, because the radio is not connected to the app.
+    pub fn types_frequency(&self) -> bool {
+        !self.has_receiver_here() || self.tablet.on && self.quick_by_hand()
+    }
+
     /// The fields that are there now. Frequency and mode are typed if no radio knows them.
     pub fn form_fields(&self) -> Vec<&'static str> {
-        let by_hand = self.changing.is_some() || !self.has_receiver_here();
+        let by_hand = self.changing.is_some() || self.types_frequency();
         let there = |field: &&str| match *field {
             "Date" | "UTC" => self.changing.is_some(),
             "MHz" | "Mode" => by_hand,
@@ -494,7 +510,7 @@ impl Station {
     /// Empties the fields for the next contact.
     pub fn clear_form(&mut self) {
         // Without a radio the next contact is mostly on the same band.
-        let stays = self.changing.take().is_none() && !self.has_receiver_here();
+        let stays = self.changing.take().is_none() && self.types_frequency();
         for field in FORM {
             if stays && matches!(field, "MHz" | "Mode") {
                 continue;

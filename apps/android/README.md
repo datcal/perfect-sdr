@@ -7,6 +7,7 @@ layouts that were made for the iPhone and the iPad. This folder has what only An
 | File | What it does |
 |---|---|
 | [`build.sh`](build.sh) | Builds and signs the app, for real devices or for the emulator |
+| [`make_key.sh`](make_key.sh) | Makes the key that signs the releases, once |
 | [`AndroidManifest.xml`](AndroidManifest.xml) | What Android has to know about the app, such as its name and the permissions it asks for |
 | [`res`](res) | The app icon and the colors at the start |
 
@@ -22,6 +23,20 @@ apps/android/build.sh            # for real devices
 apps/android/build.sh emulator   # for the emulator on a PC
 adb install -r FILE              # FILE is the path it printed
 ```
+
+## In each release
+
+[`release.yml`](../../.github/workflows/release.yml) calls [`android.yml`](../../.github/workflows/android.yml), which builds
+the app without the key, signs it in a second job and attaches the `.apk` to the downloads. Without the variable
+`ANDROID_KEY_FINGERPRINT` it is only built.
+
+### Set it up once
+
+1. On your own computer run `apps/android/make_key.sh FILE`. Keep FILE and the password in two safe places, such as a password
+   manager and a backup. Without them no installed app can ever be updated.
+2. In the settings of the repository on GitHub, under Environments, make `android`. Limit its deployment branches to `main`, and add
+   the secrets `ANDROID_KEYS` (the output of `base64 < FILE`) and `ANDROID_KEYS_PASSWORD`.
+3. Under Secrets and variables, Actions, Variables add `ANDROID_KEY_FINGERPRINT`, which the script has printed.
 
 ## What is missing
 

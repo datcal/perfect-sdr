@@ -176,7 +176,9 @@ impl Station {
 
     /// Where this radio looks for pictures if it is not what is heard.
     pub fn picture_channel(&self, radio: &Radio) -> Option<PictureChannel> {
-        let rx = self.receivers.get(self.selected_on(Screen::Sstv))?;
+        let rx = self
+            .receivers
+            .get(self.selected_on(self.picture_screen()))?;
         (rx.device == radio.device && !self.is_audible(rx)).then(|| PictureChannel {
             frequency: rx.received(),
             mode: rx.mode.demodulation(),

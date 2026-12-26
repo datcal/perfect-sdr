@@ -11,7 +11,6 @@ use perfect_sdr_propagation::reports::{
 use perfect_sdr_propagation::space::{self, Kp, Scales, Sun};
 use perfect_sdr_propagation::{Point, distance, verdict, way};
 
-use crate::borders::{Border, Part};
 use crate::draw::{Brush, drawing, section};
 use crate::orbit::{self, spot};
 use crate::propagation_data::{self, Download, File};
@@ -338,91 +337,6 @@ impl Station {
                 "Press Refresh to load them from the internet. The beacons work without it.".into(),
             ),
         }
-    }
-
-    pub fn propagation_screen(&self, cx: &mut Context<Self>) -> Div {
-        let here = |m| !self.is_out(m);
-        let (magnetic, beacons) = (here(Module::Magnetic), here(Module::Beacons));
-        let (bands, broadcast) = (here(Module::Bands), here(Module::Broadcast));
-        let map = if here(Module::PropagationMap) {
-            self.propagation_map(cx).min_h_0()
-        } else {
-            self.away(vec![Module::PropagationMap], cx)
-        };
-        let below = (magnetic || beacons).then(|| {
-            row()
-                .items_stretch()
-                .flex_none()
-                .h(px(self.extent(Part::Space)))
-                .when(magnetic, |d| {
-                    let part = self.magnetic_field(cx);
-                    d.child(match beacons {
-                        true => part.flex_none().w(px(self.extent(Part::Magnetic))),
-                        false => part.flex_1(),
-                    })
-                })
-                .when(magnetic && beacons, |d| {
-                    d.child(self.border(Border::Part(Part::Magnetic), cx))
-                })
-                .when(beacons, |d| d.child(self.beacon_table(cx)))
-        });
-        let left = column()
-            .flex_1()
-            .min_w_0()
-            .child(map)
-            .when(below.is_some(), |d| {
-                d.child(self.border(Border::Part(Part::Space), cx))
-            })
-            .children(below);
-        let right = column()
-            .flex_none()
-            .w(px(self.extent(Part::Bands)))
-            .min_h_0()
-            .gap(px(3.0))
-            .child(self.condition_box(cx))
-            .when(bands, |d| {
-                let table = self.band_table(cx);
-                d.child(if broadcast {
-                    table.flex_none()
-                } else {
-                    table.flex_1()
-                })
-            })
-            .when(broadcast, |d| d.child(self.broadcast_bands(cx)));
-        row()
-            .items_stretch()
-            .flex_1()
-            .min_w_0()
-            .min_h_0()
-            .child(left)
-            .child(self.border(Border::Part(Part::Bands), cx))
-            .child(right)
-    }
-
-    fn condition_box(&self, cx: &mut Context<Self>) -> Div {
-        let (title, text) = self.conditions(now());
-        column()
-            .flex_none()
-            .px(px(14.0))
-            .py(px(11.0))
-            .gap(px(4.0))
-            .bg(rgb(hue().panel))
-            .child(
-                div()
-                    .text_size(px(18.0))
-                    .line_height(px(24.0))
-                    .font_weight(MEDIUM)
-                    .child(title),
-            )
-            .child(div().text_color(rgb(hue().text_soft)).child(text))
-            .when(self.sky.home().is_none(), |d| {
-                d.child(
-                    row().pt(px(4.0)).child(
-                        button("my location", "My location", false)
-                            .on_click(Self::act(cx, |s| s.open_settings("Station"))),
-                    ),
-                )
-            })
     }
 
     /// Draws the ways over which one is heard, and the beacons. `letters` is the size of names if they do not follow

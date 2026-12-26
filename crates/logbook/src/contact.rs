@@ -343,7 +343,7 @@ fn is_date(text: &str) -> bool {
 }
 
 /// Hours and minutes, with or without seconds.
-fn is_time(text: &str) -> bool {
+pub(crate) fn is_time(text: &str) -> bool {
     let below = |range: std::ops::Range<usize>, limit: u32| {
         text.get(range)
             .and_then(|t| t.parse::<u32>().ok())

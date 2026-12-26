@@ -772,7 +772,7 @@ impl Station {
         let color = radio.color();
         div()
             .w_full()
-            .h(px(if tablet() { 120.0 } else { 66.0 }))
+            .h(px(if tablet() { sized(120.0, 84.0) } else { 66.0 }))
             .bg(rgb(theme().plot))
             .child(
                 canvas(
