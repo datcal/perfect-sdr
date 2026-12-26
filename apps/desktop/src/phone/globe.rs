@@ -15,6 +15,8 @@ use crate::theme::*;
 
 /// A finger that is this many pixels beside a mark still means it.
 const REACH: f32 = 34.0;
+/// How long the wheel stays with the page it has moved.
+const COMES_BY: std::time::Duration = std::time::Duration::from_millis(700);
 /// Pixels for a degree at most.
 const LARGEST: f32 = 60.0;
 /// What can be seen between the poles, as on the other maps.
@@ -278,6 +280,11 @@ impl Station {
                 }),
             )
             .on_scroll(cx.listener(|this, event: &ScrollEvent, _, cx| {
+                // While somebody moves the page, the map only comes by under the mouse.
+                let moved = this.tablet.page_moved.map(|m| m.elapsed());
+                if this.sets_place() && moved.is_some_and(|m| m < COMES_BY) {
+                    return;
+                }
                 this.move_globe(event);
                 if this.sets_place() {
                     // The page around the map must not move as well.

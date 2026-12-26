@@ -17,6 +17,8 @@ use perfect_sdr_orbit::Location;
 
 type Point = (f32, f32);
 
+/// Pixels for a degree from which on a small square of a locator does not fit on the map any more.
+const FAR: f32 = 9000.0;
 /// The largest latitude on the map, which is a square then.
 const NORTH: f64 = 85.0511;
 
@@ -226,20 +228,22 @@ pub fn paint(b: &mut Brush, grid: &str, pin: Option<&((f64, f64), String)>, stre
         }
     };
     let faint = |opacity| clear(hue().text_dim, opacity);
-    if b.scale > 200.0 {
+    // Among houses, the edges of squares would only be long lines without a meaning.
+    let far = b.scale < FAR;
+    if far && b.scale > 200.0 {
         lines(b, (1.0 / 12.0, 1.0 / 24.0), faint(0x24));
     }
-    if b.scale > 14.0 {
+    if far && b.scale > 14.0 {
         lines(
             b,
             (2.0, 1.0),
             faint(if b.scale > 200.0 { 0x70 } else { 0x38 }),
         );
-    } else {
+    } else if far {
         lines(b, (20.0, 10.0), faint(0x38));
     }
 
-    if let Some(((x, y), (w, h))) = square(grid) {
+    if let Some(((x, y), (w, h))) = square(grid).filter(|_| far) {
         let strong = hue().text_strong;
         // Streets have to stay readable.
         if streets.is_empty() {

@@ -64,6 +64,8 @@ pub struct Tablet {
     globes: [Globe; 3],
     /// The map in the settings that finds the grid locator.
     place: Globe,
+    /// When the wheel moved the page of the settings, which has a map on it.
+    pub page_moved: Option<std::time::Instant>,
     /// The signal is shown below the map of the satellites.
     listening: bool,
     /// Which signal of the followed satellite that page is about, on a computer.
