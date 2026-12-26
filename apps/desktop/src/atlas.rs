@@ -2,16 +2,43 @@
 
 //! A map that is good enough to find one's own town: coasts, borders, towns and the squares of the grid locators. The
 //! other maps show the whole world and get along with the few points in `draw.rs`.
+//!
+//! Its units are degrees from 180° west. Down it has the projection of the street maps on the web, where north and south
+//! are as much too large as east and west, so that streets keep their shape. The equator is at 90 as on the other maps.
 
 use std::sync::OnceLock;
 
 use gpui::{TextAlign, rgb};
 
 use crate::draw::Brush;
+use crate::streets::Piece;
 use crate::theme::*;
 use perfect_sdr_orbit::Location;
 
 type Point = (f32, f32);
+
+/// The largest latitude on the map, which is a square then.
+const NORTH: f64 = 85.0511;
+
+fn down(latitude: f64) -> f64 {
+    let latitude = latitude.clamp(-NORTH, NORTH).to_radians();
+    90.0 - latitude.tan().asinh().to_degrees()
+}
+
+/// A place on this map.
+pub fn spot(latitude: f64, longitude: f64) -> (f64, f64) {
+    (longitude + 180.0, down(latitude))
+}
+
+/// Latitude and longitude of a place on this map.
+pub fn position((x, y): (f64, f64)) -> (f64, f64) {
+    let latitude = (90.0 - y).to_radians().sinh().atan().to_degrees();
+    (latitude, x - 180.0)
+}
+
+fn near((x, y): (f64, f64)) -> Point {
+    (x as f32, y as f32)
+}
 
 struct Area {
     points: Vec<Point>,
@@ -47,6 +74,8 @@ fn atlas() -> &'static Atlas {
                 y.parse::<f32>().ok()? / 100.0,
             ))
         };
+        // The file counts degrees down from the pole.
+        let turned = |(x, y): Point| (x, down(90.0 - f64::from(y)) as f32);
         let mut atlas = Atlas::default();
         for line in include_str!("../assets/atlas.txt").lines() {
             let Some((kind, rest)) = line.split_once(' ') else {
@@ -54,7 +83,7 @@ fn atlas() -> &'static Atlas {
             };
             if kind == "city" {
                 let mut parts = rest.splitn(3, ' ');
-                let place = parts.next().and_then(pair);
+                let place = parts.next().and_then(pair).map(turned);
                 let zoom = parts.next().and_then(|z| z.parse::<f32>().ok());
                 if let (Some(place), Some(zoom), Some(name)) = (place, zoom, parts.next()) {
                     // The zoom of web maps, whose world is 256 pixels wide at first. A little earlier than there.
@@ -69,7 +98,7 @@ fn atlas() -> &'static Atlas {
                 .filter_map(pair)
                 .map(|(x, y)| {
                     at = (at.0 + x, at.1 + y);
-                    at
+                    turned(at)
                 })
                 .collect();
             let start = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
@@ -139,16 +168,20 @@ fn square(grid: &str) -> Option<(Point, Point)> {
         6 => (1.0 / 12.0, 1.0 / 24.0),
         _ => (1.0 / 120.0, 1.0 / 240.0),
     };
-    let (x, y) = crate::orbit::spot(middle.latitude, middle.longitude);
-    Some(((x - size.0 / 2.0, y - size.1 / 2.0), size))
+    let (north, west) = (
+        middle.latitude + size.1 / 2.0,
+        middle.longitude - size.0 / 2.0,
+    );
+    let (from, to) = (spot(north, west), spot(north - size.1, west + size.0));
+    Some((near(from), near((to.0 - from.0, to.1 - from.1))))
 }
 
-/// Draws the map with the square of this grid locator and perhaps a place with its name.
-pub fn paint(b: &mut Brush, grid: &str, pin: Option<&(Point, String)>) {
+/// Draws the map with the square of this grid locator, perhaps a place with its name, and streets if there are some.
+pub fn paint(b: &mut Brush, grid: &str, pin: Option<&((f64, f64), String)>, streets: &[Piece]) {
     let seen = b.seen();
     let pixel = 1.0 / b.scale;
     // The map is drawn three times beside each other, mostly out of sight.
-    if !overlap(seen, [0.0, 0.0, 360.0, 180.0]) {
+    if !overlap(seen, [0.0, -90.0, 360.0, 270.0]) {
         return;
     }
     let atlas = atlas();
@@ -176,14 +209,20 @@ pub fn paint(b: &mut Brush, grid: &str, pin: Option<&(Point, String)>) {
         );
     }
 
+    crate::streets::paint(b, streets);
+
     // Large squares first, small ones when there is room for them.
-    let lines = |b: &mut Brush, (wide, high): Point, color: gpui::Rgba| {
-        let first = |from: f32, step: f32| (from / step).floor() as i32;
-        for i in first(seen[0], wide)..=first(seen[2], wide) {
-            b.rect(i as f32 * wide, seen[1], pixel, seen[3] - seen[1], color);
+    let lines = |b: &mut Brush, (wide, high): (f64, f64), color: gpui::Rgba| {
+        let first = |from: f64, step: f64| (from / step).floor() as i32;
+        let [west, top, east, bottom] = seen.map(f64::from);
+        let (north, south) = (position((0.0, top)).0, position((0.0, bottom)).0);
+        for i in first(west, wide)..=first(east, wide) {
+            let x = (f64::from(i) * wide) as f32;
+            b.rect(x, seen[1], pixel, seen[3] - seen[1], color);
         }
-        for i in first(seen[1], high)..=first(seen[3], high) {
-            b.rect(seen[0], i as f32 * high, seen[2] - seen[0], pixel, color);
+        for i in first(south, high)..=first(north, high) {
+            let y = down(f64::from(i) * high) as f32;
+            b.rect(seen[0], y, seen[2] - seen[0], pixel, color);
         }
     };
     let faint = |opacity| clear(hue().text_dim, opacity);
@@ -202,7 +241,10 @@ pub fn paint(b: &mut Brush, grid: &str, pin: Option<&(Point, String)>) {
 
     if let Some(((x, y), (w, h))) = square(grid) {
         let strong = hue().text_strong;
-        b.rect(x, y, w, h, clear(strong, 0x30));
+        // Streets have to stay readable.
+        if streets.is_empty() {
+            b.rect(x, y, w, h, clear(strong, 0x30));
+        }
         let frame = [(x, y), (x + w, y), (x + w, y + h), (x, y + h), (x, y)];
         b.shape(&frame, Some(2.0), rgb(strong));
         // Too small to be found otherwise.
@@ -215,15 +257,22 @@ pub fn paint(b: &mut Brush, grid: &str, pin: Option<&(Point, String)>) {
     // A name is left out if it would lie on a more important one.
     let mut taken: Vec<[f32; 4]> = Vec::new();
     if let Some((place, name)) = pin {
+        let place = near(*place);
         let strong = hue().text_strong;
-        b.circle(*place, 5.0 * pixel, None, rgb(strong));
+        b.circle(place, 5.0 * pixel, None, rgb(strong));
         let at = (place.0 + 11.0 * pixel, place.1 + 5.0 * pixel);
         b.text(name, at, 15.0, TextAlign::Left, strong, Some(theme().land));
         let wide = (name.chars().count() as f32 * 8.5 + 24.0) * pixel;
         let (left, top) = (place.0 - 8.0 * pixel, place.1 - 11.0 * pixel);
         taken.push([left, top, place.0 + wide, place.1 + 11.0 * pixel]);
     }
-    for town in &atlas.towns {
+    // Street maps have names of their own.
+    let towns = if streets.is_empty() {
+        &atlas.towns[..]
+    } else {
+        &[]
+    };
+    for town in towns {
         let (x, y) = town.place;
         if town.from > b.scale || !overlap([x, y, x + pixel, y + pixel], seen) {
             continue;
@@ -259,11 +308,11 @@ mod tests {
         let all = atlas.land.iter().chain(&atlas.holes).chain(&atlas.borders);
         for area in all {
             assert!(area.points.len() > 1);
-            assert!(overlap(area.edges, [0.0, 0.0, 360.0, 180.0]));
+            assert!(overlap(area.edges, [0.0, -90.0, 360.0, 270.0]));
         }
         let town = |name| atlas.towns.iter().find(|t| t.name == name).unwrap();
         let (x, y) = town("Berlin").place;
-        assert!((x - 193.4).abs() < 0.1 && (y - 37.5).abs() < 0.1);
+        assert!((x - 193.4).abs() < 0.1 && (f64::from(y) - down(52.5)).abs() < 0.2);
         assert!(town("Berlin").from < town("Frankfurt").from);
     }
 
@@ -287,12 +336,21 @@ mod tests {
     }
 
     #[test]
+    fn finds_the_way_back_from_the_map() {
+        let (latitude, longitude) = position(spot(52.5163, 13.3777));
+        assert!((latitude - 52.5163).abs() < 1e-9 && (longitude - 13.3777).abs() < 1e-9);
+        assert_eq!(spot(0.0, 0.0), (180.0, 90.0));
+        assert!((down(NORTH) + 90.0).abs() < 0.01);
+    }
+
+    #[test]
     fn knows_the_square_of_a_locator() {
         let near = |a: Point, b: Point| (a.0 - b.0).abs() + (a.1 - b.1).abs() < 1e-3;
         let (corner, size) = square("JO40").unwrap();
-        assert!(near(corner, (188.0, 39.0)) && near(size, (2.0, 1.0)));
+        assert!(near(corner, (188.0, down(51.0) as f32)));
+        assert!(near(size, (2.0, (down(50.0) - down(51.0)) as f32)));
         let (corner, _) = square("JO40aa").unwrap();
-        assert!(near(corner, (188.0, 40.0 - 1.0 / 24.0)));
+        assert!(near(corner, (188.0, down(50.0 + 1.0 / 24.0) as f32)));
         assert!(square("JO4").is_none());
     }
 }
