@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.22.0](https://github.com/perfect-sdr/perfect-sdr/compare/v0.21.0...v0.22.0) (2026-12-26)
+
+
+### Features
+
+* **android:** a first version for phones and tablets ([b220b8f](https://github.com/perfect-sdr/perfect-sdr/commit/b220b8f5916c7d1bc452eab6d6c5c08d37a6fb8e))
+* **desktop:** a screen for QSL cards, with new designs and an editor for them ([51902ab](https://github.com/perfect-sdr/perfect-sdr/commit/51902ab70b529e29ebe2ca896140c602a1d2210a))
+* **desktop:** change the address of a radio that is already added ([aad1c87](https://github.com/perfect-sdr/perfect-sdr/commit/aad1c877fc7461b4f534ea1e6a9fcfbe6e1bb6b9))
+* **desktop:** choose frequency and mode of a contact from lists ([51902ab](https://github.com/perfect-sdr/perfect-sdr/commit/51902ab70b529e29ebe2ca896140c602a1d2210a))
+* **desktop:** keep several own callsigns and switch between them ([466f79a](https://github.com/perfect-sdr/perfect-sdr/commit/466f79af6465d385b3cd33451f4961b9bba04da2))
+* **desktop:** send error reports only to the developer ([4a7b838](https://github.com/perfect-sdr/perfect-sdr/commit/4a7b8383805f7b76f8e78981a5432c8ebcb902d8))
+* **desktop:** share own card designs between devices ([51902ab](https://github.com/perfect-sdr/perfect-sdr/commit/51902ab70b529e29ebe2ca896140c602a1d2210a))
+* **desktop:** show the streets on the map of the settings ([51902ab](https://github.com/perfect-sdr/perfect-sdr/commit/51902ab70b529e29ebe2ca896140c602a1d2210a))
+
 ## [0.21.0](https://github.com/perfect-sdr/perfect-sdr/compare/v0.20.1...v0.21.0) (2026-12-26)
 
 
