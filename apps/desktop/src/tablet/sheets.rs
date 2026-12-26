@@ -5,6 +5,7 @@
 use gpui::{Context, Div, Stateful, div, prelude::*, px, rgb};
 
 use super::*;
+use crate::orbit::SATELLITES;
 use crate::panels::GROUPS;
 use crate::phone::ERASE;
 use crate::records::Ask;
@@ -493,6 +494,46 @@ impl Station {
         ]
     }
 
+    /// Lets the screen work with this receiver. An open page of a satellite goes along: its signal is tuned there, and
+    /// the receiver before it goes back to what it heard.
+    pub fn use_receiver(&mut self, index: usize) {
+        let page = self
+            .signal_shown()
+            .filter(|_| self.place() == Screen::Satellites && self.selected() != index);
+        let satellite = self.tracked;
+        if page.is_some() {
+            self.tune_back();
+        }
+        self.select(index);
+        if let Some(channel) = page.and_then(|p| SATELLITES[satellite].channels.get(p)) {
+            self.follow(satellite);
+            self.listen_to_channel(channel);
+        }
+        // Elsewhere the list is only there to choose from.
+        if desk() && self.screen != Screen::Receive {
+            self.tablet.sheet = None;
+        }
+    }
+
+    /// The same with the receiver of a radio that was used last. A radio without one gets one.
+    pub fn use_radio(&mut self, device: usize) {
+        let last = self.audible(device).map(|r| r.id);
+        match self.receivers.iter().position(|r| Some(r.id) == last) {
+            Some(index) => self.use_receiver(index),
+            None => {
+                let Some(center) = self.radio(device).map(|r| r.center) else {
+                    return;
+                };
+                let (before, count) = (self.selected(), self.receivers.len());
+                self.add_receiver(device, center);
+                if self.receivers.len() > count {
+                    self.choose_receiver(before);
+                    self.use_receiver(count);
+                }
+            }
+        }
+    }
+
     /// Radios with their receivers, and what is done with all of them.
     pub(super) fn radios_sheet(&self, cx: &mut Context<Self>) -> Div {
         let small = |id: &'static str, label: String| chip(id, label, false);
@@ -518,6 +559,15 @@ impl Station {
                             hue().text_soft
                         }))
                         .when(on, |d| d.font_weight(BOLD))
+                        .when(desk(), |d| {
+                            d.mx(px(-8.0))
+                                .px(px(8.0))
+                                .rounded(px(8.0))
+                                .map(|d| match on {
+                                    true => d.bg(rgb(hue().well)),
+                                    false => d.hover(|d| d.bg(rgb(hue().button))),
+                                })
+                        })
                         .child(
                             div()
                                 .flex_none()
@@ -555,7 +605,7 @@ impl Station {
                         )
                         .on_click(Self::act(cx, move |s| {
                             if i < s.receivers.len() {
-                                s.select(i)
+                                s.use_receiver(i)
                             }
                         }))
                 });
@@ -589,7 +639,14 @@ impl Station {
                                     .rounded(px(2.0))
                                     .mr(px(tight(5.0))),
                             )
-                            .child(two_lines(radio.name(), info))
+                            .child(match desk() {
+                                true => two_lines(radio.name(), info)
+                                    .id("use radio")
+                                    .cursor_pointer()
+                                    .on_click(Self::act(cx, move |s| s.use_radio(device)))
+                                    .into_any_element(),
+                                false => two_lines(radio.name(), info).into_any_element(),
+                            })
                             .child(bandwidth)
                             .child(
                                 small("run", if running { "Stop" } else { "Start" }.into())
@@ -679,6 +736,9 @@ impl Station {
         ];
         column()
             .child(self.sheet_head("Radios and receivers", cx))
+            .when(desk() && self.radios.len() > 1, |d| {
+                d.child(dim("Click a radio or one of its receivers to use it here."))
+            })
             .children(boxes)
             .when(none, |d| d.child(dim("No radio is connected.")))
             .child(columns(3, deeds))

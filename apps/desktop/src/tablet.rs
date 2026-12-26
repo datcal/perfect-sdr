@@ -937,6 +937,14 @@ impl Station {
             // Which receiver matters as soon as there are several.
             match self.receivers.len() {
                 0 | 1 => r.name(),
+                // The number is that of the receiver, which looks like that of the radio.
+                _ if desk() => {
+                    let on = |rx: &&Receiver| rx.device == r.device;
+                    match self.receivers.iter().filter(on).count() {
+                        0 | 1 => r.name(),
+                        _ => format!("{}, receiver {}", r.name(), self.selected() + 1),
+                    }
+                }
                 _ => format!("{}  {}", self.selected() + 1, r.name()),
             }
         });

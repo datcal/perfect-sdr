@@ -11,6 +11,7 @@ use crate::config::Place;
 use crate::mcp;
 use crate::orbit::SATELLITES;
 use crate::records::Ask;
+use crate::station::Screen;
 use crate::tablet::quick_log;
 
 /// Each tool answers without arguments or says what it needs, and refuses an argument that it does not know.
@@ -484,6 +485,46 @@ fn satellites_rise_and_the_way_back_from_qo_100_works(cx: &mut TestAppContext) {
     );
     app.call("satellite", json!({"listen": "none"}));
     assert_eq!(receiver(&mut app).0, 145.2e6);
+}
+
+/// The radio of the Satellites screen is chosen by its name, and the open page of a signal goes along.
+#[gpui::test]
+fn a_screen_works_with_the_radio_that_is_clicked(cx: &mut TestAppContext) {
+    let mut app = Running::start(cx, Device::Computer);
+    app.look(|s| {
+        s.show(Screen::Satellites);
+        let first = s.receiver().unwrap().device;
+        let other = s.radios.iter().find(|r| r.device != first).unwrap().device;
+        let heard = s.selected_on(Screen::Receive);
+        let iss = SATELLITES.iter().position(|s| s.name == "ISS").unwrap();
+        s.track(iss);
+
+        s.use_radio(other);
+        assert_eq!(s.receiver().unwrap().device, other);
+        assert_eq!(s.selected_on(Screen::Receive), heard);
+        s.show(Screen::Receive);
+        s.show(Screen::Satellites);
+        assert_eq!(s.receiver().unwrap().device, other);
+
+        let before = s.receiver().unwrap().frequency;
+        s.listen_to_channel(&SATELLITES[iss].channels[0]);
+        let signal = s.receiver().unwrap().frequency;
+        assert_ne!(signal, before);
+        s.use_radio(first);
+        assert!(s.signal_shown().is_some());
+        let rx = s.receiver().unwrap();
+        assert_eq!((rx.device, rx.frequency), (first, signal));
+        let left = s.receivers.iter().find(|r| r.device == other).unwrap();
+        assert_eq!(left.frequency, before);
+
+        // One without a receiver gets one.
+        while let Some(i) = s.receivers.iter().position(|r| r.device == other) {
+            s.close_receiver(i);
+        }
+        s.use_radio(other);
+        let rx = s.receiver().unwrap();
+        assert_eq!((rx.device, rx.frequency), (other, signal));
+    });
 }
 
 #[gpui::test]
