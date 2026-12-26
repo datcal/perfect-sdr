@@ -50,7 +50,11 @@ impl Station {
         set_tablet(tablet);
         set_desk(!fits_ipad());
         // The mark at the bottom of an iPad would cover the messages in the status bar, that of a phone the screens.
-        let mark = insets.bottom.min(px(either(22.0, 12.0)));
+        // The buttons of Android need all their room.
+        let mark = match cfg!(target_os = "android") {
+            true => insets.bottom,
+            false => insets.bottom.min(px(either(22.0, 12.0))),
+        };
         let keyboard = window.insets().ime.bottom;
         self.typing.covered = keyboard > mark;
         // Behind what covers the screen nothing has to move.
@@ -93,6 +97,10 @@ impl Station {
                 let busy = open || this.hint.is_some() || this.editing.is_some();
                 if (busy && event.keystroke.key != "f11") || !screen_key(event, window) {
                     this.at(At::Main, |s| s.key(event, cx));
+                    // Android would hand the letter over once more, as text.
+                    if cfg!(target_os = "android") {
+                        cx.stop_propagation();
+                    }
                 }
             }))
             .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, cx| this.moved(event, cx)))

@@ -29,7 +29,7 @@ const DOWNLOADS: [&str; 2] = [
 const PAGE: &str = "https://github.com/perfect-sdr/perfect-sdr/releases/latest";
 
 /// Whether GitHub is asked for new versions. An app from the App Store gets them from there.
-pub const ASKS: bool = !cfg!(target_os = "ios");
+pub const ASKS: bool = !crate::MOBILE;
 /// The switch for looking without being asked.
 pub const BY_ITSELF: &str = "Look for new versions";
 /// First look after the start, and time between two.
@@ -97,6 +97,9 @@ fn locate(
     appimage: Option<PathBuf>,
     own_build: bool,
 ) -> Result<Installed, &'static str> {
+    if cfg!(target_os = "android") {
+        return Err("New versions are on the page of the releases on GitHub.");
+    }
     if cfg!(target_os = "ios") {
         return Err(
             "New versions come from the App Store, or from the computer that has built this one.",

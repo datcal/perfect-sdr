@@ -59,6 +59,7 @@ Every [release](https://github.com/perfect-sdr/perfect-sdr/releases) has these d
 | Debian, Ubuntu, Linux Mint, Raspberry Pi OS | `.deb` |
 | Fedora | `.rpm` |
 | Any Linux with Flatpak | `.flatpak` |
+| Android 8 or newer, an early version | `android.apk` |
 | Any other Linux, without installing | `.AppImage` |
 | Linux, only the files | `.tar.gz` |
 
@@ -112,6 +113,12 @@ A phone has five places in the bar at the bottom: Listen, Satellites, Logbook, T
 opens over the lower half of the picture: tap the name of the radio for radios and receivers, the star for saved frequencies, the
 frequency to type another one, and Mode, Filter, Squelch, Gain or the step to change them. Scan, SSTV, propagation, rewind,
 recordings, QSL cards and the test transmitter are under Tools.
+
+### Android
+
+The `.apk` is an early version for phones and tablets with Android 8 or newer and a 64-bit ARM chip. Open the download on the
+device and allow once that your browser may install apps. It has the layouts of the iPhone and the iPad. The radio has to be in
+the network. Install a newer `.apk` over the old one, your settings stay.
 
 ### Updates
 
@@ -436,7 +443,9 @@ The microphone can only be switched on by hand, in the app.
 | `crates/logbook` | Contacts, how they are kept on the disk, and ADIF files |
 | `crates/sync` | Copies those files between devices: a shared folder, WebDAV, Google Drive |
 | `apps/desktop` | The app for computers, the iPad and the iPhone: the GPUI interface and the settings file |
+| `crates/android` | The part of GPUI for Android: window, touches, keys, clipboard |
 | `apps/ios` | What only the iPad and the iPhone need: how the app is built, signed and installed there |
+| `apps/android` | How the app is built for Android phones and tablets, an early version |
 
 The radio receives 2.4 MHz at once if the network carries it (about 5 MB/s), else 1.92 or 0.96 MHz. When the connection was
 good for half a minute it tries more again, and less often each time that fails. Bandwidth under the three dots of a

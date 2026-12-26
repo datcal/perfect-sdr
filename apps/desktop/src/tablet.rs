@@ -203,14 +203,14 @@ impl Tablet {
     }
 }
 
-/// Whether this can be an iPad. On a computer PERFECT_SDR_IPAD=1 shows its sizes, to work on them.
+/// Whether this can be a tablet. On a computer PERFECT_SDR_IPAD=1 shows its sizes, to work on them.
 pub fn fits_ipad() -> bool {
     #[cfg(test)]
     if crate::test::is_ipad() {
         return true;
     }
     static ASKED: OnceLock<bool> = OnceLock::new();
-    cfg!(target_os = "ios")
+    crate::MOBILE
         || *ASKED.get_or_init(|| std::env::var_os("PERFECT_SDR_IPAD").is_some_and(|v| v == "1"))
 }
 
@@ -547,6 +547,8 @@ impl Station {
 
     /// The menu with all screens.
     fn rail(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+        // All ten fit on a low tablet too.
+        let height = sized(((self.window.1 - 30.0) / 10.0).clamp(52.0, 68.0), 56.0);
         let entry = |label: &'static str, picture: &'static str, on: bool| {
             let color = match on {
                 true => hue().text_strong,
@@ -556,7 +558,7 @@ impl Station {
                 .id(label)
                 .relative()
                 .flex_none()
-                .h(px(sized(68.0, 56.0)))
+                .h(px(height))
                 .items_center()
                 .justify_center()
                 .gap(px(tight(4.0)))

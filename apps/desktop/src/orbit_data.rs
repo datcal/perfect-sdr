@@ -91,6 +91,33 @@ impl Download {
     }
 }
 
+#[cfg(not(target_os = "android"))]
+fn root_certs() -> RootCerts {
+    RootCerts::PlatformVerifier
+}
+
+/// Whom Android trusts. Its own check needs a part in Java.
+#[cfg(target_os = "android")]
+fn root_certs() -> RootCerts {
+    use ureq::tls::Certificate;
+
+    static TRUSTED: std::sync::LazyLock<Vec<Certificate<'static>>> =
+        std::sync::LazyLock::new(|| {
+            // Since Android 14 they are renewed with the first one.
+            let folders = [
+                "/apex/com.android.conscrypt/cacerts",
+                "/system/etc/security/cacerts",
+            ];
+            let folder = folders.iter().find_map(|f| std::fs::read_dir(f).ok());
+            let files = folder.into_iter().flatten().flatten();
+            files
+                .filter_map(|file| std::fs::read(file.path()).ok())
+                .filter_map(|text| Certificate::from_pem(&text).ok().map(|c| c.to_owned()))
+                .collect()
+        });
+    RootCerts::new_with_certs(&TRUSTED)
+}
+
 /// What asks other computers for files. It says which program it is and nothing else.
 pub fn agent() -> ureq::Agent {
     // Deprecated because it has no keys that withstand a quantum computer. Orbits are public, and the other choice needs
@@ -98,7 +125,7 @@ pub fn agent() -> ureq::Agent {
     #[expect(deprecated)]
     let provider = rustls::crypto::ring::default_provider();
     let tls = TlsConfig::builder()
-        .root_certs(RootCerts::PlatformVerifier)
+        .root_certs(root_certs())
         .unversioned_rustls_crypto_provider(Arc::new(provider))
         .build();
     ureq::Agent::config_builder()

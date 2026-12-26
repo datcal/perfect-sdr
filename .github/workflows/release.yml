@@ -149,6 +149,17 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  android:
+    name: Android
+    needs: version
+    if: needs.version.outputs.released == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/android.yml
+    with:
+      tag: ${{ needs.version.outputs.tag }}
+    secrets: inherit
+
   try-linux:
     name: Try on ${{ matrix.platform }}
     needs: build
@@ -186,7 +197,7 @@ jobs:
 
   publish:
     name: Publish
-    needs: [version, tests, build, try-linux]
+    needs: [version, tests, build, android, try-linux]
     if: needs.version.outputs.released == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -204,6 +215,8 @@ jobs:
       - name: Attach the downloads and publish
         run: |
           cd dist
+          # Android refuses it. The signed one is there too, once the key is set up.
+          rm -f -- *-unsigned.apk
           sha256sum -- * > SHA256SUMS.txt
           cat SHA256SUMS.txt
           gh release upload "$TAG" --clobber -- *
