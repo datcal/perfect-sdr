@@ -351,17 +351,9 @@ impl Station {
             .w(px(if narrow { 290.0 } else { 380.0 }))
             .min_h_0()
             .px(px(14.0))
-            .py(px(18.0))
+            .py(px(10.0))
             .rounded(px(10.0))
             .bg(rgb(hue().panel))
-            .child(
-                bold("Settings")
-                    .flex_none()
-                    .px(px(14.0))
-                    .text_size(px(normal() + 10.0))
-                    .line_height(px(34.0))
-                    .text_color(rgb(hue().text_strong)),
-            )
             .child(self.scrolls("settings pages", list, cx))
     }
 
