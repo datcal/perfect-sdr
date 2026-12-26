@@ -395,7 +395,7 @@ impl Station {
     }
 
     /// Takes what was typed so far along into the form with all fields.
-    fn quick_to_form(&mut self) {
+    pub fn quick_to_form(&mut self) {
         let line = self.quick_line();
         let place = self.line_place(&line);
         self.quick_clear();
@@ -433,13 +433,29 @@ impl Station {
     }
 
     /// Frequencies of the last contacts, for one who changes between two radios.
-    fn recent_places(&self) -> Vec<(f64, String)> {
+    pub fn recent_places(&self) -> Vec<(f64, String)> {
         let mut found: Vec<(f64, String)> = Vec::new();
+        // That one has its own button. In the logbook NFM is just FM.
+        let receiver = self.receiver().map(|rx| {
+            let mut entry = Entry::default();
+            entry.set_mode(rx.mode.label());
+            // As many digits as the logbook shows.
+            let hz = (self.on_air(rx) / 100.0).round() * 100.0;
+            (hz, entry.mode().to_string())
+        });
         for c in self.contacts.iter().take(300) {
             let hz = c.mhz.parse::<f64>().map(|m| (m * 1e6).round());
-            let Some(hz) = hz.ok().filter(|_| c.satellite.is_empty()) else {
+            // Not where one only listened, such as to a broadcast.
+            let hz = hz.ok().filter(|hz| band_of(*hz).is_some());
+            let Some(hz) = hz.filter(|_| c.satellite.is_empty()) else {
                 continue;
             };
+            if receiver
+                .as_ref()
+                .is_some_and(|r| r.0 == hz && r.1 == c.mode)
+            {
+                continue;
+            }
             if !found.iter().any(|f| f.0 == hz && f.1 == c.mode) {
                 found.push((hz, c.mode.clone()));
             }

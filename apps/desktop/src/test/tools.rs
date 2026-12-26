@@ -659,6 +659,36 @@ fn contacts_are_typed_one_after_another(cx: &mut TestAppContext) {
         assert_eq!(app.look(|s| s.text(quick_log::LINE).to_string()), "hello");
         assert_eq!(app.call("contacts", json!({}))["found"], 5);
         assert_eq!(app.look(|s| s.text(quick_log::MHZ).to_string()), "7.110");
+        app.call("input", json!({"action": "key", "text": "escape"}));
+        // Frequencies used before, without broadcasts and without the one that the receiver has its own button for.
+        let here = app.look(|s| s.receiver().map(|rx| s.on_air(rx)).unwrap());
+        for hz in [here, 99.7e6] {
+            app.call(
+                "log_contact",
+                json!({"call": "Q9XYZ", "frequency_hz": hz, "mode": "FM"}),
+            );
+        }
+        let mut recent = app.look(|s| s.recent_places());
+        recent.sort_by(|a, b| a.0.total_cmp(&b.0));
+        assert_eq!(
+            recent,
+            [(7.11e6, "LSB".to_string()), (145.5e6, "FM".to_string())]
+        );
+        // What was typed goes along into the form with all fields.
+        app.look(|s| s.edit(quick_log::LINE));
+        app.call("input", json!({"action": "type", "text": "q7all 55 Jo"}));
+        app.look(|s| s.quick_to_form());
+        app.call("input", json!({"action": "key", "text": "enter"}));
+        let last = app.call("contacts", json!({"search": "Q7ALL", "fields": true}));
+        let last = &last["contacts"][0]["fields"];
+        assert_eq!(
+            (&last["NAME"], &last["RST_SENT"]),
+            (&json!("Jo"), &json!("55"))
+        );
+        assert_eq!(
+            (&last["FREQ"], &last["SUBMODE"]),
+            (&json!("7.11"), &json!("LSB"))
+        );
         app.wait(0.2);
     }
 }
