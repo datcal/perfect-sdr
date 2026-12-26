@@ -22,11 +22,11 @@ The signals, callsigns and contacts in these pictures are made up; `--samples` s
 One screen for each job in the menu at the left, and up to four radios at once, each with its own spectrum and waterfall. Every
 part can also have a window of its own.
 
-![Listen on the desktop: a radio on the 2 m band and one on the 70 cm band](docs/screens/desktop-receive.png)
+![Listen on the desktop: the receiver, the waterfalls of two radios, and the log with the transmitter below it](docs/screens/desktop-receive.png)
 
 | Satellites | Logbook | SSTV |
 |---|---|---|
-| ![Satellites beside the map with SO-50, where to look and what to listen to](docs/screens/desktop-satellites.png) | ![List of contacts with a QSL card and a map](docs/screens/desktop-logbook.png) | ![A picture that is being received beside the waterfall](docs/screens/desktop-sstv.png) |
+| ![Satellites beside the map with the ISS, where to look and what to listen to](docs/screens/desktop-satellites.png) | ![List of contacts with a QSL card and a map](docs/screens/desktop-logbook.png) | ![A picture that is being received beside the waterfall](docs/screens/desktop-sstv.png) |
 
 ### iPad
 
