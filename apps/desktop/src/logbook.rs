@@ -7,9 +7,8 @@ use gpui::{Context, Div, Stateful, div, prelude::*, px, rgb};
 
 use perfect_sdr_orbit::Location;
 
-use crate::borders::Part;
-use crate::card;
-use crate::draw::{bend, drawing, section};
+use crate::cards::DESIGN;
+use crate::draw::section;
 use crate::orbit;
 use crate::records::Contact;
 use crate::station::*;
@@ -164,7 +163,7 @@ impl Station {
                         .flex_none()
                         .h(px(24.0)),
                 )
-                .child(self.choose("Card design", cx))
+                .child(self.design_buttons(cx))
                 .child(
                     row()
                         .flex_none()
@@ -201,101 +200,18 @@ impl Station {
         )
     }
 
-    pub fn card_picture(&self, c: &Contact) -> Div {
-        let width = self.extent(Part::Card) - 24.0;
-        self.card_in(self.choice("Card design"), width, c)
-    }
-
-    /// The card in this design, so many pixels wide.
-    pub fn card_in(&self, design: usize, width: f32, c: &Contact) -> Div {
-        let card::Colors {
-            back,
-            ink,
-            sub,
-            foot,
-        } = card::colors(design);
-        let scale = width / card::SIZE.0;
-        let at = |x: f32, y: f32| {
-            div()
-                .absolute()
-                .left(px(x * scale))
-                .top(px(y * scale))
-                .whitespace_nowrap()
-        };
-        let own = Some(self.text("Callsign"))
-            .filter(|c| !c.is_empty())
-            .unwrap_or("YOURCALL")
-            .to_string();
-        let height = card::call_size(&own);
-        div()
-            .relative()
-            .flex_none()
-            .w(px(width))
-            .h(px((270.0 * scale).round()))
-            .overflow_hidden()
-            .bg(rgb(back))
-            .child(drawing(420.0, move |b| {
-                if design == 0 {
-                    for (x, color) in card::columns() {
-                        b.rect(x, 0.0, 7.2, card::TOP, rgb(color));
-                    }
-                }
-                if design == 1 {
-                    for i in 0..8 {
-                        b.circle(
-                            (330.0, 186.0),
-                            60.0 + i as f32 * 48.0,
-                            Some(1.0),
-                            rgb(0x6a6a6a),
-                        );
-                    }
-                    b.shape(
-                        &bend((170.0, 186.0), (250.0, 20.0), (420.0, 60.0)),
-                        Some(2.0),
-                        rgb(0xffffff),
-                    );
-                }
-                b.rect(0.0, 186.0, 420.0, 84.0, rgb(foot));
-            }))
-            .child(
-                at(24.0, 44.0)
-                    .text_size(px(height * scale))
-                    .line_height(px(66.0 * scale))
-                    .font_weight(BOLD)
-                    .text_color(rgb(ink))
-                    .child(own),
-            )
-            .child(
-                at(26.0, 109.0)
-                    .text_size(px(15.0 * scale))
-                    .text_color(rgb(sub))
-                    .child(format!("confirms the contact with {}", c.call)),
-            )
-            .children((!c.satellite.is_empty()).then(|| {
-                at(26.0, 129.0)
-                    .text_size(px(15.0 * scale))
-                    .text_color(rgb(sub))
-                    .child(format!("via {}", c.satellite))
-            }))
-            .children(card::facts(c).map(|(name, value, x)| {
-                at(x, 198.0)
-                    .child(
-                        div()
-                            .text_size(px(13.0 * scale))
-                            .line_height(px(20.0 * scale))
-                            .text_color(rgb(0x5a5a5a))
-                            .child(name),
-                    )
-                    .child(
-                        div()
-                            .mt(px(3.0))
-                            .text_size(px(17.0 * scale))
-                            .line_height(px(20.0 * scale))
-                            .font_weight(MEDIUM)
-                            .text_color(rgb(0x111111))
-                            .child(value.to_string()),
-                    )
-            }))
+    /// All designs, and the way to the editor.
+    fn design_buttons(&self, cx: &mut Context<Self>) -> Div {
+        let chosen = self.card_design();
+        let names = Self::entries(DESIGN).into_iter().map(|name| {
+            button(name, name, name == chosen.name)
+                .on_click(Self::act(cx, move |s| s.choose_card(name)))
+        });
+        let mut buttons: Vec<_> = names.collect();
+        buttons.push(
+            button("edit card", "Edit", false).on_click(Self::act(cx, Self::open_card_editor)),
+        );
+        row().flex_none().flex_wrap().gap(px(5.0)).children(buttons)
     }
 
     pub fn contact_map(&self, cx: &mut Context<Self>) -> Div {

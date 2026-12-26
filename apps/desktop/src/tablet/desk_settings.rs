@@ -8,7 +8,6 @@ use super::*;
 use crate::address;
 use crate::dialogs::{Item, items};
 use crate::phone::tools::SETTINGS;
-use crate::records::Contact;
 use crate::streets::{self, Streets};
 use perfect_sdr_orbit::Location;
 
@@ -17,7 +16,6 @@ const WIDE: f32 = 940.0;
 /// Up to so many choices stand beside each other. More are in a list.
 const FEW: usize = 5;
 const MAP_HIGH: f32 = 440.0;
-const DESIGN: &str = "Card design";
 
 /// One sentence about a setting. The info buttons say more. What explains itself is not here.
 const ABOUT: &[(&str, &str)] = &[
@@ -158,19 +156,6 @@ fn frame(rows: Vec<AnyElement>) -> Div {
 
 fn above_frame(name: impl Into<SharedString>) -> Div {
     dim(name).flex_none().pt(px(14.0)).pl(px(4.0))
-}
-
-/// What the card in the settings confirms while the logbook is empty.
-fn example() -> Contact {
-    Contact {
-        date: "2026-12-25".into(),
-        time: "16:52".into(),
-        call: "Q1ABC".into(),
-        band: "2 m".into(),
-        mode: "FM".into(),
-        sent: "59".into(),
-        ..Contact::default()
-    }
 }
 
 /// The grid locator of a place on the map.
@@ -643,17 +628,17 @@ impl Station {
 
     /// The designs of the QSL card with the own callsign. A click chooses one.
     fn card_designs(&mut self, cx: &mut Context<Self>) -> AnyElement {
-        let contact = self.contacts.first().cloned().unwrap_or_else(example);
-        let chosen = self.choice(DESIGN);
+        let contact = self.card_contact();
+        let chosen = self.card_design();
         let list = if self.window.0 < 1500.0 { 290.0 } else { 380.0 };
         // Menu, list and the gaps on both sides.
         let room = (self.window.0 - 88.0 - list - 84.0).min(WIDE);
         let width = ((room - 52.0 - 32.0) / 3.0 - 6.0).floor();
-        let cards = crate::panels::choices(DESIGN).iter().enumerate();
-        let cards = cards.map(|(i, name)| {
-            let on = i == chosen;
+        let cards = crate::card::designs().into_iter().map(|design| {
+            let on = design.name == chosen.name;
+            let name = SharedString::from(design.name.clone());
             column()
-                .id(("design", i))
+                .id(SharedString::from(format!("design {name}")))
                 .flex_none()
                 .gap(px(8.0))
                 .cursor_pointer()
@@ -662,7 +647,7 @@ impl Station {
                         .p(px(1.0))
                         .border_2()
                         .border_color(rgb(if on { hue().selected } else { hue().panel }))
-                        .child(self.card_in(i, width, &contact)),
+                        .child(self.card_in(&design, width, &contact)),
                 )
                 .child(
                     div()
@@ -670,9 +655,9 @@ impl Station {
                         .when(on, |d| {
                             d.font_weight(BOLD).text_color(rgb(hue().text_strong))
                         })
-                        .child(*name),
+                        .child(name.clone()),
                 )
-                .on_click(Self::act(cx, move |s| s.set_choice(DESIGN, i)))
+                .on_click(Self::act(cx, move |s| s.choose_card(&name)))
         });
         let cards: Vec<_> = cards.collect();
         column()
@@ -682,11 +667,26 @@ impl Station {
             .gap(px(14.0))
             .rounded(px(12.0))
             .bg(rgb(hue().panel))
-            .child(two_lines(
-                "QSL card",
-                "Click the design for your cards. The logbook makes a card from it for each contact.",
-            ))
-            .child(row().justify_between().children(cards))
+            .child(
+                row()
+                    .gap(px(14.0))
+                    .child(two_lines(
+                        "QSL card",
+                        "Click the design for your cards. The logbook makes a card from it for each contact.",
+                    ).flex_1())
+                    .child(
+                        pictured("edit card", "edit", "Edit", false)
+                            .flex_none()
+                            .on_click(Self::act(cx, Self::open_card_editor)),
+                    ),
+            )
+            .child(
+                row()
+                    .flex_wrap()
+                    .items_start()
+                    .gap(px(16.0))
+                    .children(cards),
+            )
             .into_any_element()
     }
 }

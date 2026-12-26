@@ -7,6 +7,7 @@
 //! What draws a signal, a map or a card is the same as everywhere else. There is no ribbon. Sizes are those of an iPad;
 //! [`tight`], [`wide`] and [`letters`] make them smaller on a computer. What only a computer has is in `desk.rs`.
 
+mod card_editor;
 mod desk;
 mod desk_screens;
 mod desk_settings;

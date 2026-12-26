@@ -1,0 +1,167 @@
+# SPDX-License-Identifier: MPL-2.0
+# The own callsign as it sounds. The format is described in cards/README.md.
+
+format = 1
+name = "Morse"
+background = "#f4f2ed"
+
+[[part]]
+kind = "morse"
+at = [60, 60]
+size = [900, 580]
+colors = ["#e4351b", "#141414"]
+
+[[part]]
+kind = "text"
+text = "To radio"
+at = [1340, 92]
+size = 28
+font = "Work Sans"
+weight = 500
+color = "#141414"
+align = "right"
+
+[[part]]
+kind = "text"
+text = "{their_callsign}"
+at = [1340, 158]
+size = 70
+font = "Work Sans"
+weight = 700
+color = "#141414"
+align = "right"
+spacing = -1
+fit = 360
+
+[[part]]
+kind = "text"
+text = "{my_place}"
+at = [1340, 560]
+size = 28
+font = "Work Sans"
+weight = 500
+color = "#141414"
+align = "right"
+fit = 360
+
+[[part]]
+kind = "text"
+text = "{my_locator}"
+at = [1340, 598]
+size = 28
+font = "Work Sans"
+weight = 500
+color = "#141414"
+align = "right"
+
+[[part]]
+kind = "text"
+text = "{my_name}, {my_power}"
+at = [1340, 636]
+size = 28
+font = "Work Sans"
+weight = 500
+color = "#141414"
+align = "right"
+fit = 360
+
+[[part]]
+kind = "box"
+at = [60, 692]
+size = [1280, 8]
+color = "#141414"
+
+[[part]]
+kind = "text"
+text = "Date"
+at = [60, 752]
+size = 26
+font = "Work Sans"
+weight = 500
+color = "#141414"
+
+[[part]]
+kind = "text"
+text = "{date}"
+at = [60, 818]
+size = 62
+font = "Work Sans"
+weight = 700
+color = "#141414"
+fit = 389.6
+
+[[part]]
+kind = "text"
+text = "UTC"
+at = [463.6, 752]
+size = 26
+font = "Work Sans"
+weight = 500
+color = "#141414"
+
+[[part]]
+kind = "text"
+text = "{utc}"
+at = [463.6, 818]
+size = 62
+font = "Work Sans"
+weight = 700
+color = "#141414"
+fit = 216.6
+
+[[part]]
+kind = "text"
+text = "Band"
+at = [694.2, 752]
+size = 26
+font = "Work Sans"
+weight = 500
+color = "#141414"
+
+[[part]]
+kind = "text"
+text = "{band}"
+at = [694.2, 818]
+size = 62
+font = "Work Sans"
+weight = 700
+color = "#141414"
+fit = 216.6
+
+[[part]]
+kind = "text"
+text = "Mode"
+at = [924.9, 752]
+size = 26
+font = "Work Sans"
+weight = 500
+color = "#141414"
+
+[[part]]
+kind = "text"
+text = "{mode}"
+at = [924.9, 818]
+size = 62
+font = "Work Sans"
+weight = 700
+color = "#141414"
+fit = 216.6
+
+[[part]]
+kind = "text"
+text = "Report"
+at = [1155.5, 752]
+size = 26
+font = "Work Sans"
+weight = 500
+color = "#141414"
+
+[[part]]
+kind = "text"
+text = "{report}"
+at = [1155.5, 818]
+size = 62
+font = "Work Sans"
+weight = 700
+color = "#141414"
+fit = 170.5

@@ -503,7 +503,7 @@ impl Station {
     }
 
     /// What was just done or went wrong. The status bar says it on a larger screen.
-    fn message(&self) -> Option<Div> {
+    pub fn message(&self) -> Option<Div> {
         let text = self.notice.as_ref().map(|n| crate::files::short(&n.0));
         let text = text.or_else(|| self.audio_error.clone());
         let problem = || Some(self.current()?.problem()?.to_string());

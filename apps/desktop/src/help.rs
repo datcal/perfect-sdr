@@ -356,7 +356,64 @@ const TEXTS: &[(&str, &str)] = &[
     ),
     (
         "Card design",
-        "The background of the card. Your callsign and the contact details are added for you.",
+        "How your QSL cards look. Callsigns and the details of the contact are filled in for you. Edit opens the editor, where you can change everything.",
+    ),
+    (
+        "Card editor",
+        "Here you make the card your own. A design that comes with the app never changes: the first change makes a copy with its own name, which is saved by itself.",
+    ),
+    (
+        "Card designs",
+        "Click a design to use it for your cards. Own designs are files in one folder. Put a file from a friend there and it is in this list the next time you open the editor.",
+    ),
+    (
+        "Card parts",
+        "Puts something new in the middle of the card. Then drag it where you want it.",
+    ),
+    (
+        "Card fields",
+        "These are filled in from the logbook for each contact. In a text they stand in braces, such as {date}. A text whose fields are all empty is left out.",
+    ),
+    (
+        "Card about you",
+        "What the card says about you, beside your callsign and grid locator from the settings. It is the same in all designs.",
+    ),
+    (
+        "Card list",
+        "Everything on the card, the front at the top. Click something here if it is hard to hit on the card.",
+    ),
+    ("Card order", "What is in front covers what is behind it."),
+    (
+        "Card font",
+        "The app brings these fonts along, so the card looks the same on every device.",
+    ),
+    (
+        "Name of the card design",
+        "What this design is called. Its file has the same name. Press Enter when you are done.",
+    ),
+    (
+        "Text on the card",
+        "What this text says. Words in braces, such as {date}, are filled in for each contact.",
+    ),
+    (
+        "Color on the card",
+        "The colors that are on the card come first. For any other, type its number, such as #c2301f.",
+    ),
+    (
+        "Operator name",
+        "Your name, as other operators should read it on the card.",
+    ),
+    (
+        "City and country",
+        "Where your station is, in words, for example Istanbul, Turkey.",
+    ),
+    (
+        "Power on cards",
+        "The power you usually send with. The Letterpress card shows it; without it, there is a line to write on.",
+    ),
+    (
+        "Antenna on cards",
+        "The antenna you usually use. The Letterpress card shows it; without it, there is a line to write on.",
     ),
     (
         "Card details",

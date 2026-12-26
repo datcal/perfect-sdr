@@ -431,19 +431,6 @@ fn outline() -> &'static [Vec<(f32, f32)>] {
     })
 }
 
-/// Points on a curve from `a` to `c` that bends towards `b`.
-pub fn bend(a: (f32, f32), b: (f32, f32), c: (f32, f32)) -> Vec<(f32, f32)> {
-    (0..=40)
-        .map(|i| {
-            let t = i as f32 / 40.0;
-            let mix = |a: f32, b: f32, c: f32| {
-                (1.0 - t) * (1.0 - t) * a + 2.0 * t * (1.0 - t) * b + t * t * c
-            };
-            (mix(a.0, b.0, c.0), mix(a.1, b.1, c.1))
-        })
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::{stitched, unrolled};

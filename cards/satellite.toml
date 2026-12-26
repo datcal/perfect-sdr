@@ -1,0 +1,202 @@
+# SPDX-License-Identifier: MPL-2.0
+# The earth from above, with both stations and what the satellite sees. The format is described in cards/README.md.
+
+format = 1
+name = "Satellite"
+background = "#151716"
+
+[[part]]
+kind = "earth"
+at = [0, 0]
+size = [1400, 690]
+colors = ["#ff7a1a", "#a9a79c", "#ece7da", "#1e2321"]
+
+[[part]]
+kind = "text"
+text = "{my_callsign}"
+at = [56, 196]
+size = 180
+font = "Saira"
+weight = 700
+color = "#ece7da"
+spacing = -2
+fit = 640
+
+[[part]]
+kind = "text"
+text = "{my_place}, {my_locator}"
+at = [62, 248]
+size = 32
+font = "Saira"
+weight = 500
+color = "#b9b6aa"
+fit = 560
+
+[[part]]
+kind = "text"
+text = "To radio"
+at = [1344, 78]
+size = 27
+font = "Saira"
+weight = 500
+color = "#b9b6aa"
+align = "right"
+
+[[part]]
+kind = "text"
+text = "{their_callsign}"
+at = [1344, 144]
+size = 70
+font = "Saira"
+weight = 700
+color = "#ece7da"
+align = "right"
+fit = 380
+
+[[part]]
+kind = "box"
+at = [0, 690]
+size = [1400, 210]
+color = "#ece7da"
+
+[[part]]
+kind = "box"
+at = [0, 690]
+size = [1400, 8]
+color = "#ff7a1a"
+
+[[part]]
+kind = "text"
+text = "Date"
+at = [58, 764]
+size = 25
+font = "Saira"
+weight = 500
+color = "#6b675d"
+
+[[part]]
+kind = "text"
+text = "{date}"
+at = [58, 824]
+size = 50
+font = "Saira"
+weight = 700
+color = "#151716"
+fit = 321.4
+
+[[part]]
+kind = "text"
+text = "UTC"
+at = [393.4, 764]
+size = 25
+font = "Saira"
+weight = 500
+color = "#6b675d"
+
+[[part]]
+kind = "text"
+text = "{utc}"
+at = [393.4, 824]
+size = 50
+font = "Saira"
+weight = 700
+color = "#151716"
+fit = 177.6
+
+[[part]]
+kind = "text"
+text = "Band"
+at = [585, 764]
+size = 25
+font = "Saira"
+weight = 500
+color = "#6b675d"
+
+[[part]]
+kind = "text"
+text = "{band}"
+at = [585, 824]
+size = 50
+font = "Saira"
+weight = 700
+color = "#151716"
+fit = 187.2
+
+[[part]]
+kind = "text"
+text = "Mode"
+at = [786.2, 764]
+size = 25
+font = "Saira"
+weight = 500
+color = "#6b675d"
+
+[[part]]
+kind = "text"
+text = "{mode}"
+at = [786.2, 824]
+size = 50
+font = "Saira"
+weight = 700
+color = "#151716"
+fit = 139.3
+
+[[part]]
+kind = "text"
+text = "Report"
+at = [939.6, 764]
+size = 25
+font = "Saira"
+weight = 500
+color = "#6b675d"
+
+[[part]]
+kind = "text"
+text = "{report}"
+at = [939.6, 824]
+size = 50
+font = "Saira"
+weight = 700
+color = "#151716"
+fit = 158.5
+
+[[part]]
+kind = "text"
+text = "Satellite"
+at = [1112, 764]
+size = 25
+font = "Saira"
+weight = 500
+color = "#6b675d"
+needs = "satellite"
+
+[[part]]
+kind = "text"
+text = "{satellite}"
+at = [1112, 824]
+size = 50
+font = "Saira"
+weight = 700
+color = "#151716"
+fit = 216
+
+[[part]]
+kind = "text"
+text = "Thank you for the contact, 73"
+at = [58, 874]
+size = 24
+font = "Saira"
+weight = 500
+color = "#6b675d"
+
+[[part]]
+kind = "text"
+text = "Operator {my_name}"
+at = [1340, 874]
+size = 24
+font = "Saira"
+weight = 500
+color = "#6b675d"
+align = "right"
+fit = 600
+needs = "my_name"
