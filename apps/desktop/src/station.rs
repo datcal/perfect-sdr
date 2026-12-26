@@ -50,7 +50,7 @@ use crate::search::Search;
 use crate::sound::{self, Output};
 use crate::stay::Stay;
 use crate::sync::{self, Sync};
-use crate::tablet::{Tablet, fits_ipad};
+use crate::tablet::{Tablet, fits_ipad, quick_log};
 use crate::themes::{self, Signal, theme};
 use crate::transceiver::{self, Transceiver};
 use crate::transmit;
@@ -953,6 +953,9 @@ impl Station {
                 ("Satellite", String::new()),
                 ("Comment", String::new()),
                 ("Search", String::new()),
+                (quick_log::LINE, String::new()),
+                (quick_log::MHZ, String::new()),
+                (quick_log::MODE, String::new()),
                 (catalog::FIND, String::new()),
                 ("Sent", "59".into()),
                 ("Received", "59".into()),
@@ -2383,10 +2386,13 @@ impl Station {
     }
 
     pub fn start_contact(&mut self) {
+        // What is heard through the satellite is not on the frequency of the radio in the hand.
+        if let Some(satellite) = self.heard_through() {
+            self.quick_through(satellite);
+        }
         self.show_with_receiver(Screen::Logbook);
         if self.tablet.on {
-            self.write_contact();
-            self.tablet.writing = true;
+            self.edit(quick_log::LINE);
         } else {
             self.edit("Call");
         }
@@ -3109,6 +3115,10 @@ impl Station {
     fn edit_key(&mut self, field: &'static str, event: &KeyDownEvent, cx: &mut Context<Self>) {
         let key = &event.keystroke;
         self.unsaved = true;
+        if quick_log::FIELDS.contains(&field) {
+            let paste = key.modifiers.secondary(cx) && key.key == "v";
+            return self.quick_key(field, key, paste.then(|| copied(cx)).flatten(), cx);
+        }
         let there = self.form_fields();
         let text = self.texts.entry(field).or_default();
         let mut typed = None;
@@ -3201,6 +3211,10 @@ impl Station {
         }
         if self.dialog.is_some() {
             return;
+        }
+        if self.quick_begins(key) {
+            self.edit(quick_log::LINE);
+            return self.edit_key(quick_log::LINE, event, cx);
         }
         // Digits are only typed where they can be seen.
         let typing = self.is_out(Module::Controls)

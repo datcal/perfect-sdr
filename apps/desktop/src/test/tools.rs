@@ -11,6 +11,7 @@ use crate::config::Place;
 use crate::mcp;
 use crate::orbit::SATELLITES;
 use crate::records::Ask;
+use crate::tablet::quick_log;
 
 /// Each tool answers without arguments or says what it needs, and refuses an argument that it does not know.
 #[gpui::test]
@@ -581,4 +582,83 @@ fn finds_the_grid_locator_on_the_map(cx: &mut TestAppContext) {
     app.call("input", click(200.0));
     let near = grid(&mut app);
     assert!(near.starts_with("JO40"), "{near}");
+}
+
+/// Typing while talking: the line needs no mouse, and the frequency of the other radio stays.
+#[gpui::test]
+fn contacts_are_typed_one_after_another(cx: &mut TestAppContext) {
+    for device in [Device::Computer, Device::Ipad] {
+        let mut app = Running::start(cx, device);
+        app.call("show", json!({"screen": "Logbook"}));
+        if device == Device::Ipad {
+            app.look(|s| s.edit(quick_log::LINE));
+        }
+        let line = |app: &mut Running, text: &str| {
+            app.call("input", json!({"action": "type", "text": text}));
+            app.call("input", json!({"action": "key", "text": "enter"}));
+        };
+        let newest = |app: &mut Running| {
+            app.call("contacts", json!({"fields": true}))["contacts"][0]["fields"].clone()
+        };
+        line(&mut app, "145,500 fm");
+        assert_eq!(app.call("contacts", json!({}))["found"], 0);
+        line(&mut app, "q1abc 57 59 Maria JO40 loud and clear");
+        let first = newest(&mut app);
+        for (field, text) in [
+            ("CALL", "Q1ABC"),
+            ("FREQ", "145.5"),
+            ("BAND", "2m"),
+            ("MODE", "FM"),
+            ("RST_SENT", "57"),
+            ("RST_RCVD", "59"),
+            ("NAME", "Maria"),
+            ("GRIDSQUARE", "JO40"),
+            ("COMMENT", "loud and clear"),
+        ] {
+            assert_eq!(first[field], text, "{field}: {first}");
+        }
+        // The next one at once, also several. It is the selected one, although its place is not known.
+        line(&mut app, "q8new");
+        app.wait(0.2);
+        assert_eq!(app.look(|s| s.contacts[s.contact].call.clone()), "Q8NEW");
+        line(&mut app, "q2xyz, q3def");
+        assert_eq!(app.call("contacts", json!({}))["found"], 4);
+        // A slip is corrected, the contact stays the same one.
+        app.call("input", json!({"action": "key", "text": "up"}));
+        assert_eq!(
+            app.look(|s| s.text(quick_log::LINE).to_string()),
+            "q2xyz, q3def"
+        );
+        app.call("input", json!({"action": "key", "text": "backspace"}));
+        line(&mut app, "g 55");
+        let found = app.call("contacts", json!({"search": "Q3DEG"}));
+        assert_eq!(
+            (&found["found"], &found["in_logbook"]),
+            (&json!(1), &json!(4))
+        );
+        assert_eq!(found["contacts"][0]["sent"], "55");
+        // The other radio, where another mode is usual, and the name from before.
+        line(&mut app, "7.11 q1abc portable");
+        let last = app.call("contacts", json!({"search": "portable", "fields": true}));
+        let last = &last["contacts"][0]["fields"];
+        assert_eq!(
+            (&last["BAND"], &last["SUBMODE"]),
+            (&json!("40m"), &json!("LSB"))
+        );
+        assert_eq!(
+            (&last["NAME"], &last["COMMENT"]),
+            (&json!("Maria"), &json!("portable"))
+        );
+        // The start of a callsign is enough.
+        app.call("input", json!({"action": "type", "text": "2x"}));
+        app.call("input", json!({"action": "key", "text": "tab"}));
+        assert_eq!(app.look(|s| s.text(quick_log::LINE).to_string()), "Q2XYZ ");
+        app.call("input", json!({"action": "key", "text": "escape"}));
+        // What is no callsign stays in the line.
+        line(&mut app, "hello");
+        assert_eq!(app.look(|s| s.text(quick_log::LINE).to_string()), "hello");
+        assert_eq!(app.call("contacts", json!({}))["found"], 5);
+        assert_eq!(app.look(|s| s.text(quick_log::MHZ).to_string()), "7.110");
+        app.wait(0.2);
+    }
 }

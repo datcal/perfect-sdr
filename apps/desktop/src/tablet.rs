@@ -12,6 +12,7 @@ mod desk_screens;
 mod desk_settings;
 mod listen;
 mod logbook;
+pub mod quick_log;
 mod recordings;
 mod sat_menus;
 mod sat_page;
@@ -73,12 +74,14 @@ pub struct Tablet {
     only: crate::catalog::Only,
     /// The form for a contact is open.
     pub writing: bool,
+    /// The line to add contacts while talking.
+    pub quick: quick_log::Quick,
     /// The name of the selected memory can be changed.
     memory: bool,
     /// Opens as soon as the page behind it is there.
     wanted: Option<Sheet>,
     /// The map of the contacts fills the screen.
-    contact_map: bool,
+    pub contact_map: bool,
     /// The value of the receiver that is being changed, on a computer.
     line: Option<&'static str>,
     /// The map is shown above the signal of the satellite, on a computer.
@@ -166,6 +169,7 @@ impl Tablet {
     pub fn leave(&mut self) {
         (self.page, self.sheet) = (None, None);
         (self.writing, self.contact_map) = (false, false);
+        self.quick.fixing.clear();
     }
 
     /// Whether the sheet to connect a radio is open.

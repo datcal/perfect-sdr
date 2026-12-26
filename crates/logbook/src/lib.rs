@@ -7,6 +7,7 @@
 
 pub mod adif;
 mod contact;
+mod line;
 mod store;
 
 use std::collections::BTreeMap;
@@ -14,6 +15,7 @@ use std::io::Write;
 use std::path::Path;
 
 pub use contact::{Card, Contact, band_of};
+pub use line::Line;
 pub use store::{Record, Store, new_id};
 
 /// Named texts. An empty text is the same as none.

@@ -331,10 +331,6 @@ impl Station {
                 ),
                 cx,
             ))
-            .child(
-                pictured("new", "plus", "New contact", true)
-                    .on_click(Self::act(cx, Self::start_contact)),
-            )
     }
 
     /// The chosen contact: who, the card, and the place on the map.
