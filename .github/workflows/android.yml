@@ -13,8 +13,6 @@ on:
         type: string
         required: true
   workflow_dispatch:
-  push:
-    branches: [claude/project-thread-l8koaw]
 
 permissions: {}
 
