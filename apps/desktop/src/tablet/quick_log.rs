@@ -5,7 +5,7 @@
 //! The frequency is mostly that of another radio, in the hand or on the table, so it is typed once and stays. How the
 //! line is read is in the crate `perfect_sdr_logbook`.
 
-use gpui::{Context, Div, Keystroke, Stateful, div, prelude::*, px, rgb};
+use gpui::{Context, Div, Keystroke, div, prelude::*, px, rgb};
 use perfect_sdr_logbook::{Contact as Entry, Line, band_of, capital_calls, new_id};
 
 use super::*;
@@ -16,10 +16,12 @@ pub const LINE: &str = "Quick entry";
 /// They stay until they are changed, also after a restart. Empty means as the receiver has it.
 pub const MHZ: &str = "Quick MHz";
 pub const MODE: &str = "Quick mode";
-pub const FIELDS: [&str; 3] = [LINE, MHZ, MODE];
+/// The frequency while it is typed. The one before is only replaced by something that is a number.
+pub const TYPED: &str = "Quick frequency";
+pub const FIELDS: [&str; 2] = [LINE, TYPED];
 
 /// So many frequencies used before are offered, and so many callsigns.
-const RECENT: usize = 4;
+const RECENT: usize = 8;
 const LIKELY: usize = 5;
 
 #[derive(Default)]
@@ -31,7 +33,9 @@ pub struct Quick {
     /// Ids of the contacts that are corrected with the line.
     pub(super) fixing: Vec<String>,
     /// The satellite one talks through, until another frequency is chosen.
-    satellite: Option<&'static str>,
+    pub(super) satellite: Option<&'static str>,
+    /// Frequency and mode before another frequency was typed.
+    before: Option<(String, String)>,
 }
 
 /// The mode most people use on a frequency.
@@ -51,8 +55,18 @@ fn usual_report(mode: &str) -> &'static str {
     }
 }
 
+/// A frequency in its own field. Four digits are no time here: 7110 are kHz and 1296 are MHz.
+fn typed_frequency(text: &str) -> Option<f64> {
+    let number = text.trim().replace(',', ".").parse::<f64>().ok()?;
+    let number = Some(number).filter(|n| n.is_finite() && *n > 0.0)?;
+    let (mhz, khz) = ((number * 1e6).round(), (number * 1e3).round());
+    let whole = !text.contains(['.', ',']);
+    let is_khz = whole && band_of(khz).is_some();
+    Some(if is_khz { khz } else { mhz }).filter(|hz| (1e5..=250e9).contains(hz))
+}
+
 /// With at least three digits after the point.
-fn short(hz: f64) -> String {
+pub(super) fn short(hz: f64) -> String {
     let text = format!("{:.6}", hz / 1e6);
     let least = text.find('.').map_or(text.len(), |p| p + 4);
     let end = text.trim_end_matches('0').len().max(least);
@@ -79,7 +93,7 @@ impl Station {
         self.tablet.quick.satellite = Some(satellite);
     }
 
-    fn set_quick_place(&mut self, hz: f64, mode: &str) {
+    pub(super) fn set_quick_place(&mut self, hz: f64, mode: &str) {
         self.texts.insert(MHZ, short(hz));
         self.texts.insert(MODE, mode.into());
         self.tablet.quick.satellite = None;
@@ -93,7 +107,7 @@ impl Station {
     }
 
     /// Frequency and mode of the next contact.
-    fn quick_place(&self) -> Result<(f64, String), String> {
+    pub(super) fn quick_place(&self) -> Result<(f64, String), String> {
         let mode = self.text(MODE).trim().to_uppercase();
         let (hz, usual) = if self.quick_by_hand() {
             let hz = self.typed_hz();
@@ -203,23 +217,33 @@ impl Station {
         paste: Option<String>,
         cx: &mut Context<Self>,
     ) {
-        let before = self.typed_hz();
         let mut typed = paste;
         if !key.modifiers.secondary(cx) {
             match key.key.as_str() {
                 "enter" if field == LINE => return self.quick_add(),
-                "enter" => return self.edit(LINE),
-                "tab" if field == LINE => {
+                "enter" | "tab" if field == TYPED => {
+                    let typed = !self.text(TYPED).trim().is_empty();
+                    if typed && typed_frequency(self.text(TYPED)).is_none() {
+                        return self.say("The frequency is no number in MHz");
+                    }
+                    return self.edit(LINE);
+                }
+                "tab" => {
                     let line = self.quick_line();
                     let likely = self.likely_calls(self.begun_call(&line));
                     match likely.first() {
                         Some(call) => self.complete_call(call),
-                        None => self.edit(MHZ),
+                        None => return self.type_frequency(),
                     }
                 }
-                "tab" => self.edit(if field == MHZ { MODE } else { LINE }),
                 "up" if field == LINE => return self.quick_again(),
-                "escape" if field != LINE => self.edit(LINE),
+                "escape" if field == TYPED => {
+                    if let Some((mhz, mode)) = self.tablet.quick.before.take() {
+                        self.texts.insert(MHZ, mhz);
+                        self.texts.insert(MODE, mode);
+                    }
+                    return self.edit(LINE);
+                }
                 "escape" if self.text(LINE).is_empty() => self.editing = None,
                 "escape" => self.quick_clear(),
                 "backspace" => _ = self.texts.entry(field).or_default().pop(),
@@ -231,9 +255,7 @@ impl Station {
             let typed = typed.replace(['\n', '\t'], " ");
             let text = self.texts.entry(field).or_default();
             text.extend(typed.chars().filter(|c| !c.is_control()));
-            if field == MODE {
-                *text = text.to_uppercase();
-            } else if field == LINE {
+            if field == LINE {
                 *text = capital_calls(text);
             }
         }
@@ -243,16 +265,31 @@ impl Station {
                 true => quick.since = None,
                 false => _ = quick.since.get_or_insert_with(now),
             }
-        } else if field == MHZ && self.quick_by_hand() {
-            self.tablet.quick.satellite = None;
+        } else if let Some(hz) = typed_frequency(self.text(TYPED)) {
+            // From what was there before, so that FM of the 2 m band does not stay on 40 m.
+            let (mhz, mode) = self.tablet.quick.before.clone().unwrap_or_default();
+            self.texts.insert(MHZ, mhz);
+            self.texts.insert(MODE, mode);
+            let line = Line {
+                hz: Some(hz),
+                ..Default::default()
+            };
+            if let Ok((hz, mode)) = self.line_place(&line) {
+                self.set_quick_place(hz, &mode);
+            }
         }
-        if field == MHZ
-            && let Some(hz) = self.typed_hz()
-            && before.is_none_or(|b| usual_mode(b) != usual_mode(hz))
-        {
-            // FM of the 2 m band is wrong on 40 m.
-            self.texts.insert(MODE, String::new());
-        }
+    }
+
+    /// Begins with an empty field, so that nothing has to be deleted first.
+    pub fn type_frequency(&mut self) {
+        let before = (self.text(MHZ).to_string(), self.text(MODE).to_string());
+        self.tablet.quick.before = Some(before);
+        self.texts.insert(TYPED, String::new());
+        self.edit(TYPED);
+    }
+
+    pub(super) fn can_correct_last(&self) -> bool {
+        self.tablet.quick.last.is_some() && self.text(LINE).trim().is_empty()
     }
 
     fn quick_clear(&mut self) {
@@ -262,7 +299,7 @@ impl Station {
     }
 
     /// Brings back what was added last to correct it.
-    fn quick_again(&mut self) {
+    pub(super) fn quick_again(&mut self) {
         // What is being typed is not thrown away.
         if !self.text(LINE).trim().is_empty() {
             return;
@@ -486,115 +523,7 @@ impl Station {
             )
     }
 
-    /// The radio one talks with.
-    fn quick_radio(&self, cx: &mut Context<Self>) -> Div {
-        let place = self.quick_place().ok();
-        let by_hand = self.quick_by_hand();
-        let empty = place.as_ref().map_or(
-            ("Such as 145.500".to_string(), "FM".to_string()),
-            |(hz, mode)| (short(*hz), mode.clone()),
-        );
-        let receiver = self.receiver().map(|rx| {
-            let words = format!("Receiver {} {}", short(self.on_air(rx)), rx.mode.label());
-            chip("quick receiver", words, !by_hand).on_click(Self::act(cx, |s| {
-                s.quick_from_receiver();
-                s.edit(LINE);
-            }))
-        });
-        let through = self.tablet.quick.satellite.map(|satellite| {
-            chip(
-                "quick satellite",
-                format!("Through {satellite}  \u{d7}"),
-                true,
-            )
-            .on_click(Self::act(cx, |s| s.tablet.quick.satellite = None))
-        });
-        let recent: Vec<_> =
-            self.recent_places()
-                .into_iter()
-                .enumerate()
-                .map(|(i, (hz, mode))| {
-                    let on = by_hand && place.as_ref().is_some_and(|p| p.0 == hz && p.1 == mode);
-                    chip(("quick place", i), format!("{} {mode}", short(hz)), on).on_click(
-                        Self::act(cx, move |s| {
-                            s.set_quick_place(hz, &mode);
-                            s.edit(LINE);
-                        }),
-                    )
-                })
-                .collect();
-        let again = self.tablet.quick.last.is_some() && self.text(LINE).trim().is_empty();
-        row()
-            .flex_none()
-            .gap(px(tight(8.0)))
-            .child(self.small_field("MHz", MHZ, empty.0, 150.0, cx))
-            .child(self.small_field("Mode", MODE, empty.1, 100.0, cx))
-            .child(
-                row()
-                    .flex_1()
-                    .min_w_0()
-                    .overflow_hidden()
-                    .gap(px(tight(8.0)))
-                    .children(receiver)
-                    .children(through)
-                    .children(recent),
-            )
-            .children(self.info(LINE, cx))
-            .when(again, |d| {
-                d.child(
-                    chip("quick again", "Correct last", false)
-                        .on_click(Self::act(cx, Self::quick_again)),
-                )
-            })
-            .child(
-                chip("quick form", "All fields", false)
-                    .on_click(Self::act(cx, Self::quick_to_form)),
-            )
-    }
-
-    /// A short field with its name before it.
-    fn small_field(
-        &self,
-        label: &'static str,
-        name: &'static str,
-        empty: String,
-        width: f32,
-        cx: &mut Context<Self>,
-    ) -> Stateful<Div> {
-        let editing = self.editing == Some(name);
-        let text = self.text(name).to_string();
-        row()
-            .id(name)
-            .relative()
-            .flex_none()
-            .w(px(wide(width)))
-            .h(px(tight(38.0)))
-            .px(px(tight(11.0)))
-            .gap(px(tight(8.0)))
-            .rounded(px(tight(10.0)))
-            .border_1()
-            .border_color(rgb(match editing {
-                true => hue().text_strong,
-                false => hue().input_line,
-            }))
-            .bg(rgb(hue().input))
-            .overflow_hidden()
-            .whitespace_nowrap()
-            .cursor_pointer()
-            .children(editing.then(|| self.typed_place(name)))
-            .child(dim(label).text_size(px(small())))
-            .child(
-                row()
-                    .child(match text.is_empty() && !editing {
-                        true => dim(empty),
-                        false => bold(text),
-                    })
-                    .child(self.quick_caret(name, 18.0)),
-            )
-            .on_click(Self::act(cx, move |s| s.edit(name)))
-    }
-
-    fn quick_caret(&self, name: &'static str, height: f32) -> Div {
+    pub(super) fn quick_caret(&self, name: &'static str, height: f32) -> Div {
         let shown = self.editing == Some(name) && (self.ticks / 22).is_multiple_of(2);
         div()
             .flex_none()
@@ -760,6 +689,17 @@ mod tests {
         assert_eq!(short(145.5e6), "145.500");
         assert_eq!(short(145.0125e6), "145.0125");
         assert_eq!(short(10_489.6e6), "10489.600");
+        for (typed, hz) in [
+            ("145.5", 145.5e6),
+            ("145,5125", 145.5125e6),
+            ("7110", 7.11e6),
+            ("144300", 144.3e6),
+            ("1296", 1.296e9),
+            ("145", 145e6),
+        ] {
+            assert_eq!(typed_frequency(typed), Some(hz), "{typed}");
+        }
+        assert_eq!(typed_frequency("abc"), None);
     }
 
     #[test]
