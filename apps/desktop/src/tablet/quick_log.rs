@@ -6,7 +6,7 @@
 //! line is read is in the crate `perfect_sdr_logbook`.
 
 use gpui::{Context, Div, Keystroke, Stateful, div, prelude::*, px, rgb};
-use perfect_sdr_logbook::{Contact as Entry, Line, band_of, new_id};
+use perfect_sdr_logbook::{Contact as Entry, Line, band_of, capital_calls, new_id};
 
 use super::*;
 use crate::phone::log::{day_words, joined};
@@ -233,6 +233,8 @@ impl Station {
             text.extend(typed.chars().filter(|c| !c.is_control()));
             if field == MODE {
                 *text = text.to_uppercase();
+            } else if field == LINE {
+                *text = capital_calls(text);
             }
         }
         if field == LINE {

@@ -627,7 +627,7 @@ fn contacts_are_typed_one_after_another(cx: &mut TestAppContext) {
         app.call("input", json!({"action": "key", "text": "up"}));
         assert_eq!(
             app.look(|s| s.text(quick_log::LINE).to_string()),
-            "q2xyz, q3def"
+            "Q2XYZ, Q3DEF"
         );
         app.call("input", json!({"action": "key", "text": "backspace"}));
         line(&mut app, "g 55");
@@ -656,7 +656,7 @@ fn contacts_are_typed_one_after_another(cx: &mut TestAppContext) {
         app.call("input", json!({"action": "key", "text": "escape"}));
         // What is no callsign stays in the line.
         line(&mut app, "hello");
-        assert_eq!(app.look(|s| s.text(quick_log::LINE).to_string()), "hello");
+        assert_eq!(app.look(|s| s.text(quick_log::LINE).to_string()), "HELLO");
         assert_eq!(app.call("contacts", json!({}))["found"], 5);
         assert_eq!(app.look(|s| s.text(quick_log::MHZ).to_string()), "7.110");
         app.call("input", json!({"action": "key", "text": "escape"}));
